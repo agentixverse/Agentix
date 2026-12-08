@@ -9,18 +9,13 @@ import {
   getAddressEncoder,
   getBase58Decoder,
   getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
   pipe,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
-  type Address,
   type Instruction,
 } from "@solana/kit";
-import {
-  getAssertAccountInfoInstruction,
-  getAssertTokenAccountInstruction,
-  IntegerOperator,
-  LIGHTHOUSE_PROGRAM_ADDRESS,
-} from "lighthouse-sdk";
 import type { AccountRef, Caip2, SendStatus } from "../../provider";
 import {
   WalletSignRefused,
@@ -30,26 +25,58 @@ import {
   type ChainType,
   type CheckResult,
   type FeeEstimate,
-  type GuardSettings,
   type NetworkCheckInput,
   type NetworkCheckResult,
   type SimulationResult,
-  type SwapLimits,
 } from "../types";
 
 export const SOLANA_NATIVE_MINT = "So11111111111111111111111111111111111111112";
 export const SOLANA_SYSTEM_PROGRAM = "11111111111111111111111111111111";
 export const SOLANA_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const SOLANA_ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
-export const SOLANA_LIGHTHOUSE_PROGRAM = LIGHTHOUSE_PROGRAM_ADDRESS;
+export const SOLANA_COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
 
-/** Maximum rent lamports allowed per newly created SPL Associated Token Account (P10). */
+/** Maximum rent lamports allowed per newly created SPL Associated Token Account. */
 export const SOLANA_ATA_RENT_ALLOWANCE = 2_500_000n;
+
+/** Read-only Solana JSON-RPC methods permitted on an approved network outside an invocation. */
+export const SOLANA_READ_METHODS = new Set<string>([
+  "getAccountInfo",
+  "getBalance",
+  "getBlock",
+  "getBlockHeight",
+  "getEpochInfo",
+  "getFeeForMessage",
+  "getGenesisHash",
+  "getHealth",
+  "getLatestBlockhash",
+  "getMinimumBalanceForRentExemption",
+  "getMultipleAccounts",
+  "getProgramAccounts",
+  "getRecentPrioritizationFees",
+  "getSignatureStatuses",
+  "getSignaturesForAddress",
+  "getSlot",
+  "getTokenAccountBalance",
+  "getTokenAccountsByOwner",
+  "getTokenSupply",
+  "getTransaction",
+  "isBlockhashValid",
+]);
+
+/** Explicitly unsupported signing methods that return Wallet Standard / EIP-1193 error 4200. */
+export const SOLANA_REFUSED_METHODS = new Set<string>([
+  "solana:signMessage",
+  "solana:signIn",
+  "sendTransaction",
+]);
 
 const SOLANA_NETWORK_RE = /^solana:[1-9A-HJ-NP-Za-km-z]{16,44}$/;
 const addrEncoder = getAddressEncoder();
 const addrDecoder = getAddressDecoder();
 const base58Decoder = getBase58Decoder();
+const txDecoder = getTransactionDecoder();
+const compiledMsgDecoder = getCompiledTransactionMessageDecoder();
 const SOLANA_TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
 function toKitInstruction(ix: SolanaInstruction): Instruction {
@@ -94,13 +121,17 @@ export interface SolanaInstruction {
   programAddress: string;
   accounts: readonly SolanaAccountMeta[];
   data: Uint8Array;
-  /** Optional flag indicating an Address Lookup Table was referenced (refused by guard). */
+  /** Optional flag indicating an Address Lookup Table was referenced (refused). */
   usesAddressLookupTable?: boolean;
 }
 
 export interface SolanaSimulationResult extends SimulationResult {
-  /** Lamports spent on rent for newly created token accounts (P10). */
+  /** Lamports spent on rent for newly created token accounts. */
   rentLamports?: bigint;
+  /** Compute units consumed when reported by simulateTransaction. */
+  unitsConsumed?: bigint;
+  /** Simulation logs when reported by simulateTransaction. */
+  logs?: string[];
 }
 
 export interface UnsignedSolanaTx {
@@ -112,7 +143,31 @@ export interface UnsignedSolanaTx {
   computeUnitLimit: number;
   computeUnitPrice: bigint;
   /** Compiled Solana v0 message bytes ready for ed25519 signing. */
-  messageBytes?: Uint8Array;
+  messageBytes: Uint8Array;
+}
+
+export interface InspectedSolanaWireTx {
+  wireBytes: Uint8Array;
+  messageBytes: Uint8Array;
+  version: "legacy" | number;
+  numRequiredSignatures: number;
+  requiredSigners: string[];
+  signerIndex: number;
+  programAddresses: string[];
+  recentBlockhash: string;
+}
+
+export interface SolanaSignAndSendOptions {
+  skipPreflight?: boolean;
+  preflightCommitment?: string;
+  maxRetries?: number;
+}
+
+export interface SolanaWalletStandardAccount {
+  address: string;
+  publicKey: number[];
+  chains: Caip2[];
+  features: string[];
 }
 
 export interface SolanaProviderDeps {
@@ -122,7 +177,14 @@ export interface SolanaProviderDeps {
     ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
     txBase64: string,
     invocationId: string | null,
+    options?: SolanaSignAndSendOptions,
   ) => Promise<{ signature: string }>;
+  signTransaction?: (
+    ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
+    txBase64: string,
+    invocationId: string | null,
+  ) => Promise<{ signedTransaction: string; signature: string }>;
+  rpcCall?: (network: Caip2, method: string, params: unknown[]) => Promise<unknown>;
 }
 
 export interface SolanaWalletProvider {
@@ -137,7 +199,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-async function solanaRpcCall(
+export async function solanaJsonRpc(
   node: ChainNode,
   method: string,
   params: unknown[],
@@ -172,6 +234,14 @@ export function formatSolanaAddress(addr: string): string {
   return parseSolanaAddress(addr);
 }
 
+export function encodeSolanaAddressBytes(addr: string): Uint8Array {
+  return new Uint8Array(addrEncoder.encode(address(parseSolanaAddress(addr))));
+}
+
+export function encodeSolanaBase58(bytes: Uint8Array): string {
+  return base58Decoder.decode(bytes);
+}
+
 export function solanaAssetOf(name: string): ChainAsset | null {
   const trimmed = name.trim();
   const nativeMatch = /^native:(solana:[1-9A-HJ-NP-Za-km-z]{16,44})$/.exec(trimmed);
@@ -199,6 +269,154 @@ export function solanaAssetName(asset: ChainAsset): string {
   return `spl:${asset.network}:${mint}`;
 }
 
+/**
+ * Decodes a base64-encoded Solana wire transaction (legacy or v0), refuses Address Lookup Tables
+ * (ALTs), resolves every instruction's program address from static account keys, verifies every
+ * program target against `allowedContracts`, and verifies `expectedSigner` is a required signer.
+ */
+export function inspectSolanaWireTransaction(input: {
+  txBase64: string;
+  expectedSigner: string;
+  allowedContracts: readonly string[];
+}): InspectedSolanaWireTx {
+  const trimmed = input.txBase64.trim();
+  if (!trimmed) {
+    throw new WalletSignRefused("invalid_transaction", "Solana transaction payload is empty");
+  }
+  const wireBytes = new Uint8Array(Buffer.from(trimmed, "base64"));
+  if (wireBytes.length === 0) {
+    throw new WalletSignRefused("invalid_transaction", "Solana transaction base64 decoded to empty bytes");
+  }
+
+  let decodedTx: ReturnType<typeof txDecoder.decode>;
+  let compiled: ReturnType<typeof compiledMsgDecoder.decode>;
+  try {
+    decodedTx = txDecoder.decode(wireBytes);
+    compiled = compiledMsgDecoder.decode(decodedTx.messageBytes);
+  } catch (err) {
+    throw new WalletSignRefused(
+      "invalid_transaction",
+      `Failed to decode Solana wire transaction: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  if (compiled.version !== "legacy" && compiled.version !== 0) {
+    throw new WalletSignRefused(
+      "invalid_transaction",
+      `Unsupported Solana transaction message version: ${String(compiled.version)}`,
+    );
+  }
+
+  if (
+    "addressTableLookups" in compiled &&
+    Array.isArray(compiled.addressTableLookups) &&
+    compiled.addressTableLookups.length > 0
+  ) {
+    throw new WalletSignRefused(
+      "alt_not_supported",
+      "Address Lookup Tables (ALTs) are not supported; all accounts must be static keys",
+    );
+  }
+
+  const staticAccounts = compiled.staticAccounts.map((a) => String(a));
+  const numRequiredSignatures = compiled.header.numSignerAccounts;
+  if (numRequiredSignatures < 1 || numRequiredSignatures > staticAccounts.length) {
+    throw new WalletSignRefused(
+      "invalid_transaction",
+      `Invalid numSignerAccounts (${numRequiredSignatures}) for ${staticAccounts.length} static accounts`,
+    );
+  }
+
+  const requiredSigners = staticAccounts.slice(0, numRequiredSignatures);
+  const expected = parseSolanaAddress(input.expectedSigner);
+  const signerIndex = requiredSigners.indexOf(expected);
+  if (signerIndex === -1) {
+    throw new WalletSignRefused(
+      "signer_mismatch",
+      `Orb address ${expected} is not a required signer on this transaction`,
+    );
+  }
+
+  if (!compiled.instructions || compiled.instructions.length === 0) {
+    throw new WalletSignRefused("empty_calls", "Solana transaction contains no instructions");
+  }
+
+  const allowed = new Set(input.allowedContracts.map((c) => parseSolanaAddress(c)));
+  const programAddresses: string[] = [];
+  for (const ix of compiled.instructions) {
+    const program = staticAccounts[ix.programAddressIndex];
+    if (!program) {
+      throw new WalletSignRefused(
+        "invalid_transaction",
+        `Instruction references out-of-bounds program index ${ix.programAddressIndex}`,
+      );
+    }
+    if (!allowed.has(program)) {
+      throw new WalletSignRefused(
+        "contract_not_allowed",
+        `program ${program} is outside sign.contracts`,
+      );
+    }
+    programAddresses.push(program);
+  }
+
+  return {
+    wireBytes,
+    messageBytes: new Uint8Array(decodedTx.messageBytes),
+    version: compiled.version,
+    numRequiredSignatures,
+    requiredSigners,
+    signerIndex,
+    programAddresses,
+    recentBlockhash: String(compiled.lifetimeToken),
+  };
+}
+
+/**
+ * Simulates the exact serialized Solana wire transaction on the configured node before signing.
+ * Uses `sigVerify: false` and `replaceRecentBlockhash: false` so the exact blockhash and message
+ * bytes are validated against current chain state.
+ */
+export async function simulateSolanaWireTransaction(input: {
+  node: ChainNode;
+  txBase64: string;
+}): Promise<{ ok: true; unitsConsumed?: bigint; logs?: string[] }> {
+  const res = await solanaJsonRpc(input.node, "simulateTransaction", [
+    input.txBase64,
+    {
+      encoding: "base64",
+      sigVerify: false,
+      replaceRecentBlockhash: false,
+      commitment: "confirmed",
+    },
+  ]);
+  if (!isRecord(res) || !isRecord(res.value)) {
+    throw new WalletSignRefused(
+      "simulation_failed",
+      "invalid simulateTransaction response from Solana node",
+    );
+  }
+  const logs = Array.isArray(res.value.logs)
+    ? res.value.logs.filter((l): l is string => typeof l === "string")
+    : undefined;
+  if (res.value.err) {
+    const tailLogs = logs && logs.length > 0 ? ` | logs: ${logs.slice(-4).join(" ; ")}` : "";
+    throw new WalletSignRefused(
+      "simulation_failed",
+      `simulation failed: ${JSON.stringify(res.value.err)}${tailLogs}`,
+    );
+  }
+  const unitsConsumed =
+    typeof res.value.unitsConsumed === "number" || typeof res.value.unitsConsumed === "bigint"
+      ? BigInt(res.value.unitsConsumed)
+      : undefined;
+  return {
+    ok: true,
+    ...(unitsConsumed !== undefined ? { unitsConsumed } : {}),
+    ...(logs ? { logs } : {}),
+  };
+}
+
 export function createSolanaProvider(input: {
   network: Caip2;
   deps: SolanaProviderDeps;
@@ -213,9 +431,41 @@ export function createSolanaProvider(input: {
       if (!account) {
         return { error: { code: 4100, message: `No wallet account configured for orb ${scope.orb_id}` } };
       }
-      if (body.method === "solana:signMessage") {
-        return { error: { code: 4200, message: "Method solana:signMessage is not supported" } };
+
+      // Standard Wallet Standard account discovery (allowed outside an invocation on an approved network).
+      if (body.method === "standard:connect" || body.method === "solana:getAccounts") {
+        const features = ["solana:signAndSendTransaction"];
+        if (deps.signTransaction) features.push("solana:signTransaction");
+        const wsAccount: SolanaWalletStandardAccount = {
+          address: account.address,
+          publicKey: Array.from(encodeSolanaAddressBytes(account.address)),
+          chains: [network],
+          features,
+        };
+        return { result: { accounts: [wsAccount] } };
       }
+
+      if (SOLANA_REFUSED_METHODS.has(body.method)) {
+        return { error: { code: 4200, message: `Method ${body.method} is not supported` } };
+      }
+
+      if (SOLANA_READ_METHODS.has(body.method)) {
+        if (!deps.rpcCall) {
+          return { error: { code: 4200, message: `Read RPC method ${body.method} is not configured` } };
+        }
+        const params = Array.isArray(body.params)
+          ? body.params
+          : body.params !== undefined
+            ? [body.params]
+            : [];
+        try {
+          const result = await deps.rpcCall(network, body.method, params);
+          return { result };
+        } catch (err) {
+          return { error: { code: -32603, message: err instanceof Error ? err.message : String(err) } };
+        }
+      }
+
       if (body.method === "solana:signAndSendTransaction") {
         if (!invocationId) {
           return { error: { code: 4100, message: "Signing is only allowed inside an active door call" } };
@@ -226,17 +476,70 @@ export function createSolanaProvider(input: {
         if (!txBase64) {
           return { error: { code: -32602, message: "solana:signAndSendTransaction requires base64 transaction" } };
         }
+        const rawOpts = isRecord(first?.options) ? first.options : undefined;
+        const options: SolanaSignAndSendOptions | undefined = rawOpts
+          ? {
+              ...(typeof rawOpts.skipPreflight === "boolean" ? { skipPreflight: rawOpts.skipPreflight } : {}),
+              ...(typeof rawOpts.preflightCommitment === "string"
+                ? { preflightCommitment: rawOpts.preflightCommitment }
+                : {}),
+              ...(typeof rawOpts.maxRetries === "number" ? { maxRetries: rawOpts.maxRetries } : {}),
+            }
+          : undefined;
         try {
           const res = await deps.signAndSend(
+            { orbId: scope.orb_id, releaseHash: scope.release_hash, network, from: account.address },
+            txBase64,
+            invocationId,
+            options,
+          );
+          return { result: res };
+        } catch (err) {
+          const isRefused =
+            err instanceof WalletSignRefused ||
+            (err instanceof Error && err.name === "WalletSignRefused");
+          return {
+            error: {
+              code: isRefused ? 4100 : -32603,
+              message: err instanceof Error ? err.message : String(err),
+            },
+          };
+        }
+      }
+
+      if (body.method === "solana:signTransaction") {
+        if (!deps.signTransaction) {
+          return { error: { code: 4200, message: "Method solana:signTransaction is not supported" } };
+        }
+        if (!invocationId) {
+          return { error: { code: 4100, message: "Signing is only allowed inside an active door call" } };
+        }
+        const params = Array.isArray(body.params) ? body.params : body.params !== undefined ? [body.params] : [];
+        const first = isRecord(params[0]) ? params[0] : null;
+        const txBase64 = typeof first?.transaction === "string" ? first.transaction : "";
+        if (!txBase64) {
+          return { error: { code: -32602, message: "solana:signTransaction requires base64 transaction" } };
+        }
+        try {
+          const res = await deps.signTransaction(
             { orbId: scope.orb_id, releaseHash: scope.release_hash, network, from: account.address },
             txBase64,
             invocationId,
           );
           return { result: res };
         } catch (err) {
-          return { error: { code: 4100, message: err instanceof Error ? err.message : String(err) } };
+          const isRefused =
+            err instanceof WalletSignRefused ||
+            (err instanceof Error && err.name === "WalletSignRefused");
+          return {
+            error: {
+              code: isRefused ? 4100 : -32603,
+              message: err instanceof Error ? err.message : String(err),
+            },
+          };
         }
       }
+
       return { error: { code: 4200, message: `Unsupported method: ${body.method}` } };
     },
   };
@@ -257,12 +560,12 @@ export const solana: ChainType<
   assetName: solanaAssetName,
 
   check({ payload, allowedContracts }): CheckResult<SolanaInstruction[], { hasAlt: boolean }> {
-    const allowed = new Set(allowedContracts);
+    const allowed = new Set(allowedContracts.map((c) => parseSolanaAddress(c)));
     for (const ix of payload) {
       if (ix.usesAddressLookupTable) {
         throw new WalletSignRefused(
           "alt_not_supported",
-          "Address Lookup Tables (ALTs) are not supported by the Solana guard",
+          "Address Lookup Tables (ALTs) are not supported",
         );
       }
       if (!allowed.has(ix.programAddress)) {
@@ -275,83 +578,21 @@ export const solana: ChainType<
     return { payload, meta: { hasAlt: false } };
   },
 
-  guard({ payload, limits, settings }: {
-    payload: SolanaInstruction[];
-    limits: SwapLimits;
-    checked: CheckResult<SolanaInstruction[], { hasAlt: boolean }>;
-    settings: GuardSettings & { outTokenAccount?: string; beforeBalance?: bigint };
-  }): SolanaInstruction[] {
-    const inferredAta =
-      settings.outTokenAccount ??
-      payload.find(
-        (ix) =>
-          ix.programAddress === SOLANA_ATA_PROGRAM &&
-          ix.accounts.length >= 4 &&
-          ix.accounts[3]!.address === limits.outAsset,
-      )?.accounts[1]?.address;
-    const target = inferredAta ?? limits.outAsset;
-    const before = settings.beforeBalance ?? 0n;
-    const threshold = before + limits.minOut;
-    const isNative = target === SOLANA_NATIVE_MINT || !inferredAta;
-    const rawIx = isNative
-      ? getAssertAccountInfoInstruction({
-          targetAccount: address(target),
-          logLevel: 1,
-          assertion: {
-            __kind: "Lamports",
-            value: threshold,
-            operator: IntegerOperator.GreaterThanOrEqual,
-          },
-        })
-      : getAssertTokenAccountInstruction({
-          targetAccount: address(target),
-          logLevel: 1,
-          assertion: {
-            __kind: "Amount",
-            value: threshold,
-            operator: IntegerOperator.GreaterThanOrEqual,
-          },
-        });
-
-    const guardIx: SolanaInstruction = {
-      programAddress: String(rawIx.programAddress),
-      accounts: (rawIx.accounts ?? []).map((a) => ({
-        address: String(a.address),
-        role: a.role === 0 || a.role === 1 || a.role === 2 || a.role === 3 ? a.role : 0,
-      })),
-      data: rawIx.data instanceof Uint8Array ? rawIx.data : new Uint8Array(),
-    };
-    return [...payload, guardIx];
+  /**
+   * Decision 84: Solana no longer injects Lighthouse on-chain balance assertions.
+   * Trusted hash-pinned threads encode venue parameters directly; the wallet enforces
+   * authorization, kill state, sign.contracts allowlist, and simulation.
+   */
+  guard({ payload }): SolanaInstruction[] {
+    return payload;
   },
 
-  verify({ sim, limits }): void {
-    const inAsset = String(limits.inAsset);
-    const outAsset = String(limits.outAsset);
-    const rent = sim.rentLamports ?? 0n;
-    for (const [asset, amt] of Object.entries(sim.outflows)) {
-      if (amt <= 0n) continue;
-      if (asset === SOLANA_NATIVE_MINT && asset !== inAsset) {
-        // P10: allow SOL rent outflow for newly created token accounts.
-        if (amt <= rent && rent <= SOLANA_ATA_RENT_ALLOWANCE) continue;
-        throw new WalletSignRefused("unexpected_outflow", `unexpected SOL outflow ${amt} exceeds rent ${rent}`);
-      }
-      if (asset !== inAsset) {
-        throw new WalletSignRefused("unexpected_outflow", `unexpected outflow of asset ${asset}`);
-      }
-      const allowedMax = asset === SOLANA_NATIVE_MINT ? limits.maxIn + rent : limits.maxIn;
-      if (amt > allowedMax) {
-        throw new WalletSignRefused(
-          "outflow_exceeds_max_in",
-          `simulated outflow ${amt} exceeds max_in ${limits.maxIn}`,
-        );
-      }
-    }
-
-    const received = sim.inflows[outAsset] ?? 0n;
-    if (received < limits.minOut) {
+  /** Decision 84: verify confirms simulation succeeded without swap-only outflow/inflow locking. */
+  verify({ sim }): void {
+    if (!sim.ok) {
       throw new WalletSignRefused(
-        "inflow_below_min_out",
-        `simulated inflow ${received} is below min_out ${limits.minOut}`,
+        "simulation_failed",
+        `simulation failed: ${sim.revertReason ?? "unknown"}`,
       );
     }
   },
@@ -403,7 +644,7 @@ export const solana: ChainType<
     let recentBlockhash = "11111111111111111111111111111111";
     let lastValidBlockHeight = nonce ?? 0;
     if (node) {
-      const res = await solanaRpcCall(node, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      const res = await solanaJsonRpc(node, "getLatestBlockhash", [{ commitment: "confirmed" }]);
       if (isRecord(res) && isRecord(res.value)) {
         if (typeof res.value.blockhash === "string") recentBlockhash = res.value.blockhash;
         if (typeof res.value.lastValidBlockHeight === "number") {
@@ -430,19 +671,18 @@ export const solana: ChainType<
   },
 
   async simulate({ node, account, payload }): Promise<SolanaSimulationResult> {
-    // 1. Read pre-simulation SOL and SPL token balances for the orb.
     let preSol = 0n;
     const preTokenAmounts = new Map<string, bigint>();
     const preExisting = new Set<string>([account.address]);
     try {
-      const balRes = await solanaRpcCall(node, "getBalance", [
+      const balRes = await solanaJsonRpc(node, "getBalance", [
         account.address,
         { commitment: "confirmed" },
       ]);
       if (isRecord(balRes) && typeof balRes.value === "number") {
         preSol = BigInt(balRes.value);
       }
-      const tokRes = await solanaRpcCall(node, "getTokenAccountsByOwner", [
+      const tokRes = await solanaJsonRpc(node, "getTokenAccountsByOwner", [
         account.address,
         { programId: SOLANA_TOKEN_PROGRAM },
         { encoding: "jsonParsed", commitment: "confirmed" },
@@ -467,7 +707,6 @@ export const solana: ChainType<
       // Stub nodes in unit tests may only implement simulateTransaction.
     }
 
-    // 2. Collect accounts to inspect post-simulation: payer + all writable accounts in payload.
     const watchSet = new Set<string>([account.address]);
     for (const ix of payload) {
       for (const acc of ix.accounts) {
@@ -478,7 +717,6 @@ export const solana: ChainType<
     }
     const watchAddresses = [...watchSet];
 
-    // 3. Compile into a real base64 wire transaction and simulate with sigVerify: false.
     const compiled = compileSolanaTx(
       account.address,
       payload,
@@ -487,7 +725,7 @@ export const solana: ChainType<
     );
     const wireBase64 = getBase64EncodedWireTransaction(compiled);
 
-    const res = await solanaRpcCall(node, "simulateTransaction", [
+    const res = await solanaJsonRpc(node, "simulateTransaction", [
       wireBase64,
       {
         encoding: "base64",
@@ -511,7 +749,6 @@ export const solana: ChainType<
     const postAccounts = Array.isArray(res.value.accounts) ? res.value.accounts : [];
     const netByMint = new Map<string, bigint>();
 
-    // Index 0 is account.address (payer SOL balance)
     const payerPost = postAccounts[0];
     if (isRecord(payerPost) && typeof payerPost.lamports === "number" && preSol > 0n) {
       const deltaSol = BigInt(payerPost.lamports) - preSol;
@@ -520,7 +757,6 @@ export const solana: ChainType<
       }
     }
 
-    // Remaining watched accounts: decode SPL Token / Token-2022 accounts owned by account.address
     for (let i = 1; i < watchAddresses.length; i++) {
       const addr = watchAddresses[i]!;
       const post = postAccounts[i];
@@ -559,7 +795,7 @@ export const solana: ChainType<
     const wireBase64 = signedBytes.startsWith("0x")
       ? Buffer.from(signedBytes.slice(2), "hex").toString("base64")
       : signedBytes;
-    const res = await solanaRpcCall(node, "sendTransaction", [
+    const res = await solanaJsonRpc(node, "sendTransaction", [
       wireBase64,
       { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed" },
     ]);
@@ -573,24 +809,24 @@ export const solana: ChainType<
     const sig = handle.startsWith("0x")
       ? base58Decoder.decode(Buffer.from(handle.slice(2), "hex"))
       : handle;
-    const res = await solanaRpcCall(node, "getSignatureStatuses", [[sig], { searchTransactionHistory: true }]);
+    const res = await solanaJsonRpc(node, "getSignatureStatuses", [[sig], { searchTransactionHistory: true }]);
     if (!isRecord(res) || !Array.isArray(res.value) || !res.value[0]) {
-      return { status: { id: handle, state: "unknown" }, receipt: null };
+      return { status: { id: sig, state: "unknown" }, receipt: null };
     }
     const st = res.value[0];
     if (!isRecord(st)) {
-      return { status: { id: handle, state: "unknown" }, receipt: null };
+      return { status: { id: sig, state: "unknown" }, receipt: null };
     }
     if (st.err) {
       return {
-        status: { id: handle, state: "reverted", detail: JSON.stringify(st.err) },
+        status: { id: sig, state: "reverted", detail: JSON.stringify(st.err) },
         receipt: null,
       };
     }
     const conf = st.confirmationStatus;
     const state: SendStatus["state"] =
       conf === "confirmed" || conf === "finalized" ? "confirmed" : "pending";
-    return { status: { id: handle, state }, receipt: null };
+    return { status: { id: sig, state }, receipt: null };
   },
 
   async resend({ node, handle, signedBytes }): Promise<ChainStatusResult> {
@@ -599,35 +835,35 @@ export const solana: ChainType<
     if (!signedBytes) return current;
     try {
       await this.submit({ node, signedBytes });
-      return { status: { id: handle, state: "pending" }, receipt: null };
+      return { status: { id: current.status.id, state: "pending" }, receipt: null };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const lower = msg.toLowerCase();
       if (lower.includes("already processed")) {
-        return { status: { id: handle, state: "pending", detail: msg }, receipt: null };
+        return { status: { id: current.status.id, state: "pending", detail: msg }, receipt: null };
       }
       if (
         lower.includes("blockhash not found") ||
         lower.includes("expired") ||
         lower.includes("solana rpc sendtransaction error:")
       ) {
-        return { status: { id: handle, state: "failed", detail: msg }, receipt: null };
+        return { status: { id: current.status.id, state: "failed", detail: msg }, receipt: null };
       }
-      return { status: { id: handle, state: "pending", detail: msg }, receipt: null };
+      return { status: { id: current.status.id, state: "pending", detail: msg }, receipt: null };
     }
   },
 
   async balanceOf({ node, asset, owner }): Promise<bigint> {
     const pubkey = parseSolanaAddress(owner);
     if (asset.kind === "native") {
-      const res = await solanaRpcCall(node, "getBalance", [pubkey, { commitment: "confirmed" }]);
+      const res = await solanaJsonRpc(node, "getBalance", [pubkey, { commitment: "confirmed" }]);
       if (isRecord(res) && (typeof res.value === "number" || typeof res.value === "bigint")) {
         return BigInt(res.value);
       }
       return 0n;
     }
     const mint = parseSolanaAddress(asset.address);
-    const res = await solanaRpcCall(node, "getTokenAccountsByOwner", [
+    const res = await solanaJsonRpc(node, "getTokenAccountsByOwner", [
       pubkey,
       { mint },
       { encoding: "jsonParsed" },
@@ -654,7 +890,7 @@ export const solana: ChainType<
     if (explicitDecimals !== undefined) return explicitDecimals;
     if (asset.kind === "native") return 9;
     const mint = parseSolanaAddress(asset.address);
-    const res = await solanaRpcCall(node, "getTokenSupply", [mint]);
+    const res = await solanaJsonRpc(node, "getTokenSupply", [mint]);
     if (isRecord(res) && isRecord(res.value) && typeof res.value.decimals === "number") {
       return res.value.decimals;
     }
@@ -662,7 +898,7 @@ export const solana: ChainType<
   },
 
   async nextNonce({ node }): Promise<number> {
-    const res = await solanaRpcCall(node, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+    const res = await solanaJsonRpc(node, "getLatestBlockhash", [{ commitment: "confirmed" }]);
     if (isRecord(res) && isRecord(res.value) && typeof res.value.lastValidBlockHeight === "number") {
       return res.value.lastValidBlockHeight;
     }
@@ -670,7 +906,7 @@ export const solana: ChainType<
   },
 
   async estimateFee({ node }): Promise<FeeEstimate> {
-    const res = await solanaRpcCall(node, "getRecentPrioritizationFees", [[]]);
+    const res = await solanaJsonRpc(node, "getRecentPrioritizationFees", [[]]);
     let median = 1_000n;
     if (Array.isArray(res) && res.length > 0) {
       const fees = res
@@ -699,7 +935,7 @@ export const solana: ChainType<
       };
     }
     try {
-      const genesis = await solanaRpcCall(input.node, "getGenesisHash", []);
+      const genesis = await solanaJsonRpc(input.node, "getGenesisHash", []);
       const latencyMs = Date.now() - started;
       if (typeof genesis !== "string") {
         return {
@@ -741,7 +977,3 @@ export const solana: ChainType<
     return createSolanaProvider(input);
   },
 };
-
-export function encodeSolanaAddressBytes(addr: string): Uint8Array {
-  return new Uint8Array(addrEncoder.encode(address(parseSolanaAddress(addr))));
-}

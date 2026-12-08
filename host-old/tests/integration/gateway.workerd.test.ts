@@ -13,7 +13,7 @@ import type { Sandboxes } from "../../src/sandbox/sandboxes";
 import { Manifest } from "../../src/threads/manifest";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
-import { installSectorThread } from "../../src/tradespace/sector-threads";
+import { installSectorThread, sectorThreadModeProblem } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -58,7 +58,11 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   const sb = kit.sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });
-  for (const r of listReleases(db)) if (r.state === "installed") installSectorThread(db, sector.id, r.name);
+  for (const r of listReleases(db)) {
+    if (r.state === "installed" && sectorThreadModeProblem(r.manifest, sector.mode) === null) {
+      installSectorThread(db, sector.id, r.name);
+    }
+  }
   const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
   const done: ReadDone[] = [];
   const tools = (o: { orbId?: number | null; deadlineAt?: number } = {}) =>

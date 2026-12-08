@@ -1,0 +1,54 @@
+---
+title: "margin"
+description: "A contract's margin tiers: how much margin each size of position needs."
+---
+
+import Input from "/snippets/schema/tool.margin.input.mdx";
+import Output from "/snippets/schema/tool.margin.output.mdx";
+
+<Note>**Settled, not built.** No shipped thread declares margin tiers. A thread that does serves them on the kit, and the host can call it (build plan 12.9). [How to read the spec](/reference/conventions).</Note>
+
+`margin` answers a contract's margin tiers: the rates that apply at each size of position. The venue's liquidation price is worked out from them (see [contracts rule 2](/reference/modes/contracts/overview)).
+
+## Schema
+
+```ts
+call("binance.margin", { assets })
+```
+
+{/* schema: tool.margin.output.json */}
+```json Tiers indexed by base lots
+{ "unit": "base_lots", "base_lot_decimals": 6, "quote_decimals": 6, "risk_factors": { "maintenance_bps": 50 }, "tiers": [{ "up_to_base_lots": "100000000", "max_leverage": 50, "maintenance_rate": 0.005 }] }
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.margin.input.json` and `tool.margin.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. The answer is one of two shapes, named by `unit`. `unit: "base_lots"` (Phoenix-style) indexes `tiers` by `up_to_base_lots` and carries market `risk_factors` in basis points of the notional; `unit: "notional"` (CEX-style) indexes `tiers` by `up_to` USD notional.
+2. A tier's `maintenance_rate` is a fraction of the notional; `max_leverage` is the most leverage allowed at that size.
+3. Where a tier's formula has a `deduction`, the liquidation price subtracts it. Phoenix has none: the whole position re-margins on tier crossing.
+4. Tiers answer in order, smallest size first.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.margin`, with `perp`, `future` or `option` in `instruments.kinds`.
+
+## See also
+
+- [`funding`](/reference/threads/tools/funding)
+- [`mark`](/reference/threads/tools/mark)

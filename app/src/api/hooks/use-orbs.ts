@@ -191,6 +191,19 @@ export type HostOrbBalanceItem = {
 };
 
 /** Normalized statement consumed by the orb detail page. */
+export type OrbStatementPosition = {
+  assets: unknown;
+  side: string;
+  qty: { amount: string; asset: string; decimals: number };
+  position_id?: string;
+  entry_price?: string;
+  margin?: { amount: string; asset: string; decimals: number };
+  leverage?: number;
+  liquidation_price?: string;
+  unrealized_pnl?: { amount: string; asset: string; decimals: number };
+  unsettled_funding?: { amount: string; asset: string; decimals: number };
+};
+
 export type OrbStatement = {
   as_of: number | null;
   balances: {
@@ -200,7 +213,7 @@ export type OrbStatement = {
     usd?: { amount: string; asset: string; decimals: number };
     unpriced?: string;
   }[];
-  positions?: { assets: unknown; side: string; qty: { amount: string; asset: string; decimals: number } }[];
+  positions?: OrbStatementPosition[];
 };
 
 export function normalizeOrbBalances(raw: HostOrbBalanceItem[] | OrbStatement | null | undefined): OrbStatement {

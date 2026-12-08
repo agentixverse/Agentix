@@ -632,7 +632,7 @@ export function createTrading(deps: {
       const read = tradeOf(a);
       const tradeNetwork = networkFromAssets(read.ticket.assets) ?? resolveOrbChain(d, a.orb_id);
       const walletAcct = orbWalletAccountOf(d, a.orb_id, tradeNetwork);
-      if (walletAcct) {
+      if (walletAcct && read.mode.swapAdmission && tradeNetwork.startsWith("eip155:")) {
         const moves = read.mode.moves(read.ticket);
         const entryAction = isEntry(a);
         const isBaseQtyBuy = entryAction && moves.kind !== "spend";

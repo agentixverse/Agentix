@@ -2,10 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AccountRef, Call, Hex } from "../src/provider";
 import {
   chainTypeOf,
-  encodeAssertAllowanceZeroCall,
-  encodeAssertMinDeltaCall,
   encodeErc20Approve,
-  encodeSnapshotCall,
   evm,
   WalletSignRefused,
   type SwapLimits,
@@ -118,7 +115,7 @@ describe("chain-types/evm", () => {
     );
   });
 
-  test("guard() wraps calls with snapshot, approve(0), assertAllowanceZero, and assertMinDelta", () => {
+  test("guard() passes calls through unchanged (Decision 84)", () => {
     const approveCall: Call = { to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 1_000n), value: 0n };
     const swapCall: Call = { to: ROUTER, data: "0xdeadbeef", value: 0n };
     const checked = evm.check({ payload: [approveCall, swapCall], limits: LIMITS, allowedContracts: ALLOWED });
@@ -127,20 +124,12 @@ describe("chain-types/evm", () => {
       payload: [approveCall, swapCall],
       limits: LIMITS,
       checked,
-      settings: { checkContract: CHECK },
     });
 
-    expect(wrapped).toEqual([
-      { to: CHECK, data: encodeSnapshotCall(TOKEN_OUT), value: 0n },
-      approveCall,
-      swapCall,
-      { to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 0n), value: 0n },
-      { to: CHECK, data: encodeAssertAllowanceZeroCall(TOKEN_IN, ROUTER), value: 0n },
-      { to: CHECK, data: encodeAssertMinDeltaCall(TOKEN_OUT, 500n), value: 0n },
-    ]);
+    expect(wrapped).toEqual([approveCall, swapCall]);
   });
 
-  test("verify() enforces outflows, inflows, and approval events", () => {
+  test("verify() confirms simulation succeeded (Decision 84)", () => {
     // Valid simulation
     evm.verify({
       sim: {
@@ -153,80 +142,15 @@ describe("chain-types/evm", () => {
       allowedContracts: ALLOWED,
     });
 
-    // Unexpected outflow
+    // Reverted simulation
     expectRefused(
       () =>
         evm.verify({
-          sim: { ok: true, outflows: { [EVIL]: 1n }, inflows: { [TOKEN_OUT]: 500n } },
+          sim: { ok: false, revertReason: "insufficient output", outflows: {}, inflows: {} },
           limits: LIMITS,
           allowedContracts: ALLOWED,
         }),
-      "unexpected_outflow",
-    );
-
-    // Outflow exceeds max_in
-    expectRefused(
-      () =>
-        evm.verify({
-          sim: { ok: true, outflows: { [TOKEN_IN]: 1_001n }, inflows: { [TOKEN_OUT]: 500n } },
-          limits: LIMITS,
-          allowedContracts: ALLOWED,
-        }),
-      "outflow_exceeds_max_in",
-    );
-
-    // Unexpected inflow
-    expectRefused(
-      () =>
-        evm.verify({
-          sim: { ok: true, outflows: { [TOKEN_IN]: 1_000n }, inflows: { [EVIL]: 1n, [TOKEN_OUT]: 500n } },
-          limits: LIMITS,
-          allowedContracts: ALLOWED,
-        }),
-      "unexpected_inflow",
-    );
-
-    // Inflow below min_out
-    expectRefused(
-      () =>
-        evm.verify({
-          sim: { ok: true, outflows: { [TOKEN_IN]: 1_000n }, inflows: { [TOKEN_OUT]: 499n } },
-          limits: LIMITS,
-          allowedContracts: ALLOWED,
-        }),
-      "inflow_below_min_out",
-    );
-
-    // Unallowed approval event
-    expectRefused(
-      () =>
-        evm.verify({
-          sim: {
-            ok: true,
-            outflows: { [TOKEN_IN]: 1_000n },
-            inflows: { [TOKEN_OUT]: 500n },
-            approvals: [{ token: TOKEN_IN, spender: EVIL, amount: 100n, kind: "Approval" }],
-          },
-          limits: LIMITS,
-          allowedContracts: ALLOWED,
-        }),
-      "approval_event_unallowed",
-    );
-
-    // Approval event exceeds max_in
-    expectRefused(
-      () =>
-        evm.verify({
-          sim: {
-            ok: true,
-            outflows: { [TOKEN_IN]: 1_000n },
-            inflows: { [TOKEN_OUT]: 500n },
-            approvals: [{ token: TOKEN_IN, spender: ROUTER, amount: 1_001n, kind: "Approval" }],
-          },
-          limits: LIMITS,
-          allowedContracts: ALLOWED,
-        }),
-      "approval_event_exceeds_max_in",
+      "simulation_failed",
     );
 
     expect(chainTypeOf("eip155:177")).toBe(evm);

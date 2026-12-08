@@ -3,10 +3,16 @@
 // tests/unit/m4-sector-threads.test.ts.
 import type { Database } from "bun:sqlite";
 import { installedReleases } from "../../src/threads/releases";
-import { installSectorThread } from "../../src/tradespace/sector-threads";
+import { installSectorThread, sectorThreadModeProblem } from "../../src/tradespace/sector-threads";
+import { getSector } from "../../src/tradespace/sectors";
 
 export function installEverything(db: Database, sectorId: number) {
-  for (const r of installedReleases(db)) installSectorThread(db, sectorId, r.name);
+  const sector = getSector(db, sectorId);
+  for (const r of installedReleases(db)) {
+    if (sectorThreadModeProblem(r.manifest, sector.mode) === null) {
+      installSectorThread(db, sectorId, r.name);
+    }
+  }
 }
 
 type Call = (method: string, path: string, body?: unknown) => Promise<{ status?: number; body: any }>;

@@ -1,11 +1,6 @@
 import { getAddress } from "viem";
 import type { Caip2, Call, Hex, UnsignedEvmTx } from "../../provider";
 import {
-  encodeAssertAllowanceZeroCall,
-  encodeAssertMinDeltaCall,
-  encodeSnapshotCall,
-} from "./check-contract";
-import {
   buildEvmTransfer,
   buildEvmTx,
   checkEvmNetwork,
@@ -23,14 +18,11 @@ import {
   type ChainAsset,
   type ChainType,
   type CheckResult,
-  type GuardSettings,
   type SimulationResult,
-  type SwapLimits,
 } from "../types";
 
 import { createEvmProvider, type EvmProviderDeps, type EvmWalletProvider } from "./provider";
 
-export * from "./check-contract";
 export * from "./calibur";
 export * from "./network";
 export * from "./node";
@@ -137,7 +129,7 @@ export const evm: ChainType<
 
   check({ payload, limits, allowedContracts }): CheckResult<Call[], DecodedApprove[]> {
     const allowedSet = new Set(allowedContracts.map(normalizeAddr));
-    const inAssetNorm = normalizeAddr(limits.inAsset);
+    const inAssetNorm = limits?.inAsset ? normalizeAddr(limits.inAsset) : null;
     const approvals: DecodedApprove[] = [];
 
     for (const call of payload) {
@@ -159,7 +151,7 @@ export const evm: ChainType<
             `approve call on ${call.to} must not carry native value`,
           );
         }
-        if (targetNorm !== inAssetNorm || inAssetNorm === ZERO_ADDR) {
+        if (!limits || !inAssetNorm || targetNorm !== inAssetNorm || inAssetNorm === ZERO_ADDR) {
           throw new WalletSignRefused(
             "contract_not_allowed",
             `call target ${call.to} is outside sign.contracts`,
@@ -205,12 +197,14 @@ export const evm: ChainType<
           "send it with its swap in one wallet_sendCalls",
         );
       }
-      for (const app of approvals) {
-        if (app.amount > limits.maxIn) {
-          throw new WalletSignRefused(
-            "approval_exceeds_max_in",
-            `approval amount ${app.amount} exceeds max_in ${limits.maxIn}`,
-          );
+      if (limits) {
+        for (const app of approvals) {
+          if (app.amount > limits.maxIn) {
+            throw new WalletSignRefused(
+              "approval_exceeds_max_in",
+              `approval amount ${app.amount} exceeds max_in ${limits.maxIn}`,
+            );
+          }
         }
       }
     }
@@ -218,95 +212,22 @@ export const evm: ChainType<
     return { payload, meta: approvals };
   },
 
-  guard({ payload, limits, checked, settings }: {
-    payload: Call[];
-    limits: SwapLimits;
-    checked: CheckResult<Call[], DecodedApprove[]>;
-    settings: GuardSettings;
-  }): Call[] {
-    const checkContract = settings.checkContract ? parseEvmAddress(settings.checkContract) : undefined;
-    const outAsset = parseEvmAddress(limits.outAsset);
-    const approvals = checked.meta ?? [];
-    const wrappedCalls: Call[] = [];
-    if (checkContract) {
-      wrappedCalls.push({
-        to: checkContract,
-        data: encodeSnapshotCall(outAsset),
-        value: 0n,
-      });
-    }
-    wrappedCalls.push(...payload);
-    if (checkContract) {
-      for (const app of approvals) {
-        wrappedCalls.push({
-          to: app.token,
-          data: encodeErc20Approve(app.spender, 0n),
-          value: 0n,
-        });
-        wrappedCalls.push({
-          to: checkContract,
-          data: encodeAssertAllowanceZeroCall(app.token, app.spender),
-          value: 0n,
-        });
-      }
-      wrappedCalls.push({
-        to: checkContract,
-        data: encodeAssertMinDeltaCall(outAsset, limits.minOut),
-        value: 0n,
-      });
-    }
-    return wrappedCalls;
+  /**
+   * Decision 84: EVM no longer injects on-chain balance-assertion guards or post-swap
+   * approval resets. Installed, hash-pinned threads own approval sizing, router calls,
+   * recipient, price bounds, expiry, and residual allowance cleanup.
+   */
+  guard({ payload }): Call[] {
+    return payload;
   },
 
-  verify({ sim, limits, allowedContracts }): void {
-    const allowedSet = new Set(allowedContracts.map(normalizeAddr));
-    const inKey = normalizeAddr(limits.inAsset);
-    const outKey = normalizeAddr(limits.outAsset);
-
-    for (const [asset, amt] of Object.entries(sim.outflows)) {
-      if (amt <= 0n) continue;
-      if (normalizeAddr(asset) !== inKey) {
-        throw new WalletSignRefused("unexpected_outflow", `unexpected outflow of asset ${asset}`);
-      }
-      if (amt > limits.maxIn) {
-        throw new WalletSignRefused(
-          "outflow_exceeds_max_in",
-          `simulated outflow ${amt} exceeds max_in ${limits.maxIn}`,
-        );
-      }
-    }
-
-    for (const [asset, amt] of Object.entries(sim.inflows)) {
-      if (amt <= 0n) continue;
-      if (normalizeAddr(asset) !== outKey) {
-        throw new WalletSignRefused("unexpected_inflow", `unexpected inflow of asset ${asset}`);
-      }
-    }
-
-    const received = sim.inflows[limits.outAsset] ?? sim.inflows[outKey] ?? 0n;
-    if (received < limits.minOut) {
+  /** Decision 84: verify confirms simulation succeeded without swap-only outflow/inflow locking. */
+  verify({ sim }): void {
+    if (!sim.ok) {
       throw new WalletSignRefused(
-        "inflow_below_min_out",
-        `simulated inflow ${received} is below min_out ${limits.minOut}`,
+        "simulation_failed",
+        `simulation reverted: ${sim.revertReason ?? "unknown"}`,
       );
-    }
-
-    if (sim.approvals) {
-      for (const ev of sim.approvals) {
-        if (ev.amount === 0n) continue;
-        if (!allowedSet.has(normalizeAddr(ev.spender))) {
-          throw new WalletSignRefused(
-            "approval_event_unallowed",
-            `approval event for unallowed spender ${ev.spender}`,
-          );
-        }
-        if (ev.amount > limits.maxIn) {
-          throw new WalletSignRefused(
-            "approval_event_exceeds_max_in",
-            `approval event amount ${ev.amount} exceeds max_in`,
-          );
-        }
-      }
     }
   },
 

@@ -88,7 +88,7 @@ function toFamily(s: string): Family {
 }
 
 function toAccountType(s: string): AccountType {
-  if (s === "smart-4337" || s === "eip7702") return s;
+  if (s === "smart-4337" || s === "eip7702" || s === "keypair") return s;
   return "eoa";
 }
 
@@ -107,8 +107,9 @@ function toSendState(s: string): WalletSendState {
   return "reserved";
 }
 
-function toHandleKind(s: string): "tx" | "userOp" {
-  return s === "userOp" ? "userOp" : "tx";
+function toHandleKind(s: string): "tx" | "userOp" | "signOnly" {
+  if (s === "userOp" || s === "signOnly") return s;
+  return "tx";
 }
 
 function toOrbAddressRecord(r: OrbAddressRow): OrbAddressRecord {

@@ -152,6 +152,14 @@ export function extractSpotInput(node: StrategyNode): Record<string, unknown> | 
     : undefined;
 }
 
+export function extractPerpIsolatedInput(node: StrategyNode): Record<string, unknown> | undefined {
+  if (node.kind !== "call" || !node.input || typeof node.input !== "object") return undefined;
+  const perp = node.input["perp::isolated"];
+  return perp && typeof perp === "object" && !Array.isArray(perp)
+    ? (perp as Record<string, unknown>)
+    : undefined;
+}
+
 export function encodeSourceRef(section: SourceSection, key: string): string {
   return `${section}:${key}`;
 }
@@ -401,6 +409,26 @@ export function describeNode(n: StrategyNode, dev = false): string {
         }
         return `${side === "buy" ? "Buy" : "Sell"} at ${orderType.replace(/_/g, " ")}`;
       }
+      const perpIso = extractPerpIsolatedInput(n);
+      if (tool.endsWith(".trade") && perpIso) {
+        const side = String(perpIso.side ?? "long").toLowerCase() === "short" ? "Short" : "Long";
+        const orderType = String(perpIso.type ?? "market");
+        const qty = formatCelExpr(perpIso.qty);
+        const trig = formatCelExpr(perpIso.trigger_price);
+        const lev = typeof perpIso.leverage === "number" ? `${perpIso.leverage}×` : null;
+        const reduceOnly = Boolean(perpIso.reduce_only);
+        if (dev) {
+          return `${tool} · ${side.toUpperCase()} ${orderType} (${qty || "sized"})${lev ? ` ${lev}` : ""}${reduceOnly ? " reduce-only" : ""}${trig ? ` @ ${trig}` : ""}`;
+        }
+        if (orderType === "stop_loss" || orderType === "stop_loss_limit") {
+          return "Place resting venue stop-loss";
+        }
+        if (orderType === "take_profit" || orderType === "take_profit_limit") {
+          return "Place resting take-profit order";
+        }
+        if (reduceOnly) return `Close ${side} at ${orderType.replace(/_/g, " ")}`;
+        return `Open ${side}${lev ? ` · ${lev} isolated` : " isolated"}`;
+      }
       if (tool.endsWith(".amend")) {
         const trig = formatCelExpr(n.input?.trigger_price);
         return dev
@@ -570,7 +598,34 @@ export function defaultPairForNetwork(network: string): [string, string] {
     ];
   }
   if (n.startsWith("truemarkets")) return ["truemarkets:SOL", "truemarkets:USDC"];
+  if (n.startsWith("phoenix")) return ["phoenix:SOL", "phoenix:USDC"];
   return ["paper:sol", "paper:usdc"];
+}
+
+/** Resolve the default trading mode for an orb based on its network thread's declared trade capabilities. */
+export function defaultModeForOrb(
+  orb: Pick<Orb, "network"> | null | undefined,
+  threads?: ThreadRelease[],
+): string {
+  const net = orb?.network?.toLowerCase() ?? "";
+  if (threads?.length && net) {
+    const rel = threads.find(
+      (t) => t.name.toLowerCase() === net && t.state === "installed",
+    ) ?? threads.find((t) => t.name.toLowerCase() === net);
+    const tradeCaps = (
+      rel?.capabilities as { trade?: Record<string, unknown> } | undefined
+    )?.trade;
+    if (tradeCaps && typeof tradeCaps === "object") {
+      if ("perp::isolated" in tradeCaps && !("spot" in tradeCaps)) {
+        return "perp::isolated";
+      }
+      if ("spot" in tradeCaps) return "spot";
+      const firstMode = Object.keys(tradeCaps)[0];
+      if (firstMode) return firstMode;
+    }
+  }
+  if (net.startsWith("phoenix")) return "perp::isolated";
+  return "spot";
 }
 
 /** True when a 2-asset pair belongs to the target network thread (prevents stale foreign-venue assets like `paper:eth` on `uniswap`). */
@@ -599,6 +654,7 @@ export function isPairCompatibleWithNetwork(pair: unknown, network: string): boo
   }
   if (n.startsWith("binance")) return a.startsWith("binance:") && b.startsWith("binance:");
   if (n.startsWith("truemarkets")) return a.startsWith("truemarkets:") && b.startsWith("truemarkets:");
+  if (n.startsWith("phoenix")) return a.startsWith("phoenix:") && b.startsWith("phoenix:");
   if (n === "paper" || n.startsWith("paper-")) return a.startsWith("paper:") && b.startsWith("paper:");
   return true;
 }
@@ -618,6 +674,8 @@ export function createBlankStrategy(opts: {
   name: string;
   orb?: Orb | null;
   thread?: string;
+  threads?: ThreadRelease[];
+  mode?: string;
   pair?: [string, string];
   interval?: string;
 }): StrategyDoc {
@@ -626,6 +684,7 @@ export function createBlankStrategy(opts: {
 
   if (opts.orb) {
     const pair = opts.pair ?? defaultPairForNetwork(opts.orb.network);
+    const mode = opts.mode ?? defaultModeForOrb(opts.orb, opts.threads);
     const interval = opts.interval ?? "15m";
     return {
       agentix: 2,
@@ -635,7 +694,7 @@ export function createBlankStrategy(opts: {
       },
       inputs: {
         pair: {
-          schema: { type: "assets", mode: "spot" },
+          schema: { type: "assets", mode },
           by: "fixed",
           default: pair,
         },
@@ -779,14 +838,25 @@ export function createBlankNode(kind: NodeKind, doc: StrategyDoc): StrategyNode 
         title: "Trade or tool call",
         tool: `${orbHandle}.trade`,
         deadline: "30s",
-        input: {
-          spot: {
-            assets: { cel: "pair" },
-            side: "buy",
-            type: "market",
-            qty: { cel: "base_qty" },
-          },
-        },
+        input:
+          trade?.mode === "perp::isolated"
+            ? {
+                "perp::isolated": {
+                  assets: { cel: "pair" },
+                  side: "long",
+                  type: "market",
+                  qty: { cel: "base_qty" },
+                  leverage: 2,
+                },
+              }
+            : {
+                spot: {
+                  assets: { cel: "pair" },
+                  side: "buy",
+                  type: "market",
+                  qty: { cel: "base_qty" },
+                },
+              },
         as: uniqueNodeId(doc, "order"),
       };
     case "if":

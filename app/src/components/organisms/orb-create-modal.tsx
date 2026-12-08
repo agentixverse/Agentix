@@ -150,7 +150,9 @@ function OrbCreateModal({
   const installThread = useInstallSectorThread(sectorId);
   const sectorConnected = sectorThreads.isSuccess;
   const sectorInstalled = new Set((sectorThreads.data ?? []).filter((r) => r.installed).map((r) => r.name));
-  const installableNetworks = (sectorThreads.data ?? []).filter((r) => !r.installed && r.kind === "network");
+  const installableNetworks = (sectorThreads.data ?? []).filter(
+    (r) => !r.installed && r.kind === "network" && isNetworkAllowedInSector(r.release, sectorMode),
+  );
   const networkThreads = allThreads.filter(
     (t) => t.kind === "network" && t.state === "installed" && sectorConnected && sectorInstalled.has(t.name),
   );

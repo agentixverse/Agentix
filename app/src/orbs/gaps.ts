@@ -54,6 +54,9 @@ export const KNOWN_MODES: readonly string[] = [
   "stake",
 ];
 
+/** Modes that are built in both host and UI. */
+export const BUILT_MODES: ReadonlySet<string> = new Set(["spot", "perp::isolated"]);
+
 /** Every order type a mode can declare (OrderType enum, modes/index.ts:13). */
 export const ORDER_TYPES: readonly string[] = [
   "market",
@@ -65,6 +68,16 @@ export const ORDER_TYPES: readonly string[] = [
   "oco",
 ];
 
+/** Order types defined by the `perp::isolated` trade schema (no `oco`). */
+export const PERP_ISOLATED_ORDER_TYPES: readonly string[] = [
+  "market",
+  "limit",
+  "stop_loss",
+  "stop_loss_limit",
+  "take_profit",
+  "take_profit_limit",
+];
+
 /**
  * One line per thing the orb's threads don't declare — a mode with a spec
  * but no code says so in the host's words; the rest is not-declared.
@@ -74,12 +87,14 @@ export function cantDoLines(declared: DeclaredTrade): string[] {
   for (const mode of KNOWN_MODES) {
     const cap = declared[mode];
     if (!cap) {
-      lines.push(mode === "spot"
-        ? "spot: not declared by this orb's threads"
+      lines.push(BUILT_MODES.has(mode)
+        ? `${mode}: not declared by this orb's threads`
         : `${mode}: has a spec, but isn't built`);
       continue;
     }
-    for (const orderType of ORDER_TYPES) {
+    const expectedOrderTypes =
+      mode === "perp::isolated" ? PERP_ISOLATED_ORDER_TYPES : ORDER_TYPES;
+    for (const orderType of expectedOrderTypes) {
       if (!cap.order_types.includes(orderType)) {
         lines.push(`${mode} doesn't declare ${orderType}`);
       }

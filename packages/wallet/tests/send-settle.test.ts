@@ -17,7 +17,7 @@ const TOKEN_OUT: Hex = "0x2222222222222222222222222222222222222222";
 const ROUTER: Hex = "0x3333333333333333333333333333333333333333";
 const CHECK: Hex = "0x5555555555555555555555555555555555555555";
 const TX: Hex = `0x${"ab".repeat(32)}`;
-const ACCOUNT: AccountRef = { providerRef: "e-1", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", family: "eip155", accountType: "eoa" };
+const ACCOUNT: AccountRef = { providerRef: "e-1", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", family: "eip155", accountType: "eip7702" };
 
 const action: ActionContext = {
   actionId: "act-1",
@@ -132,7 +132,6 @@ function pipelineWith(
         { to: ROUTER, data: "0x12345678", value: 0n },
       ],
       allowedContracts: [TOKEN_IN, ROUTER],
-      checkContract: CHECK,
     });
   return { store, sign, asked };
 }

@@ -28,8 +28,48 @@ import {
   type SignedTx,
   type SignMessageRequest,
   type SignTypedDataRequest,
-  type UnsignedEvmTx,
+  type UnsignedTx,
 } from "../provider";
+
+function encodeCompactU16(value: number): Uint8Array {
+  const bytes: number[] = [];
+  let rem = value;
+  do {
+    let elem = rem & 0x7f;
+    rem >>= 7;
+    if (rem > 0) elem |= 0x80;
+    bytes.push(elem);
+  } while (rem > 0);
+  return Uint8Array.from(bytes);
+}
+
+function decodeCompactU16(bytes: Uint8Array, offset = 0): { value: number; nextOffset: number } {
+  let value = 0;
+  let shift = 0;
+  let pos = offset;
+  for (let i = 0; i < 3; i++) {
+    if (pos >= bytes.length) throw new Error("Truncated compact-u16 in Solana wire transaction");
+    const b = bytes[pos++]!;
+    value |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) return { value, nextOffset: pos };
+    shift += 7;
+  }
+  throw new Error("Invalid compact-u16 in Solana wire transaction");
+}
+
+function readNumRequiredSignatures(messageBytes: Uint8Array): number {
+  if (messageBytes.length < 3) {
+    throw new Error("Solana transaction messageBytes is too short");
+  }
+  const first = messageBytes[0]!;
+  // Versioned message: MSB set (0x80 | version), followed by header byte 0 = numRequiredSignatures.
+  // Legacy message: byte 0 = numRequiredSignatures.
+  const count = (first & 0x80) !== 0 ? messageBytes[1]! : first;
+  if (count < 1) {
+    throw new Error(`Solana transaction message declares invalid numRequiredSignatures (${count})`);
+  }
+  return count;
+}
 
 const KEY_PREFIX = "wallet:local:key:";
 const IDEM_PREFIX = "wallet:local:idem:";
@@ -212,11 +252,14 @@ class LocalProviderSession implements ProviderSession {
     return { pk: pk as Hex, account: privateKeyToAccount(pk as Hex) };
   }
 
-  async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
+  async sign(chainType: Family, unsigned: UnsignedTx): Promise<SignedTx> {
     if (!this.descriptor.chainTypes[chainType]) {
       throw new Error(`Local provider does not support signing for ${chainType}`);
     }
     if (chainType === "solana") {
+      if (!("messageBytes" in unsigned) || !(unsigned.messageBytes instanceof Uint8Array) || unsigned.messageBytes.length === 0) {
+        throw new Error("Local Solana signing requires non-empty serialized messageBytes");
+      }
       const rawHex = await this.ctx.secrets.get(`${KEY_PREFIX}${unsigned.account.providerRef}`);
       if (!rawHex) throw new Error(`Local key not found for ${unsigned.account.providerRef}`);
       const raw = Buffer.from(rawHex.replace(/^0x/i, ""), "hex");
@@ -227,21 +270,45 @@ class LocalProviderSession implements ProviderSession {
         format: "der",
         type: "pkcs8",
       });
-      const msgBytes =
-        "messageBytes" in unsigned && unsigned.messageBytes instanceof Uint8Array
-          ? unsigned.messageBytes
-          : Buffer.from(
-              typeof unsigned.data === "string" ? unsigned.data.replace(/^0x/i, "") : "",
-              "hex",
-            );
+      const msgBytes = unsigned.messageBytes;
+      const numRequiredSignatures =
+        unsigned.numRequiredSignatures ?? readNumRequiredSignatures(msgBytes);
+      const signerIndex = unsigned.signerIndex ?? 0;
+      if (signerIndex < 0 || signerIndex >= numRequiredSignatures) {
+        throw new Error(
+          `Solana signerIndex ${signerIndex} is out of bounds for numRequiredSignatures=${numRequiredSignatures}`,
+        );
+      }
+
       const sig = cryptoSign(null, msgBytes, privKey);
-      const wire =
-        "messageBytes" in unsigned && unsigned.messageBytes instanceof Uint8Array
-          ? Buffer.concat([Buffer.from([1]), sig, Buffer.from(msgBytes)])
-          : sig;
+      const sigSlots = new Uint8Array(numRequiredSignatures * 64);
+
+      if (unsigned.wireTransactionBytes instanceof Uint8Array && unsigned.wireTransactionBytes.length > 0) {
+        const { value: existingCount, nextOffset } = decodeCompactU16(unsigned.wireTransactionBytes, 0);
+        if (existingCount !== numRequiredSignatures) {
+          throw new Error(
+            `Wire transaction signature count (${existingCount}) does not match numRequiredSignatures (${numRequiredSignatures})`,
+          );
+        }
+        const sigsEnd = nextOffset + existingCount * 64;
+        if (sigsEnd > unsigned.wireTransactionBytes.length) {
+          throw new Error("Truncated signature slots in Solana wire transaction");
+        }
+        sigSlots.set(unsigned.wireTransactionBytes.subarray(nextOffset, sigsEnd), 0);
+      }
+
+      sigSlots.set(sig, signerIndex * 64);
+      const wire = Buffer.concat([
+        Buffer.from(encodeCompactU16(numRequiredSignatures)),
+        Buffer.from(sigSlots),
+        Buffer.from(msgBytes),
+      ]);
       const signedBytes: Hex = `0x${wire.toString("hex")}`;
       const id: Hex = `0x${sig.toString("hex")}`;
       return { signedBytes, id };
+    }
+    if (!("type" in unsigned)) {
+      throw new Error(`Expected UnsignedEvmTx for chainType "${chainType}"`);
     }
     const { account } = await this.getAccount(unsigned.account.providerRef);
 

@@ -107,9 +107,13 @@ export function firedInBar(order, bar, slippageBps = 0, words) {
   const [, open, high, low] = bar.map((n, i) => (i === 0 ? n : e18(n)));
   const trigger = e18(order.trigger_price ?? "0");
   const close = order.side === words.closeSide;
-  if (order.order_type === "stop") {
+  if (order.order_type === "stop" || order.order_type === "stop_loss" || order.order_type === "stop_loss_limit") {
     if (close) return low <= trigger ? (open <= trigger ? open : trigger) : null;
     return high >= trigger ? (open >= trigger ? open : trigger) : null;
+  }
+  if (order.order_type === "take_profit" || order.order_type === "take_profit_limit") {
+    if (close) return high >= trigger ? (open >= trigger ? open : trigger) : null;
+    return low <= trigger ? (open <= trigger ? open : trigger) : null;
   }
   if (order.order_type === "limit") {
     const limit = ceilLimit(order.price ?? "0", !close);
@@ -133,9 +137,13 @@ export function firedAtQuote(order, quote, slippageBps = 0, words) {
   const ask = e18(quote.ask);
   const trigger = e18(order.trigger_price ?? "0");
   const close = order.side === words.closeSide;
-  if (order.order_type === "stop") {
+  if (order.order_type === "stop" || order.order_type === "stop_loss" || order.order_type === "stop_loss_limit") {
     if (close) return bid <= trigger ? bid : null;
     return ask >= trigger ? ask : null;
+  }
+  if (order.order_type === "take_profit" || order.order_type === "take_profit_limit") {
+    if (close) return bid >= trigger ? bid : null;
+    return ask <= trigger ? ask : null;
   }
   if (order.order_type === "limit") {
     const limit = ceilLimit(order.price ?? "0", !close);
@@ -196,8 +204,62 @@ export function settle(c) {
   return { needs: c.units, needsAsset: "base", fee, feeAsset: "quote", base: -c.units, quote: amount - fee };
 }
 
+/**
+ * `perp::isolated`: fee is charged on full position notional in the settlement coin; collateral stays in equity.
+ */
+export function settlePerpIsolated(c) {
+  const amount = notional(c.units, c.decimals, c.price, c.quoteDecimals, c.side === c.words.openSide);
+  const fee = feeOf(amount, c.feeBps);
+  if (c.side === c.words.openSide) {
+    return { needs: fee, needsAsset: "quote", fee, feeAsset: "quote", base: c.units, quote: -fee };
+  }
+  return { needs: c.units, needsAsset: "base", fee, feeAsset: "quote", base: -c.units, quote: -fee };
+}
+
+function signedE18(value) {
+  if (typeof value === "bigint") return value;
+  const text = typeof value === "number" ? value.toFixed(12) : String(value);
+  const neg = text.startsWith("-");
+  const mag = e18(neg ? text.slice(1) : text);
+  return neg ? -mag : mag;
+}
+
+/** Linear isolated-perp liquidation price at e18 (contracts/overview.mdx).
+ * Supports both base-lot tier (`maintenanceRateBps`, `deduction = 0n`) and notional tier (`maintenanceRate`, `deduction`). */
+export function perpLiquidationPrice({ isLong, entryPrice, units, decimals, quoteDecimals, margin, maintenanceRateBps = 0, maintenanceRate, deduction = 0n }) {
+  if (units <= 0n) return 0n;
+  const entry = typeof entryPrice === "bigint" ? entryPrice : e18(entryPrice);
+  const rateE18 = maintenanceRate !== undefined ? e18(maintenanceRate) : (BigInt(maintenanceRateBps) * SCALE) / 10_000n;
+  const qScale = 10n ** BigInt(quoteDecimals);
+  const bScale = 10n ** BigInt(decimals);
+  const entryNotional = entry * units * qScale;
+  const buffer = (margin + deduction) * bScale * SCALE;
+  const num = isLong ? entryNotional - buffer : entryNotional + buffer;
+  if (num <= 0n) return 0n;
+  const factor = isLong ? SCALE - rateE18 : SCALE + rateE18;
+  if (factor <= 0n) return 0n;
+  return (num * SCALE) / (units * qScale * factor);
+}
+
+/** Exact integer realized PnL in quote units for a linear perp close. */
+export function perpRealizedPnl({ isLong, entryPrice, exitPrice, units, decimals, quoteDecimals }) {
+  const entry = typeof entryPrice === "bigint" ? entryPrice : e18(entryPrice);
+  const exit = typeof exitPrice === "bigint" ? exitPrice : e18(exitPrice);
+  const diff = isLong ? exit - entry : entry - exit;
+  return (diff * units * 10n ** BigInt(quoteDecimals)) / (10n ** BigInt(decimals) * SCALE);
+}
+
+/** Signed funding cashflow in quote units: positive rate => longs pay (negative), shorts receive (positive). */
+export function perpFundingPayment({ isLong, markPrice, units, decimals, quoteDecimals, rateE18 }) {
+  const mark = typeof markPrice === "bigint" ? markPrice : e18(markPrice);
+  const rate = signedE18(rateE18);
+  const posNotional = (mark * units * 10n ** BigInt(quoteDecimals)) / (10n ** BigInt(decimals) * SCALE);
+  const payment = (posNotional * rate) / SCALE;
+  return isLong ? -payment : payment;
+}
+
 // Each mode's money, by name. A test and a paper orb both come here, so one mode has one set of sums.
-const MONEY = { spot: settle };
+const MONEY = { spot: settle, "perp::isolated": settlePerpIsolated };
 
 /** The sums for this mode. Nothing asks for one that isn't built: the door has refused it by now. */
 export const moneyOf = (mode) => MONEY[mode];

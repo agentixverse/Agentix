@@ -70,6 +70,46 @@ export interface RoomStatement {
     assets: AListOfAssets;
     side: "long" | "short";
     qty: AnAmount1;
+    /**
+     * Venue or isolated subaccount position identity, when the venue separates positions.
+     */
+    position_id?: string;
+    /**
+     * Average entry price of the open position.
+     */
+    entry_price?: string;
+    /**
+     * Collateral margin allocated to this position.
+     */
+    margin?: {
+      amount: string;
+      asset: string;
+      decimals: number;
+    };
+    /**
+     * Effective or configured leverage of the position.
+     */
+    leverage?: number;
+    /**
+     * Estimated liquidation price, when reported by the venue.
+     */
+    liquidation_price?: string;
+    /**
+     * Unrealized profit or loss at current mark price.
+     */
+    unrealized_pnl?: {
+      amount: string;
+      asset: string;
+      decimals: number;
+    };
+    /**
+     * Accrued unsettled funding on the position.
+     */
+    unsettled_funding?: {
+      amount: string;
+      asset: string;
+      decimals: number;
+    };
   }[];
   /**
    * Its orders still open.

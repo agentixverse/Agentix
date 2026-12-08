@@ -1,0 +1,51 @@
+<style>
+  html, body { height: 100%; background: #20242f; }
+  body { margin: 0; }
+  .pane { box-sizing: border-box; min-height: 100%; display: flex; flex-direction: column; gap: 18px; padding: 20px 18px; font-family: Inter, system-ui, sans-serif; color: #e6e8ee; }
+  .eyebrow { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #8b93a5; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .name { font-size: 18px; font-weight: 600; margin: 4px 0 0; }
+  .pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; background: #2b3040; color: #c9cede; white-space: nowrap; }
+  .pane [data-state="connected"] { background: #0f3b2c; color: #8ce0b8; }
+  .pane [data-state="created"] { background: #3d2f14; color: #f0c47a; }
+  .pane [data-state="archived"] { background: #43191a; color: #f2a3a3; }
+  .value-card { border-radius: 14px; background: #272c39; border: 1px solid #333a4b; padding: 16px; }
+  .big { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; margin: 6px 0 4px; }
+  .muted { color: #8b93a5; font-size: 12px; }
+  .grid { display: flex; gap: 10px; }
+  .stat { flex: 1; border-radius: 12px; background: #272c39; border: 1px solid #333a4b; padding: 12px; }
+  .stat-v { font-size: 15px; font-weight: 600; margin-top: 4px; }
+  .list { margin: 0; padding: 0; list-style: none; border-radius: 12px; border: 1px solid #333a4b; }
+  .list li { display: flex; justify-content: space-between; gap: 12px; padding: 11px 12px; border-bottom: 1px solid #333a4b; font-size: 12px; }
+  .list li:last-child { border-bottom: 0; }
+  .k { color: #8b93a5; }
+  .note { margin-top: auto; border-radius: 12px; background: #2a2418; border: 1px solid #4a3b1c; color: #e9c98a; padding: 11px 12px; font-size: 12px; line-height: 1.45; }
+</style>
+<main class="pane">
+  <header class="head">
+    <div>
+      <div class="eyebrow">Solana · Mainnet</div>
+      <h2 class="name" data-bind="name">Phoenix Eternal</h2>
+    </div>
+    <span class="pill" data-state="state" data-bind="state">—</span>
+  </header>
+  <section class="value-card">
+    <div class="eyebrow">Account value</div>
+    <div class="big" data-bind="balance_usd">—</div>
+    <div class="muted">Statement as of <span data-bind="as_of">—</span></div>
+  </section>
+  <section class="grid">
+    <div class="stat"><div class="eyebrow">Positions</div><div class="stat-v" data-bind="holdings_count">—</div></div>
+    <div class="stat"><div class="eyebrow">Market</div><div class="stat-v">Isolated Perps · up to 25×</div></div>
+  </section>
+  <section>
+    <div class="eyebrow">Venue</div>
+    <ul class="list">
+      <li><span class="k">Network</span><span>Solana Mainnet</span></li>
+      <li><span class="k">Program</span><span>Phoenix Eternal</span></li>
+      <li><span class="k">Margin</span><span>Ring-fenced per isolated subaccount</span></li>
+      <li><span class="k">Keys</span><span>Orb's own Solana wallet from Treasury</span></li>
+    </ul>
+  </section>
+  <p class="note">Real money on Solana mainnet. Collateral deposits, onboarding, and venue withdrawals require explicit owner authorization in this thread.</p>
+</main>

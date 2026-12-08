@@ -577,8 +577,8 @@ export function issueView(d: Database, id: number) {
         const parsedProposal = NetworkProposalPayload.safeParse(payload);
         if (parsedProposal.success) {
           const chainRow = d
-            .query<{ name: string; nodes: string; explorer: string; check_contract: string | null }, [string]>(
-              "SELECT name, nodes, explorer, check_contract FROM chains WHERE caip2 = ?",
+            .query<{ name: string; nodes: string; explorer: string }, [string]>(
+              "SELECT name, nodes, explorer FROM chains WHERE caip2 = ?",
             )
             .get(parsedProposal.data.network);
           if (chainRow) {
@@ -594,7 +594,7 @@ export function issueView(d: Database, id: number) {
               name: chainRow.name,
               nodes,
               explorer: chainRow.explorer || undefined,
-              guardConfigured: Boolean(chainRow.check_contract),
+              guardConfigured: true,
             };
           } else {
             hostChain = { configured: false, nodes: [], guardConfigured: false };

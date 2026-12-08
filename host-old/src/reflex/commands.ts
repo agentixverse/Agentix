@@ -1434,6 +1434,24 @@ export function templateState(db: Database, templateId: number): "draft" | "read
       if (!n.tool.endsWith(".trade")) return;
       const inputRec = JsonRecord.safeParse(n.input);
       if (!inputRec.success) return;
+      const modeKey = Object.keys(inputRec.data).find((k) => k in MODES);
+      const rawOrder = modeKey ? JsonRecord.safeParse(inputRec.data[modeKey]) : JsonRecord.safeParse(Object.values(inputRec.data)[0]);
+      if (modeKey && rawOrder.success && MODES[modeKey]?.orderRole) {
+        const role = MODES[modeKey]!.orderRole!(rawOrder.data);
+        if (role === "entry") entry = true;
+        if (role === "exit") exit = true;
+        return;
+      }
+      if (rawOrder.success) {
+        let matched = false;
+        for (const m of Object.values(MODES)) {
+          if (!m.orderRole) continue;
+          const role = m.orderRole(rawOrder.data);
+          if (role === "entry") { entry = true; matched = true; }
+          if (role === "exit") { exit = true; matched = true; }
+        }
+        if (matched) return;
+      }
       const spot = SpotOrderFields.safeParse(inputRec.data.spot ?? Object.values(inputRec.data)[0]);
       if (!spot.success) return;
       if (typeof spot.data.side === "string" && fills.some((f) => spot.data.side === f.openSide)) entry = true;

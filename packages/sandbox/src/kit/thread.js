@@ -116,10 +116,59 @@ export function evm(wallet, network) {
   };
 }
 
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function encodeCompactU16(len) {
+  const out = [];
+  let rem = len;
+  do {
+    let b = rem & 0x7f;
+    rem >>= 7;
+    if (rem > 0) b |= 0x80;
+    out.push(b);
+  } while (rem > 0);
+  return Uint8Array.from(out);
+}
+
+function serializeSolanaTxToBase64(tx) {
+  if (typeof tx === "string") return tx;
+  if (tx instanceof Uint8Array) return bytesToBase64(tx);
+  if (tx && tx.messageBytes instanceof Uint8Array) {
+    // Full @solana/kit compiled Transaction ({ messageBytes, signatures }) -> Solana wire format.
+    if (tx.signatures && typeof tx.signatures === "object") {
+      const entries = Object.values(tx.signatures);
+      const countBytes = encodeCompactU16(entries.length);
+      const wire = new Uint8Array(countBytes.length + entries.length * 64 + tx.messageBytes.length);
+      wire.set(countBytes, 0);
+      let offset = countBytes.length;
+      for (const sig of entries) {
+        if (sig instanceof Uint8Array && sig.length === 64) {
+          wire.set(sig, offset);
+        }
+        offset += 64;
+      }
+      wire.set(tx.messageBytes, offset);
+      return bytesToBase64(wire);
+    }
+    return bytesToBase64(tx.messageBytes);
+  }
+  return bytesToBase64(new TextEncoder().encode(JSON.stringify(tx)));
+}
+
 /**
- * Returns a `@solana/kit` `TransactionSendingSigner` (`{ address, signAndSendTransactions }`)
- * backed by `env.wallet` for a single CAIP-2 Solana network (`solana:<genesis>`).
- * Sends Wallet Standard `solana:signAndSendTransaction` in CAIP-27's `{ scope, request }` shape.
+ * Returns a Solana Wallet Standard + `@solana/kit` signer client backed by `env.wallet`
+ * for a single CAIP-2 Solana network (`solana:<genesis>`).
+ * - `connect()` discovers the orb account (`standard:connect`) and updates `address`.
+ * - `request({ method, params })` runs approved-network read RPC or Wallet Standard calls.
+ * - `signAndSendTransactions(txs, config)` signs and submits via `solana:signAndSendTransaction`.
+ * - `signTransactions(txs, config)` signs without broadcasting via `solana:signTransaction` (co-signed flows).
  */
 export function solana(wallet, network, signerAddress = "") {
   if (!wallet || typeof wallet.request !== "function") {
@@ -131,30 +180,49 @@ export function solana(wallet, network, signerAddress = "") {
     );
   }
   const invocationId = wallet[INVOCATION];
-  return {
+  const sendRequest = (request) => {
+    const scoped = { scope: network, request };
+    return invocationId ? wallet.request(scoped, invocationId) : wallet.request(scoped);
+  };
+  const client = {
     address: signerAddress,
+    async connect() {
+      const res = await sendRequest({ method: "standard:connect", params: [] });
+      const accounts = Array.isArray(res?.accounts) ? res.accounts : [];
+      if (accounts[0]?.address) {
+        client.address = accounts[0].address;
+      }
+      return accounts;
+    },
+    request(args) {
+      return sendRequest(args);
+    },
     async signAndSendTransactions(transactions, config) {
       const results = [];
       for (const tx of transactions) {
-        const txBase64 =
-          typeof tx === "string"
-            ? tx
-            : tx?.messageBytes instanceof Uint8Array
-              ? Buffer.from(tx.messageBytes).toString("base64")
-              : Buffer.from(JSON.stringify(tx)).toString("base64");
-        const scoped = {
-          scope: network,
-          request: {
-            method: "solana:signAndSendTransaction",
-            params: [{ transaction: txBase64, ...(config ? { options: config } : {}) }],
-          },
-        };
-        const res = await (invocationId ? wallet.request(scoped, invocationId) : wallet.request(scoped));
+        const txBase64 = serializeSolanaTxToBase64(tx);
+        const res = await sendRequest({
+          method: "solana:signAndSendTransaction",
+          params: [{ transaction: txBase64, ...(config ? { options: config } : {}) }],
+        });
         results.push(res?.signature ?? res);
       }
       return results;
     },
+    async signTransactions(transactions, config) {
+      const results = [];
+      for (const tx of transactions) {
+        const txBase64 = serializeSolanaTxToBase64(tx);
+        const res = await sendRequest({
+          method: "solana:signTransaction",
+          params: [{ transaction: txBase64, ...(config ? { options: config } : {}) }],
+        });
+        results.push(res);
+      }
+      return results;
+    },
   };
+  return client;
 }
 
 function bindCallEnv(env, invocationId) {

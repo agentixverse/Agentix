@@ -8,6 +8,7 @@ import type { Money, MoneyWire } from "@agentix/kernel";
 import { z } from "zod";
 import type { Instrument, Quote } from "../threads/market";
 import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
+import { perpIsolated } from "./perp-isolated";
 import { spot } from "./spot";
 
 /** What the asker wrote, so the fit refuses it off the lot or the tick instead of moving it. `held` is a qty the door
@@ -61,6 +62,14 @@ export type Mode<T extends Ticket = Ticket> = {
   settings: z.ZodType;
   /** What a test and a paper orb can stand behind. Empty means it can't be rehearsed. */
   simulates: readonly OrderType[];
+  /** Extra tools implied whenever a thread declares this mode under `trade`. */
+  impliedTools?: readonly string[];
+  /** Whether live wallet trades on this mode run the legacy swap-limits admission (EVM swaps pre-migration). */
+  swapAdmission?: boolean;
+  /** The side names this mode speaks (for journaled side validation when `test` is null). */
+  sides?: readonly string[];
+  /** Whether a raw strategy-file order input is an entry, an exit, or neither (for template readiness checks). */
+  orderRole?(raw: Record<string, unknown>): "entry" | "exit" | null;
   /** Its trade, checked whole. */
   trade: z.ZodType<T, unknown>;
   /** Why this trade can't open a position, or null. */
@@ -96,9 +105,9 @@ export type TestPart<T extends Ticket = Ticket> = {
    * the thread's own price feeds (depth, quotes, bars, as the thread's `market_data` serves them). */
   reads: "bars";
   /** How it fills, in the venue's words: its resting-stop type, and the side of its own JSON that opens / closes. */
-  fills: { stopType: OrderType; openSide: string; closeSide: string };
+  fills: { stopType: OrderType; openSide: string; closeSide: string; bidirectional?: boolean };
   /** What it accrues while it is held: spot accrues nothing. Borrowed modes will say interest, perps funding. */
-  accrues: null;
+  accrues: null | "funding";
 };
 
 /** The guard behind every test seam (createTest, prepareBatch, the replay): a mode that has no
@@ -107,16 +116,24 @@ export function checkTestable(mode: Mode): void {
   if (mode.test === null) throw new TradeRefused(`${mode.name} can't be tested: it has no test part, so it goes to simulation only`);
 }
 
+function modeEntry<T extends Ticket>(m: Mode<T>): [string, Mode] {
+  return [m.name, m as unknown as Mode];
+}
+
 /** The modes that are built. Add a file, add it here, and mark it built on its page. */
-export const MODES: Readonly<Record<string, Mode>> = { [spot.name]: spot as unknown as Mode };
+export const MODES: Readonly<Record<string, Mode>> = Object.fromEntries([
+  modeEntry(spot),
+  modeEntry(perpIsolated),
+]);
 
 /** The modes with a spec and no code. Naming one says why it's refused, rather than that it doesn't exist. */
 export const SPECCED = [
   "stock", "option", "outcome", "pool",
   "spot::isolated", "spot::cross",
-  "perp::isolated", "perp::cross", "future::isolated", "future::cross", "option::written", "cfd",
+  "perp::cross", "future::isolated", "future::cross", "option::written", "cfd",
   "pool::liquidity", "lend::supply", "lend::borrow", "stake",
 ] as const;
+const SPECCED_SET: ReadonlySet<string> = new Set(SPECCED);
 
 /** What every mode's settings share: how its orders are placed. Each mode adds its own. */
 export type TradeSettings = { order_types: readonly OrderType[]; brackets?: boolean | undefined };
@@ -141,7 +158,7 @@ export function readTrade(raw: unknown): ReadTrade {
   if (keys.length !== 1) throw new TradeRefused(`a trade names exactly one mode. Got ${keys.length ? keys.join(", ") : "none"}`);
   const name = keys[0]!;
   const mode = MODES[name];
-  if (!mode) throw new TradeRefused((SPECCED as readonly string[]).includes(name) ? `${name} has a spec, but isn't built` : `no such mode: ${name}`);
+  if (!mode) throw new TradeRefused(SPECCED_SET.has(name) ? `${name} has a spec, but isn't built` : `no such mode: ${name}`);
   const parsed = mode.trade.safeParse((raw as Record<string, unknown>)[name]);
   if (!parsed.success) throw new TradeRefused(`${name}: ${z.prettifyError(parsed.error)}`);
   try {
@@ -159,7 +176,7 @@ export const asJson = (mode: Mode, ticket: Ticket): TradeJson => ({ [mode.name]:
 /** Why a thread can't declare this under `trade`, or null. */
 export function modeProblem(name: string, settings: unknown, kinds: readonly string[]): string | null {
   const mode = MODES[name];
-  if (!mode) return (SPECCED as readonly string[]).includes(name) ? `${name} has a spec, but isn't built` : `no such mode: ${name}`;
+  if (!mode) return SPECCED_SET.has(name) ? `${name} has a spec, but isn't built` : `no such mode: ${name}`;
   if (!kinds.includes(mode.kind)) return `${name} trades ${mode.kind}, so instruments.kinds needs it`;
   const parsed = mode.settings.safeParse(settings);
   return parsed.success ? null : `${name}: ${z.prettifyError(parsed.error)}`;

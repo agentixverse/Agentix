@@ -12,7 +12,7 @@
  * more); bars(thread, assets, interval, from, to) → [[open time, open, high, low, close, volume]];
  * instrument(thread, assets, more) → one instrument or null.
  */
-import { atQuote, ceilLimit, decimal, e18, firedAtQuote, firedInBar, moneyOf, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
+import { atQuote, ceilLimit, decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, perpFundingPayment, perpLiquidationPrice, perpRealizedPnl, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
 
 const MAX_QUOTE_AGE_MS = 60_000;
 const MAX_LINES = 5_000;
@@ -57,6 +57,7 @@ async function load(env) {
       deposits: {},
       checked_to: {},
       cost: {},
+      perpPositions: {},
       lines: [],
       line_seq: 0,
       costs: DEFAULT_COSTS,
@@ -78,6 +79,125 @@ function move(blob, asset, decimals, by) {
 
 const heldOf = (blob, asset, except) => Object.entries(blob.holds).reduce((n, [id, h]) => (h.asset === asset && id !== except ? n + BigInt(h.amount) : n), 0n);
 const freeOf = (blob, asset, except) => BigInt(blob.balances[asset]?.amount ?? "0") - heldOf(blob, asset, except);
+const posHoldKey = (held) => `perp:${held}`;
+const isTriggerType = (t) => t === "stop" || t === "stop_loss" || t === "stop_loss_limit" || t === "take_profit" || t === "take_profit_limit";
+
+function fillBidirectional(blob, order, f, words, quoteDecimals) {
+  const { action_id, assets, side, instrument } = order;
+  const qty = order.qty ?? order.base;
+  const held = assetsKey(assets);
+  const units = f.units ?? BigInt(qty.amount);
+  const isLongOrder = side === words.openSide;
+  const existing = blob.perpPositions[held];
+
+  if (order.reduce_only) {
+    if (!existing || BigInt(existing.units) === 0n || existing.side === side) {
+      return { refused: "no opposite position to reduce" };
+    }
+    const existingUnits = BigInt(existing.units);
+    const closeUnits = units > existingUnits ? existingUnits : units;
+    const closeNotional = notional(closeUnits, qty.decimals, f.price, quoteDecimals, isLongOrder);
+    const closeFee = feeOf(closeNotional, blob.costs.fee_bps);
+    const pnl = perpRealizedPnl({
+      isLong: existing.isLong,
+      entryPrice: BigInt(existing.entryPrice),
+      exitPrice: f.price,
+      units: closeUnits,
+      decimals: qty.decimals,
+      quoteDecimals,
+    });
+    const netQuote = pnl - closeFee;
+    const releasedMargin = (BigInt(existing.margin) * closeUnits) / existingUnits;
+    const remainingUnits = existingUnits - closeUnits;
+    const remainingMargin = BigInt(existing.margin) - releasedMargin;
+    if (remainingUnits === 0n) {
+      delete blob.perpPositions[held];
+      delete blob.holds[posHoldKey(held)];
+    } else {
+      existing.units = String(remainingUnits);
+      existing.margin = String(remainingMargin);
+      blob.holds[posHoldKey(held)] = { asset: instrument.quote, amount: String(remainingMargin) };
+    }
+    delete blob.holds[action_id];
+    move(blob, instrument.quote, quoteDecimals, netQuote);
+    const moved = [money(netQuote, instrument.quote, quoteDecimals)];
+    const report = {
+      action_id,
+      state: "filled",
+      filled: money(closeUnits, qty.asset, qty.decimals),
+      price: decimal(f.price),
+      fee: money(closeFee, instrument.quote, quoteDecimals),
+      pnl: money(netQuote, instrument.quote, quoteDecimals),
+      moved,
+      at: f.at,
+      simulated: true,
+      basis: f.basis,
+      ...(f.gap ? { gap: true } : {}),
+    };
+    line(blob, f.at, "trade", action_id, moved);
+    if (closeFee !== 0n) line(blob, f.at, "fee", action_id, [money(-closeFee, instrument.quote, quoteDecimals)]);
+    if (f.gap) line(blob, f.at, "gap", action_id, [], "decided across a gap in the bars");
+    return { report };
+  }
+
+  const posNotional = notional(units, qty.decimals, f.price, quoteDecimals, isLongOrder);
+  const fee = feeOf(posNotional, blob.costs.fee_bps);
+  const leverage = order.leverage ?? 1;
+  const reqMargin = order.margin
+    ? BigInt(order.margin.amount)
+    : (posNotional * 10_000n) / BigInt(Math.max(1, Math.round(leverage * 10_000)));
+  const free = freeOf(blob, instrument.quote, action_id);
+  if (free < reqMargin + fee) {
+    return { refused: `not enough ${instrument.quote}: this needs ${reqMargin + fee}, and ${free} is free` };
+  }
+  delete blob.holds[action_id];
+  move(blob, instrument.quote, quoteDecimals, -fee);
+  if (existing && existing.side === side) {
+    const prevUnits = BigInt(existing.units);
+    const totalUnits = prevUnits + units;
+    const avgEntry = (BigInt(existing.entryPrice) * prevUnits + f.price * units) / totalUnits;
+    existing.units = String(totalUnits);
+    existing.entryPrice = String(avgEntry);
+    existing.margin = String(BigInt(existing.margin) + reqMargin);
+  } else {
+    blob.perpPositions[held] = {
+      thread: order.thread,
+      assets,
+      side,
+      isLong: isLongOrder,
+      units: String(units),
+      asset: qty.asset,
+      decimals: qty.decimals,
+      quote: instrument.quote,
+      quoteDecimals,
+      entryPrice: String(f.price),
+      margin: String(reqMargin),
+      leverage,
+      maintenanceRateBps: order.maintenance_rate_bps ?? instrument.maintenance_rate_bps ?? 50,
+      lastFundingAt: f.at,
+      lastCheckedAt: f.at,
+      mode: order.mode,
+    };
+  }
+  blob.holds[posHoldKey(held)] = { asset: instrument.quote, amount: blob.perpPositions[held].margin };
+  const moved = [money(-fee, instrument.quote, quoteDecimals)];
+  const report = {
+    action_id,
+    state: "filled",
+    filled: money(units, qty.asset, qty.decimals),
+    price: decimal(f.price),
+    fee: money(fee, instrument.quote, quoteDecimals),
+    moved,
+    at: f.at,
+    simulated: true,
+    basis: f.basis,
+    ...(f.gap ? { gap: true } : {}),
+  };
+  line(blob, f.at, "trade", action_id, moved);
+  if (fee !== 0n) line(blob, f.at, "fee", action_id, [money(-fee, instrument.quote, quoteDecimals)]);
+  if (f.gap) line(blob, f.at, "gap", action_id, [], "decided across a gap in the bars");
+  return { report };
+}
 
 /** The fill's effect on the account, and its report. A refusal changes nothing. */
 function fill(env, blob, order, f) {
@@ -90,6 +210,7 @@ function fill(env, blob, order, f) {
   const words = order.mode?.fills ?? env.PAPER.modes?.[modeName]?.fills ?? env.PAPER.mode?.fills;
   // The venue settles an order through its persisted mode, else its declared modes map, else the sandbox's own mode.
   if (!words) return { refused: "this order names no mode the venue can settle" };
+  if (words.bidirectional) return fillBidirectional(blob, order, f, words, quoteDecimals);
   // A spend measured in other whole-units than the account keeps its quote coin in is a different size, never the same money remeasured.
   if (order.quote_qty && order.quote_qty.decimals !== quoteDecimals) return { refused: `this order spends ${instrument.quote} in ${order.quote_qty.decimals} decimals, and the account keeps it in ${quoteDecimals}` };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
@@ -285,6 +406,102 @@ async function wake(env, blob, now) {
       finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: done.refused, simulated: true });
     }
   }
+
+  for (const [key, pos] of Object.entries(blob.perpPositions ?? {})) {
+    if (BigInt(pos.units) <= 0n) continue;
+    let markPrice = null;
+    if (typeof env.prices.mark === "function") {
+      try {
+        const m = await env.prices.mark(pos.thread, pos.assets);
+        if (m?.mark) {
+          markPrice = e18(m.mark);
+          pos.lastMarkPrice = String(markPrice);
+        }
+      } catch {}
+    }
+
+    if (pos.mode?.accrues === "funding" && typeof env.prices.funding === "function") {
+      try {
+        const f = await env.prices.funding(pos.thread, pos.assets);
+        const refMark = markPrice ?? BigInt(pos.entryPrice);
+        const past = (f?.past ?? []).filter((p) => p.at > pos.lastFundingAt && p.at <= now).sort((a, b) => a.at - b.at);
+        if (past.length > 0) {
+          for (const p of past) {
+            const delta = perpFundingPayment({ isLong: pos.isLong, markPrice: refMark, units: BigInt(pos.units), decimals: pos.decimals, quoteDecimals: pos.quoteDecimals, rateE18: p.rate });
+            if (delta !== 0n) {
+              move(blob, pos.quote, pos.quoteDecimals, delta);
+              const nextMargin = BigInt(pos.margin) + delta;
+              pos.margin = String(nextMargin > 0n ? nextMargin : 0n);
+              blob.holds[posHoldKey(key)] = { asset: pos.quote, amount: pos.margin };
+              line(blob, p.at, "funding", null, [money(delta, pos.quote, pos.quoteDecimals)]);
+            }
+            pos.lastFundingAt = p.at;
+          }
+        } else if (f?.next?.interval_ms > 0 && now - pos.lastFundingAt >= f.next.interval_ms) {
+          const count = Math.floor((now - pos.lastFundingAt) / f.next.interval_ms);
+          for (let i = 1; i <= count; i++) {
+            const at = pos.lastFundingAt + f.next.interval_ms;
+            const delta = perpFundingPayment({ isLong: pos.isLong, markPrice: refMark, units: BigInt(pos.units), decimals: pos.decimals, quoteDecimals: pos.quoteDecimals, rateE18: f.next.rate });
+            if (delta !== 0n) {
+              move(blob, pos.quote, pos.quoteDecimals, delta);
+              const nextMargin = BigInt(pos.margin) + delta;
+              pos.margin = String(nextMargin > 0n ? nextMargin : 0n);
+              blob.holds[posHoldKey(key)] = { asset: pos.quote, amount: pos.margin };
+              line(blob, at, "funding", null, [money(delta, pos.quote, pos.quoteDecimals)]);
+            }
+            pos.lastFundingAt = at;
+          }
+        }
+      } catch {}
+    }
+
+    const liqPrice = perpLiquidationPrice({
+      isLong: pos.isLong,
+      entryPrice: BigInt(pos.entryPrice),
+      units: BigInt(pos.units),
+      decimals: pos.decimals,
+      quoteDecimals: pos.quoteDecimals,
+      margin: BigInt(pos.margin),
+      maintenanceRateBps: pos.maintenanceRateBps ?? 50,
+    });
+    let breached = false;
+    let liqAt = now;
+    if (markPrice !== null && (pos.isLong ? markPrice <= liqPrice : markPrice >= liqPrice)) {
+      breached = true;
+    }
+    if (!breached && typeof env.prices.bars === "function") {
+      try {
+        const market = await env.prices.market(pos.thread);
+        const finest = (market?.intervals ?? []).slice().sort((a, b) => intervalMs(a) - intervalMs(b))[0];
+        if (finest) {
+          const ms = intervalMs(finest);
+          const from = pos.lastCheckedAt ?? pos.lastFundingAt;
+          const start = Math.floor(from / ms) * ms;
+          const bars = (await env.prices.bars(pos.thread, pos.assets, finest, start, now)).filter((b) => b[0] + ms <= now && b[0] + ms > from);
+          for (const bar of bars) {
+            if (pos.isLong ? e18(bar[3]) <= liqPrice : e18(bar[2]) >= liqPrice) {
+              breached = true;
+              liqAt = bar[0] + ms;
+              break;
+            }
+            pos.lastCheckedAt = bar[0] + ms;
+          }
+        }
+      } catch {}
+    }
+    if (breached) {
+      for (const order of Object.values(blob.resting)) {
+        if (sameAssets(order.assets, pos.assets)) {
+          finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: liqAt, reason: "isolated margin liquidated", simulated: true });
+        }
+      }
+      const lostMargin = BigInt(pos.margin);
+      move(blob, pos.quote, pos.quoteDecimals, -lostMargin);
+      delete blob.holds[posHoldKey(key)];
+      delete blob.perpPositions[key];
+      line(blob, liqAt, "liquidation", null, [money(-lostMargin, pos.quote, pos.quoteDecimals)], "isolated margin liquidated");
+    }
+  }
 }
 
 // The rejected report, from whatever size this order names (a quote spend names base, a deposit names amount).
@@ -296,6 +513,18 @@ const rejected = (args, reason, now) => {
 function hold(env, blob, order, price) {
   const quoteDecimals = blob.balances[order.instrument.quote]?.decimals;
   const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
+  if (words?.bidirectional) {
+    if (order.reduce_only) return null;
+    if (quoteDecimals === undefined) return `this account has never held ${order.instrument.quote}`;
+    const posNotional = notional(BigInt(order.qty.amount), order.qty.decimals, price, quoteDecimals, order.side === words.openSide);
+    const fee = feeOf(posNotional, blob.costs.fee_bps);
+    const leverage = order.leverage ?? 1;
+    const reqMargin = order.margin ? BigInt(order.margin.amount) : (posNotional * 10_000n) / BigInt(Math.max(1, Math.round(leverage * 10_000)));
+    const free = freeOf(blob, order.instrument.quote);
+    if (free < reqMargin + fee) return `not enough ${order.instrument.quote}: this holds ${reqMargin + fee}, and ${free} is free`;
+    blob.holds[order.action_id] = { asset: order.instrument.quote, amount: String(reqMargin + fee) };
+    return null;
+  }
   if (order.side === words.closeSide) {
     const free = freeOf(blob, order.qty.asset);
     if (free < BigInt(order.qty.amount)) return `not enough ${order.qty.asset}: this holds ${order.qty.amount}, and ${free} is free`;
@@ -327,7 +556,7 @@ async function tradeNew(env, blob, args, now) {
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
   const instrument = await env.prices.instrument(thread, assets, urgency(args));
   if (!instrument) return rejected(args, `${thread} has no ${assets.join(" / ")}`, now);
-  if (!moneyOf(instrument.kind)) return rejected(args, `the paper venue doesn't simulate ${instrument.kind}`, now);
+  if (!moneyOf(args.mode?.name ?? instrument.kind)) return rejected(args, `the paper venue doesn't simulate ${args.mode?.name ?? instrument.kind}`, now);
   if (blob.drills?.reject_next) {
     blob.drills.reject_next = false;
     return rejected(args, "a drill: the venue refused this order", now);
@@ -340,7 +569,7 @@ async function tradeNew(env, blob, args, now) {
   // A market trade from a mode with no fill words can't be priced: refused, never a crash.
   if (!words) return rejected(args, "this order names no mode the venue can settle", now);
 
-  if (order_type === "stop") {
+  if (isTriggerType(order_type)) {
     const reference = e18(args.trigger_price);
     const refused = hold(env, blob, order, reference);
     if (refused) return rejected(args, refused, now);
@@ -450,6 +679,30 @@ function statement(blob, after, now) {
     fees: { taker_bps: blob.costs.fee_bps, fee_in: blob.costs.fee_in },
     positions: [
       ...Object.entries(blob.cost).filter(([, c]) => BigInt(c.units) > 0n).map(([key, c]) => ({ assets: JSON.parse(key), side: "long", qty: money(c.units, c.asset, c.decimals) })),
+      ...Object.values(blob.perpPositions ?? {}).filter((p) => BigInt(p.units) > 0n).map((p) => {
+        const liq = perpLiquidationPrice({
+          isLong: p.isLong,
+          entryPrice: BigInt(p.entryPrice),
+          units: BigInt(p.units),
+          decimals: p.decimals,
+          quoteDecimals: p.quoteDecimals,
+          margin: BigInt(p.margin),
+          maintenanceRateBps: p.maintenanceRateBps ?? 50,
+        });
+        const upnl = p.lastMarkPrice
+          ? perpRealizedPnl({ isLong: p.isLong, entryPrice: BigInt(p.entryPrice), exitPrice: BigInt(p.lastMarkPrice), units: BigInt(p.units), decimals: p.decimals, quoteDecimals: p.quoteDecimals })
+          : 0n;
+        return {
+          assets: p.assets,
+          side: p.side,
+          qty: money(p.units, p.asset, p.decimals),
+          entry_price: decimal(BigInt(p.entryPrice)),
+          margin: money(p.margin, p.quote, p.quoteDecimals),
+          leverage: p.leverage,
+          liquidation_price: decimal(liq),
+          unrealized_pnl: money(upnl, p.quote, p.quoteDecimals),
+        };
+      }),
       ...Object.entries(blob.drills?.foreign ?? {}).map(([key, qty]) => ({ assets: JSON.parse(key), side: "long", qty })),
     ],
     open_orders: Object.values(blob.resting).map((o) => ({ client_id: o.action_id, assets: o.assets, side: o.side, qty: o.qty ?? { ...o.base, amount: "0" }, ...(o.trigger_price ? { trigger_price: o.trigger_price } : {}) })),
@@ -492,8 +745,12 @@ export async function handle(env, name, args = {}) {
       // rests, the open side opens and the close side closes. A mode with no fills (a `test: null`
       // mode, whose money sums are registered but has no test part) opens, or closes by withdrawal.
       const fills = mode.fills ?? null;
-      const effect = fills ? (modeTrade.type === fills.stopType ? "stop" : modeTrade.side === fills.openSide ? "open" : "close") : (modeTrade.withdraw ? "close" : "open");
-      result = await trade(env, blob, { ...envelope, ...modeTrade, order_type: fills && modeTrade.type === fills.stopType ? "stop" : modeTrade.type, effect, thread: env.PAPER.thread, mode }, now);
+      const isTrigger = isTriggerType(modeTrade.type);
+      const effect = fills
+        ? (isTrigger ? "stop" : fills.bidirectional ? (modeTrade.reduce_only ? "close" : "open") : (modeTrade.side === fills.openSide ? "open" : "close"))
+        : (modeTrade.withdraw ? "close" : "open");
+      const order_type = fills && !fills.bidirectional && modeTrade.type === fills.stopType ? "stop" : modeTrade.type;
+      result = await trade(env, blob, { ...envelope, ...modeTrade, order_type, effect, thread: env.PAPER.thread, mode }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;

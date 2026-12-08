@@ -53,6 +53,34 @@ export async function recover(
       continue;
     }
 
+    if (send.handleKind === "signOnly") {
+      const ct = chainTypeOf(send.network);
+      const handle = send.txHash ?? send.handleId;
+      const res = await ct.status({
+        node: netInfo.node,
+        handle,
+      });
+
+      const st = res.status;
+      const settledAs = settledStateOf(st.state);
+      if (settledAs) {
+        const feeWei =
+          st.gasUsed !== undefined && st.effectiveGasPrice !== undefined
+            ? st.gasUsed * st.effectiveGasPrice + (st.l1Fee ?? 0n)
+            : send.feeWei;
+        const changed = settleOnce(deps, send.id, {
+          state: settledAs,
+          txHash: st.txHash ?? handle,
+          feeWei,
+          l1FeeWei: st.l1Fee ?? send.l1FeeWei,
+        });
+        if (changed) settled += 1;
+      } else {
+        stillPending += 1;
+      }
+      continue;
+    }
+
     const provider = await deps.getProvider(addr.providerConnectionId);
     const useHostBroadcast =
       send.handleKind !== "userOp" &&

@@ -524,6 +524,19 @@ export function buildSwapCalls(input: BuildSwapInput): WalletCall[] {
     value: input.nativeIn ? (`0x${input.amountInMax.toString(16)}` as Hex) : "0x0",
   });
 
+  // Decision 74 & 84: clear any residual allowance when an exact-out swap spends less than amountInMax.
+  if (!input.nativeIn && input.exact === "out") {
+    calls.push({
+      to: input.route.pathTokens[0]!,
+      data: encodeFunctionData({
+        abi: ERC20_ABI,
+        functionName: "approve",
+        args: [cfg.swapRouter02, 0n],
+      }),
+      value: "0x0",
+    });
+  }
+
   return calls;
 }
 

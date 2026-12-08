@@ -223,6 +223,101 @@
                 ],
                 "additionalProperties": false,
                 "title": "An amount"
+              },
+              "position_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Venue or isolated subaccount position identity, when the venue separates positions."
+              },
+              "entry_price": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "description": "Average entry price of the open position."
+              },
+              "margin": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false,
+                "description": "Collateral margin allocated to this position."
+              },
+              "leverage": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Effective or configured leverage of the position."
+              },
+              "liquidation_price": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "description": "Estimated liquidation price, when reported by the venue."
+              },
+              "unrealized_pnl": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false,
+                "description": "Unrealized profit or loss at current mark price."
+              },
+              "unsettled_funding": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false,
+                "description": "Accrued unsettled funding on the position."
               }
             },
             "required": [

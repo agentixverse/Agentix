@@ -1096,7 +1096,11 @@ impl Program {
 }
 
 fn is_opening_call(tool_name: &str, input: &Value) -> bool {
-    tool_name == "trade" && input.pointer("/spot/side").and_then(Value::as_str) == Some("buy")
+    if tool_name != "trade" {
+        return false;
+    }
+    let Some(obj) = input.as_object() else { return false };
+    obj.iter().any(|(key, fields)| crate::modes::get(key).is_some_and(|spec| spec.is_entry(fields)))
 }
 
 fn eval_call_input(

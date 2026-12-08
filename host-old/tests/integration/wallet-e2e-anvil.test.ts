@@ -23,7 +23,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import {
-  AGENTIX_CHECK_BYTECODE,
   checksumAddress,
   eip7702DelegationCode,
   encodeErc20Approve,
@@ -143,8 +142,7 @@ afterAll(() => {
 
 describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + Recovery E2E on Anvil Prague", () => {
   test("full funded lifecycle: 6-dec ERC-20 funding -> bad-slippage refusal -> EIP-7702 guarded swap -> reduce-mode close -> restart recovery", async () => {
-    // 1. Deploy real contracts on Anvil Prague
-    const checkContract = await deployContract(AGENTIX_CHECK_BYTECODE);
+    // 1. Deploy real contracts on Anvil Prague (Decision 84: no AgentixCheck deployment needed)
     const delegateContract = await deployContract(await loadForgeBytecode("Minimal7821Delegate"));
     const erc20Bytecode = await loadForgeBytecode("TestStandardERC20");
     const usdt = await deployContract(erc20Bytecode, padUint(6n)); // 6 decimals!
@@ -178,8 +176,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       native: "HSK",
       name: "Anvil Prague",
     });
-    db.query("UPDATE chains SET check_contract = ?, delegate_contract = ? WHERE caip2 = ?").run(
-      checkContract,
+    db.query("UPDATE chains SET delegate_contract = ? WHERE caip2 = ?").run(
       delegateContract,
       ANVIL_CHAIN,
     );
@@ -297,7 +294,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
 
     const inv1 = invocations.register(orbId, buyActionId, releaseHash);
 
-    // 4a. Bad slippage swap (20 WHSK < 24.75 WHSK min_out): real eth_simulateV1 MUST revert at AgentixCheck.assertMinDelta!
+    // 4a. Reverting swap (exceeds router liquidity): real eth_simulateV1 MUST revert and refuse before signing!
     const badRes = await provider.handle(
       scope,
       {
@@ -309,7 +306,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
             from: orbAddr,
             calls: [
               { to: usdt, data: encodeErc20Approve(router, 50_000_000n), value: "0x0" },
-              { to: router, data: encodeSwap(usdt, 50_000_000n, whsk, 20n * 10n ** 18n), value: "0x0" },
+              { to: router, data: encodeSwap(usdt, 50_000_000n, whsk, 2000n * 10n ** 18n), value: "0x0" },
             ],
           },
         ],

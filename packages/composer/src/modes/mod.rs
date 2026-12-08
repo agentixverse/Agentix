@@ -4,6 +4,7 @@
 //! `ModeSpec` in its own file (`spot.rs`, and future `perp_isolated.rs`, `cfd.rs`, etc.). Unbuilt
 //! modes declared in `KNOWN_MODES` are recognized by name and cleanly reported as `built: false`
 //! (mode-spec.mdx rule 2).
+pub mod perp_isolated;
 pub mod spot;
 
 use serde_json::{json, Value};
@@ -54,7 +55,7 @@ pub trait ModeSpec: Sync {
 }
 
 /// Built modes registry (one entry per built mode).
-static BUILT: &[&'static dyn ModeSpec] = &[&spot::SPOT];
+static BUILT: &[&'static dyn ModeSpec] = &[&spot::SPOT, &perp_isolated::PERP_ISOLATED];
 
 /// Every mode name defined in `docs/reference/modes/` (built and settled-unbuilt).
 pub const KNOWN_MODES: &[&str] = &[

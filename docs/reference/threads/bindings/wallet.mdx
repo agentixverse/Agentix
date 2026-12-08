@@ -1,72 +1,52 @@
 ---
 title: "The wallet"
-description: "Agentix's key store, and how a thread that holds no keys gets a signature."
+description: "How a trusted network thread requests an orb signature and observes a send."
 ---
 
-<Note>**Built, for EVM and Solana,** in build plan 12.3a, 12.3e, 12.3k, and 12.3l. Trades on paper need no signature. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built for EVM and Solana** (build plan 12.3a, 12.3l, and 12.9 first milestone). EVM and Solana sends both run through the host signing pipeline with authorization, simulation, broadcast and restart recovery. The legacy EVM swap checks remain in the [chain adapter reference](/reference/wallet/chain-types) until the independent EVM swap migration in build plan 12.9 finishes.</Note>
 
-A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, organized in five levels:
-
-1. **The Treasury:** one top-level folder per live sector. A paper sector has none.
-2. **An orb's folder:** one folder per orb whose network thread uses the wallet.
-3. **One address per chain type** in the orb's folder, each held by the engine you picked for it.
-4. **Networks under each address:** on EVM the address is the same across networks; only the chain id, node, and per-network gas reserve change.
-5. **Adding a network:** the orb's thread proposes a network via EIP-3085 (`wallet_addEthereumChain`) — either when you enable one of its supported networks (`add_network`) or when a trade needs an unapproved chain — and you approve it (Decisions 66 & 78). Approving inserts an unknown chain into the host's chain list and never overwrites an existing host-configured node.
-
-There is no funding pot and no root address. Money arrives at an orb's own deposit address on a network and leaves by Withdraw to an allowlisted address or orb-to-orb inside the same sector.
-
-The thread builds the calls. The wallet decides whether to sign them, signs, and sends them to the network. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
+A network thread with `custody: "wallet"` builds transactions for its orb. The wallet holds the key. The Door decides whether an action may run and supplies the thread with the admitted parameters. The installed, hash-pinned release is trusted to encode those parameters faithfully. For example, the swap thread encodes the recipient, spend, minimum output and expiry in the router call. A successful simulation means the transaction could execute against the simulated state. Several operations, including withdrawals, can share an allowed program address.
 
 ## Fields
 
-### The keys
+| Thread interface | Behaviour |
+|---|---|
+| `env.wallet.request({ scope, request })` | Scope is the CAIP-2 network. The host binds a signing request to the orb, its account, trusted release and active invocation. Reads on an approved network can run outside an invocation. |
+| `evm(env.wallet, network)` | EIP-1193 provider. Use `eth_sendTransaction` for one send and EIP-5792 `wallet_sendCalls` for a batch. Use the batch ID with `wallet_getCallsStatus` to observe settlement. In 12.9, atomic capability follows the account and network. A required atomic batch must execute together or be refused before the first send. |
+| `wallet_addEthereumChain` | Proposes a network declared by this release for owner approval. Other requests on an unapproved network receive `4100`. |
+| `solana(env.wallet, network)` | Solana Wallet Standard signer exposing `standard:connect`, approved-network read RPC, `solana:signAndSendTransaction` (sign and submit), and `solana:signTransaction` (sign-only for co-signed flows under the same authorization). Confirmation comes from the network. |
 
-- Held by the engine connection you pick for that sector and chain type: your keychain (`local`, and the owner keys of ZeroDev's accounts), or Openfort's secure enclave (`remote-tee`), shown as a badge.
-- Never given to a thread, a panel, an agent or the journal. Exporting one is something only the user does, sealed for their browser or under a passphrase.
-- One live address per chain type per orb, created when the orb is created. A paper orb has none.
+The provider returns `4100` for an unauthorized send. Unsupported methods such as `eth_sign`, `eth_signTransaction`, `eth_decrypt` and `solana:signMessage` return `4200`.
 
-### A signature, step by step
-
-<Steps>
-  <Step title="The door lets an action through">A trade or a transfer passes the user's rules and becomes `sent`. For a swap, the door sets its limits as it admits it, from the user's price source: `min_out`, or `max_in` when a buy is sized in the coin bought, at 1% slippage unless the user set another, and an expiry. Whether the action needs the user is decided here too, before `sent`, from the policy's auto-approve. The wallet never waits for a person.</Step>
-  <Step title="The thread builds the calls">During the door's call to it, the thread sends its calls through `env.wallet.request({ scope, request })` (CAIP-27's shape, where `scope` is the CAIP-2 network such as `"eip155:177"` or `"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"`). On EVM, wrap it with `evm(env.wallet, network)` from `agentix:thread` for a plain EIP-1193 provider; swaps use `wallet_sendCalls` (EIP-5792) with the approve and swap in one batch. On Solana, wrap it with `solana(env.wallet, network)` for a `TransactionSendingSigner` that sends `solana:signAndSendTransaction`. A request for a network not approved for the orb gets `4100` — **for reads as well as sends**. A send outside the door's call gets `4100`; `eth_sign`, `eth_signTransaction`, `eth_decrypt`, and `solana:signMessage` get `4200`. `wallet_addEthereumChain` raises an issue for the owner to approve (decision 66). Reads such as `eth_call` on an approved network are answered at any time.</Step>
-  <Step title="The wallet checks it is that action">The action exists, it is `sent`, and it belongs to this orb and to the trusted release of the thread asking. Every call or instruction goes to a contract or program named in the manifest's `sign.contracts`. On EVM, an approve sent without its swap is refused. On Solana, transactions that reference address lookup tables are refused (`alt_not_supported`).</Step>
-  <Step title="The wallet wraps and simulates the batch">On EVM, it wraps the calls with `AgentixCheck`: a snapshot of the coin bought, the thread's calls, each approval set back to 0 and checked, and a check that the coin bought rose by at least `min_out`. On Solana, the host appends a **Lighthouse** assertion instruction (`AssertTokenAccount` / `AssertAccountInfo`) that holds `min_out` on chain whatever the node says (known gap: no public audit report was found for Lighthouse, decision 69). The whole batch is **simulated** as one call. What leaves must stay within `max_in` of the coin paid (plus bounded ATA rent on Solana), what arrives must be the coin bought, and less than `min_out` is refused. On the chain, the on-chain guard holds `min_out` and reverts the whole transaction if the price moved past `min_out`, whatever the node answered in simulation.</Step>
-  <Step title="Sign, send and record">The chain type builds the transaction, the engine signs it, and the wallet stores the signed bytes and the hash before anything is sent. Host-broadcast engines send to the network's node; engine-broadcast engines (such as ERC-4337) send through their bundler. Once the send settles, it journals `wallet.signed` with the hash, the fee and `l1Fee`.</Step>
-</Steps>
+A thread cannot request a key. A user Treasury transfer has its own authorization and recipient rules. Venue registration, deposits and withdrawals use the venue thread’s instructions and an authorization for the requested operation.
 
 ## Rules
 
-1. **No action, no signature.** A request with no admitted action, for an action that isn't `sent`, or from a paper sector, is refused. An agent can't start one.
-2. **The wallet keeps each account's transaction counter, the nonce.** Two sends on one account and chain, such as a swap and a loan repayment, go one after the other, so they can't race into a stuck or doubled transaction.
-3. **A kill reaches the wallet.** `freeze` on an orb means the wallet signs nothing for it. `reduce` means it signs only what takes risk off.
-4. **A crash between signing and sending is safe.** The signed bytes and the hash are on the record before anything is sent. After a restart, the wallet asks the chain about that hash: a send the node doesn't know is sent again from the same bytes, and one the node refuses for good is failed. It never signs a second, different transaction for the same action.
-5. **What the thread says is evidence, not instruction.** The wallet trusts the simulation and the on-chain check, never the thread's description of its own calls.
+1. **Only an admitted live action may use the thread signer.** The invocation must belong to this orb and trusted release, and its action must be in `sent`. A paper action or an out-of-invocation send is refused.
+2. **Concurrent sends have distinct transaction identities.** On EVM, the wallet serializes nonce allocation for each account and network.
+3. **Kill state applies at signing.** A frozen orb cannot sign. Under `reduce`, only an action the Door classifies as risk-reducing may sign.
+4. **A retry recovers the original send.** After a crash the wallet resolves the original transaction or provider handle. Recovery may resubmit the same signed bytes while valid.
+5. **Withdrawn in 12.9.** The older swap-only rule required wallet-enforced balance deltas and on-chain assertions. Current EVM adapters still apply those checks during migration.
+6. **Authorized targets and successful simulation are required.** The wallet checks the transaction’s destination contracts or instruction programs against the trusted release on this network. On EVM, the scoped token approval described under [sign](/reference/threads/capabilities/sign) is also allowed. A refused target or failed simulation prevents signing.
 
 ## Example
 
 ### Cases
 
-These cases are `packages/spec/cases/wallet.json`, written and run by build plan 12.3a.
+These cases are `packages/spec/cases/wallet.json`, run by the EVM signing pipeline tests.
 
-| What happens | The wallet |
+| Request or event | Observable result |
 |---|---|
-| A message to sign with no admitted action | refuses |
-| An action that isn't `sent` | refuses |
-| A request from a paper sector | refuses |
-| Two sends at once on one account and chain | sends them one after the other, each with its own nonce |
-| The orb is frozen | signs nothing |
-| Under `reduce`, a close above the size limit | signs it |
-| Under `reduce`, a swap that adds risk | refuses |
-| A crash after the engine accepts a send, before its outcome is stored | recovers one transaction, without signing again |
-| A swap whose simulation returns less than `min_out` | refuses |
-| An approve sent without its swap | refuses |
-| A call to a contract outside `sign.contracts` | refuses |
-| A token whose approve returns `false` | fails the batch at `assertAllowanceZero` |
-| A sell into the native coin that meets `min_out` | signs it |
+| No admitted action, an action outside `sent`, or a paper action | Signing is refused. |
+| Two concurrent EVM sends on one account and network | Each uses a distinct nonce. |
+| Freeze, or an entry under reduce | Signing is refused. |
+| Admitted risk-reducing close under reduce | The close may sign. |
+| Restart after submission | Recovery resolves one transaction. |
+| Destination outside the release’s authority | Signing is refused. |
+| Transaction reverts in simulation | Signing is refused before submission. |
 
 ## See also
 
-- [sign](/reference/threads/capabilities/sign)
+- [Signing capability](/reference/threads/capabilities/sign)
 - [Kill switch](/reference/laws/kill-switch)
-- [The door](/concepts/door)
+- [The Door](/concepts/door)

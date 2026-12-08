@@ -1,8 +1,75 @@
 {/* Made by packages/spec/build.ts from the shape "tool.trade.input". Don't edit: run `bun run build` there. */}
 
-<ResponseField name="action_id" type={"string"} required>
-  The idempotency key, and the venue's own order id. 32 characters or fewer.
-</ResponseField>
-<ResponseField name="spot" type={"object"} required>
-  The mode's own order, under the mode's name: for `spot`, the spot order.
-</ResponseField>
+<AccordionGroup>
+<Accordion title="spot">
+  <ResponseField name="action_id" type={"string"} required>
+    The idempotency key, and the venue's own order id. 32 characters or fewer.
+  </ResponseField>
+  <ResponseField name="spot" type={"object"} required>
+    The mode's own order, under the mode's name: for `spot`, the spot order.
+  </ResponseField>
+</Accordion>
+<Accordion title="perp::isolated">
+  <ResponseField name="action_id" type={"string"} required>
+    The idempotency key, and the venue's own order id. 32 characters or fewer.
+  </ResponseField>
+  <ResponseField name="perp::isolated" type={"object"} required>
+    An isolated perpetual contract order (`perp::isolated`).
+    <Expandable title="fields">
+      <ResponseField name="assets" type={"string[]"} required>
+        `[tracks, settles]`, each by its full name.
+      </ResponseField>
+      <ResponseField name="side" type={"\"long\" | \"short\""} required>
+        `long` or `short`.
+      </ResponseField>
+      <ResponseField name="type" type={"\"market\" | \"limit\" | \"stop_loss\" | \"stop_loss_limit\" | \"take_profit\" | \"take_profit_limit\""} required>
+        Order type (`market` for immediate execution).
+      </ResponseField>
+      <ResponseField name="qty" type={"object"} required>
+        Contract quantity.
+        <Expandable title="fields">
+          <ResponseField name="amount" type={"string"} required>
+            A whole number in a string: contract quantity in smallest units.
+          </ResponseField>
+          <ResponseField name="asset" type={"string"} required>
+            The instrument's `qty_asset`.
+          </ResponseField>
+          <ResponseField name="decimals" type={"integer"} required>
+            How many decimal places `qty_asset` has.
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="leverage" type={"number"}>
+        Requested initial leverage for an isolated entry.
+      </ResponseField>
+      <ResponseField name="margin" type={"object"}>
+        Optional explicit isolated collateral margin to allocate.
+        <Expandable title="fields">
+          <ResponseField name="amount" type={"string"} required>
+          </ResponseField>
+          <ResponseField name="asset" type={"string"} required>
+          </ResponseField>
+          <ResponseField name="decimals" type={"integer"} required>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="reduce_only" type={"boolean"}>
+        When true, this order may only reduce an existing isolated position.
+      </ResponseField>
+      <ResponseField name="price" type={"string"}>
+        Limit price, in the quote.
+      </ResponseField>
+      <ResponseField name="trigger_price" type={"string"}>
+        Trigger price for stop or take-profit orders.
+      </ResponseField>
+      <ResponseField name="time_in_force" type={"\"gtc\" | \"ioc\" | \"fok\""}>
+      </ResponseField>
+      <ResponseField name="post_only" type={"boolean"}>
+      </ResponseField>
+      <ResponseField name="subaccount" type={"integer"}>
+        Optional isolated subaccount slot index when targeting a specific isolated position.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

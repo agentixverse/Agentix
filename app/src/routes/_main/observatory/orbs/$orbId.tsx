@@ -687,25 +687,120 @@ function OrbDetailPage() {
                 {balances.status === "ready" && (balances.data.positions?.length ?? 0) > 0 ? (
                   <div className="mt-5">
                     <SectionLabel>Positions</SectionLabel>
-                    <ul className="-mx-2 mt-2.5 flex flex-col gap-0.5">
+                    <ul className="-mx-2 mt-2.5 flex flex-col gap-1.5">
                       {balances.data.positions!.map((p, i) => {
                         const resolved = resolveAssetDisplay(p.qty.asset, assetDisplayOpts);
                         const ticker = resolved.symbol || formatAssetName(p.qty.asset);
+                        const isLong = p.side.toLowerCase() === "long";
+                        const isShort = p.side.toLowerCase() === "short";
+                        const entryNum = p.entry_price != null ? Number(p.entry_price) : null;
+                        const liqNum = p.liquidation_price != null ? Number(p.liquidation_price) : null;
+                        const marginNum = p.margin ? Number(fmtScaled(p.margin.amount, p.margin.decimals)) : null;
+                        const upnlNum = p.unrealized_pnl
+                          ? Number(fmtScaled(p.unrealized_pnl.amount, p.unrealized_pnl.decimals))
+                          : null;
+                        const fundingNum = p.unsettled_funding
+                          ? Number(fmtScaled(p.unsettled_funding.amount, p.unsettled_funding.decimals))
+                          : null;
+                        const hasPerpMeta =
+                          p.leverage != null ||
+                          entryNum != null ||
+                          liqNum != null ||
+                          marginNum != null ||
+                          upnlNum != null ||
+                          fundingNum != null ||
+                          Boolean(p.position_id);
                         return (
                           <li
-                            key={i}
-                            className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
+                            key={p.position_id ?? i}
+                            className="flex min-w-0 flex-col gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
                           >
-                            <AssetGlyph ticker={ticker} />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-[13px] font-semibold text-foreground">{ticker}</p>
-                              <p className="truncate text-[11px] text-muted-foreground/75 capitalize">
-                                {p.side}{resolved.networkLabel ? ` · ${resolved.networkLabel}` : ""}
-                              </p>
+                            <div className="flex min-w-0 items-center gap-3">
+                              <AssetGlyph ticker={ticker} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="truncate text-[13px] font-semibold text-foreground">{ticker}</p>
+                                  <span
+                                    className={cn(
+                                      "rounded px-1 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider shrink-0",
+                                      isLong
+                                        ? "bg-emerald-500/15 text-emerald-500"
+                                        : isShort
+                                          ? "bg-rose-500/15 text-rose-500"
+                                          : "bg-muted text-muted-foreground",
+                                    )}
+                                  >
+                                    {p.side.toUpperCase()}
+                                  </span>
+                                  {p.leverage != null && (
+                                    <span className="font-mono text-[10px] font-medium tabular-nums text-muted-foreground shrink-0">
+                                      {Number(p.leverage.toFixed(2))}×
+                                    </span>
+                                  )}
+                                  {p.position_id && (
+                                    <span className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[9px] text-muted-foreground shrink-0">
+                                      #{p.position_id}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="truncate text-[11px] text-muted-foreground/75 font-mono tabular-nums">
+                                  {entryNum != null && Number.isFinite(entryNum)
+                                    ? `Entry ${formatFullUsd(entryNum)}`
+                                    : resolved.networkLabel ?? p.side}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <p className="font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
+                                  {formatTokenAmount(Number(fmtScaled(String(p.qty.amount), p.qty.decimals)))}
+                                </p>
+                                {upnlNum != null && Number.isFinite(upnlNum) && (
+                                  <p
+                                    className={cn(
+                                      "font-mono text-[11px] font-medium tabular-nums",
+                                      upnlNum > 0
+                                        ? "text-emerald-500"
+                                        : upnlNum < 0
+                                          ? "text-rose-500"
+                                          : "text-muted-foreground",
+                                    )}
+                                  >
+                                    {formatFullUsd(upnlNum, true)}
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                            <p className="shrink-0 font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
-                              {formatTokenAmount(Number(fmtScaled(String(p.qty.amount), p.qty.decimals)))}
-                            </p>
+                            {hasPerpMeta && (
+                              <div className="grid grid-cols-3 gap-x-2 gap-y-1 border-t border-border/40 pt-1.5 pl-11 font-mono text-[10px] tabular-nums">
+                                {marginNum != null && Number.isFinite(marginNum) && (
+                                  <div>
+                                    <span className="text-muted-foreground/75">Margin </span>
+                                    <span className="text-foreground/90">{formatFullUsd(marginNum)}</span>
+                                  </div>
+                                )}
+                                {liqNum != null && Number.isFinite(liqNum) && (
+                                  <div>
+                                    <span className="text-muted-foreground/75">Liq </span>
+                                    <span className="font-medium text-amber-500">{formatFullUsd(liqNum)}</span>
+                                  </div>
+                                )}
+                                {fundingNum != null && Number.isFinite(fundingNum) && (
+                                  <div>
+                                    <span className="text-muted-foreground/75">Fund </span>
+                                    <span
+                                      className={cn(
+                                        fundingNum > 0
+                                          ? "text-emerald-500"
+                                          : fundingNum < 0
+                                            ? "text-rose-500"
+                                            : "text-muted-foreground",
+                                      )}
+                                    >
+                                      {formatFullUsd(fundingNum, true)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </li>
                         );
                       })}

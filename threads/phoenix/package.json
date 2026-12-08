@@ -1,0 +1,9 @@
+{
+  "name": "@agentix-thread/phoenix",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@ellipsis-labs/rise": "0.13.1",
+    "@solana/kit": "8.6.0"
+  }
+}

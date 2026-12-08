@@ -2,8 +2,7 @@
  * ERC-7821 / Uniswap Calibur v1.1.0 atomic batch execution helpers (`packages/wallet/src/calibur.ts`).
  *
  * Mode `0x0100000000000000000000000000000000000000000000000000000000000000` (`BATCHED_CALL`)
- * enforces `revertOnFailure = true`: any reverting inner call (including AgentixCheck's
- * `assertAllowanceZero` or `assertMinDelta`) reverts the entire batch atomically.
+ * enforces `revertOnFailure = true`: any reverting inner call reverts the entire batch atomically.
  *
  * Verified against Uniswap/calibur v1.1.0 in `context/reports/12.3-r5-calibur-openfort-abi.md`.
  */

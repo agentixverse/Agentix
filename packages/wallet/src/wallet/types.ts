@@ -89,7 +89,7 @@ export interface WalletSendRecord {
   addressId: string;
   network: Caip2;
   intentHash: string;
-  handleKind?: "tx" | "userOp";
+  handleKind?: "tx" | "userOp" | "signOnly";
   handleId?: string;
   signedBytes?: string;
   txHash?: string;

@@ -15,7 +15,7 @@ import { useOrbBalances, useOrbs } from "@/api/hooks/use-orbs";
 import type { JournalEntry, TradeDetail } from "@/api/types";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { Switch } from "@/components/atoms/switch";
-import { assetSymbol, formatQuoteAmount, isUsdLikeAsset, parseAtomicQty } from "@/modes/format";
+import { assetSymbol, formatCompactPrice, formatCompactQty, formatQuoteAmount, isUsdLikeAsset, parseAtomicQty } from "@/modes/format";
 import { getModeModule } from "@/modes/registry";
 import type { TradeMode } from "@/modes/types";
 import type { Orb } from "@/types/orb";
@@ -46,7 +46,7 @@ function strategyLabel(trade: TradeDetail): string {
 }
 
 function isMarginMode(mode: TradeMode): boolean {
-  return mode === "perp" || mode === "future" || mode === "option";
+  return mode === "perp::isolated" || mode === "perp" || mode === "future" || mode === "option";
 }
 
 function resolveMissionOrbIds(trade: TradeDetail, journalEntries: JournalEntry[]): number[] {
@@ -186,20 +186,86 @@ function OrbAccountBlock({
               {freeMarginVal != null ? formatQuoteAmount(freeMarginVal, primaryQuoteAsset, { display: orbDisplay }) : "—"}
             </span>
           </div>
-          <div className="col-span-2 flex items-center justify-between gap-1 pt-0.5 border-t border-border/30">
-            <span className="text-muted-foreground">Margin Level</span>
-            <span
-              className={cn(
-                "font-mono tabular-nums font-medium",
-                marginLevelPct != null && marginLevelPct < 150
-                  ? "text-amber-400"
-                  : "text-foreground/90",
-              )}
-            >
-              {marginLevelPct != null ? `${marginLevelPct.toFixed(1)}%` : "—"}
-            </span>
+            <div className="col-span-2 flex items-center justify-between gap-1 pt-0.5 border-t border-border/30">
+              <span className="text-muted-foreground">Margin Level</span>
+              <span
+                className={cn(
+                  "font-mono tabular-nums font-medium",
+                  marginLevelPct != null && marginLevelPct < 150
+                    ? "text-amber-400"
+                    : "text-foreground/90",
+                )}
+              >
+                {marginLevelPct != null ? `${marginLevelPct.toFixed(1)}%` : "—"}
+              </span>
+            </div>
+            {(statement?.positions?.length ?? 0) > 0 && (
+              <div className="col-span-2 space-y-1 pt-1 border-t border-border/30">
+                {statement!.positions!.map((pos, idx) => {
+                  const sym = assetSymbol(pos.qty.asset, orbDisplay);
+                  const qtyNum = parseAtomicQty(pos.qty);
+                  const isLong = pos.side.toLowerCase() === "long";
+                  const entryNum = pos.entry_price != null ? Number(pos.entry_price) : null;
+                  const liqNum = pos.liquidation_price != null ? Number(pos.liquidation_price) : null;
+                  const marginNum = pos.margin ? parseAtomicQty(pos.margin) : null;
+                  const upnlNum = pos.unrealized_pnl ? parseAtomicQty(pos.unrealized_pnl) : null;
+                  const fundingNum = pos.unsettled_funding ? parseAtomicQty(pos.unsettled_funding) : null;
+                  return (
+                    <div
+                      key={pos.position_id ?? idx}
+                      className="rounded border border-border/40 bg-background/50 px-1.5 py-1 space-y-0.5 font-mono tabular-nums"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="flex items-center gap-1 min-w-0">
+                          <span className="truncate font-semibold text-foreground">{sym}</span>
+                          <span
+                            className={cn(
+                              "rounded px-1 py-0.2 text-[8px] font-semibold uppercase",
+                              isLong ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400",
+                            )}
+                          >
+                            {pos.side.toUpperCase()}
+                          </span>
+                          {pos.leverage != null && (
+                            <span className="text-[9px] text-muted-foreground">
+                              {Number(pos.leverage.toFixed(2))}×
+                            </span>
+                          )}
+                          {pos.position_id && (
+                            <span className="text-[9px] text-muted-foreground">#{pos.position_id}</span>
+                          )}
+                        </span>
+                        <span className="text-foreground shrink-0">
+                          {qtyNum != null ? formatCompactQty(qtyNum) : "—"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[9px] text-muted-foreground">
+                        {entryNum != null && Number.isFinite(entryNum) && (
+                          <span>Entry {formatCompactPrice(entryNum)}</span>
+                        )}
+                        {marginNum != null && (
+                          <span>Mgn {formatQuoteAmount(marginNum, pos.margin?.asset, { display: orbDisplay })}</span>
+                        )}
+                        {liqNum != null && Number.isFinite(liqNum) && (
+                          <span className="text-amber-400">Liq {formatCompactPrice(liqNum)}</span>
+                        )}
+                        {upnlNum != null && (
+                          <span className={upnlNum > 0 ? "text-emerald-400" : upnlNum < 0 ? "text-rose-400" : ""}>
+                            uPnL {formatQuoteAmount(upnlNum, pos.unrealized_pnl?.asset, { signed: true, display: orbDisplay })}
+                          </span>
+                        )}
+                        {fundingNum != null && (
+                          <span className={fundingNum > 0 ? "text-emerald-400" : fundingNum < 0 ? "text-rose-400" : ""}>
+                            Fund {formatQuoteAmount(fundingNum, pos.unsettled_funding?.asset, { signed: true, display: orbDisplay })}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
       ) : (
         <div className="space-y-1 text-[10px]">
           <div className="flex items-center justify-between gap-2">

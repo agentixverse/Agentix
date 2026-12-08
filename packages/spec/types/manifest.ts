@@ -108,6 +108,10 @@ export interface Manifest {
        * It serves funding rates. Needs `perp`. Left out: `false`.
        */
       funding?: boolean;
+      /**
+       * It serves margin tiers (the `margin` tool). Needs `perp`, `future` or `option`. Left out: `false`.
+       */
+      margin?: boolean;
     };
     /**
      * Data rooms of its own, by topic.

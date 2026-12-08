@@ -1,0 +1,112 @@
+{
+  "name": "phoenix",
+  "version": "1.0.0",
+  "author": "agentix",
+  "display_name": "Phoenix Eternal",
+  "description": "Isolated perpetual futures on Solana via Phoenix Eternal.",
+  "icon": "icon.svg",
+  "categories": [
+    "chain"
+  ],
+  "license": "MIT",
+  "offline": false,
+  "network": {
+    "id": "phoenix",
+    "custody": "wallet"
+  },
+  "hosts": [
+    "https://perp-api.phoenix.trade"
+  ],
+  "permissions": [
+    "wallet",
+    "store",
+    "storage::isolated"
+  ],
+  "account": "Trades isolated perpetual futures on Solana via Phoenix Eternal using the orb's connected wallet. Isolated margin is ring-fenced per subaccount.",
+  "capabilities": {
+    "instruments": {
+      "kinds": [
+        "perp"
+      ]
+    },
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "history_days": 730,
+      "quotes": true,
+      "depth": true,
+      "marks": true,
+      "funding": true,
+      "margin": true
+    },
+    "statement": {
+      "positions": true,
+      "fees": true,
+      "lines": false
+    },
+    "trade": {
+      "perp::isolated": {
+        "order_types": [
+          "market",
+          "limit",
+          "stop_loss",
+          "stop_loss_limit",
+          "take_profit",
+          "take_profit_limit"
+        ],
+        "sides": [
+          "long",
+          "short"
+        ],
+        "max_leverage": 25
+      }
+    },
+    "sign": {
+      "chains": [
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+      ],
+      "standards": [
+        "solana"
+      ],
+      "contracts": [
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:11111111111111111111111111111111",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:ComputeBudget111111111111111111111111111111"
+      ]
+    }
+  },
+  "ui": {
+    "connect": {
+      "html": "ui/connect.html",
+      "title": "Connect Phoenix Eternal"
+    },
+    "card": {
+      "html": "ui/card.html",
+      "title": "Phoenix Eternal"
+    },
+    "orb": {
+      "html": "ui/orb.html",
+      "title": "Phoenix Eternal"
+    }
+  },
+  "listens": [
+    {
+      "room": "clock.5s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 30
+    }
+  ]
+}

@@ -3,11 +3,11 @@ title: "Chain types"
 description: "The ChainType plug point: what differs between kinds of chain, registered by CAIP-2 namespace."
 ---
 
-<Note>**Built, for EVM (`eip155`) and Solana (`solana`),** in build plan 12.3k and 12.3l. [How to read the spec](/reference/conventions).</Note>
+<Note>**Host internals, current implementation.** This page describes the adapters maintained with the host. Thread authors use the [wallet binding](/reference/threads/bindings/wallet). Solana runs the clean message-inspection and simulation pipeline (`packages/wallet/src/solana-pipeline.ts`) with Lighthouse removed; the EVM adapter still applies legacy swap guards below until the independent EVM swap migration in build plan 12.9 completes.</Note>
 
 A **chain type** is everything that differs between kinds of chain (address format, asset naming, transaction building, simulation, on-chain guard, node RPC, and thread provider). One module per [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) namespace lives in `packages/wallet/src/chain-types/` and registers in `chainTypeOf(network)` / `listChainTypes()`.
 
-Agentix's wallet calls (`createOrbAddress`, `addNetwork`, `transfer`, `recover`, `balances`, `depositAddress`, and the signing pipeline) call only this interface. They never import chain-specific code.
+Agentix's wallet calls (`createOrbAddress`, `addNetwork`, `transfer`, `recover`, `balances`, `depositAddress`, and the signing pipeline) call only this interface. The host still has EVM-specific wiring in its signing handler.
 
 ## Interface (`ChainType`)
 
@@ -55,16 +55,13 @@ Defined in `packages/wallet/src/chain-types/types.ts`:
 
 ## Worked example: Solana (`solana`)
 
-`packages/wallet/src/chain-types/solana/`:
+`packages/wallet/src/chain-types/solana/` and `packages/wallet/src/solana-pipeline.ts`:
 
 - **Addresses:** `parseAddress` and `formatAddress` validate 32-byte base58 public keys and never re-case them.
 - **Assets:** `native:solana:<genesis>` (SOL, 9 decimals) and `spl:solana:<genesis>:<mint>`.
-- **Guard:** `guard` appends a **Lighthouse** assertion instruction (`AssertTokenAccount` on the orb's output ATA, or `AssertAccountInfo` for native SOL) so `min_out` is held on chain whatever the node answers in simulation. Transactions referencing address lookup tables are refused (`alt_not_supported`).
-- **What differs from EVM:**
-  - `nextNonce` fetches a recent blockhash (`getLatestBlockhash`) rather than a sequential integer nonce.
-  - `verify` allows bounded SOL rent outflow for newly created Associated Token Accounts (`SOLANA_ATA_RENT_ALLOWANCE`) while refusing any other unexpected outflow or drain beyond `max_in`.
-  - `resend` only succeeds while the signed transaction's blockhash is still valid; once the blockhash expires (`Blockhash not found`), `resend` marks the send `failed` so its budget frees.
-- **Provider:** `solana.provider({ network, deps })` handles `solana:signAndSendTransaction` and refuses `solana:signMessage` (`4200`).
+- **Validation & simulation (no Lighthouse / no swap-only guards):** `inspectSolanaWireTransaction` decodes the compiled legacy or v0 wire transaction, refuses unsupported transaction versions and address lookup tables (`alt_not_supported`), requires the orb account to be a signer, and enforces that every instruction's program ID is listed in `sign.contracts`. `simulateSolanaWireTransaction` simulates the exact message on the configured Solana RPC (`sigVerify: false, replaceRecentBlockhash: false`) and refuses any non-null execution error before signing.
+- **Signing, persistence & recovery:** `createSolanaSigningPipeline` enforces active invocation (`sent`), trusted release, live sector, kill state (`freeze` / `reduce`), per-account serialization, pre-sign kill re-check, and persists `signedBytes` and base58 signature (`handleId`) before broadcast. `resend` queries `getSignatureStatuses` and resubmits stored signed bytes while the blockhash remains valid, marking the send `failed` once `Blockhash not found`.
+- **Provider:** `solana.provider({ network, deps })` handles `standard:connect`, approved-network Solana JSON-RPC read methods, `solana:signAndSendTransaction`, and `solana:signTransaction`, and refuses `solana:signMessage`, `solana:signIn`, and `sendTransaction` (`4200`).
 
 ## Conformance
 

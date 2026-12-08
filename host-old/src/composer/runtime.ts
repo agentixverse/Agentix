@@ -19,8 +19,8 @@ import { GatherPlan, runGatherPlan, runPureTool, type PureInvokeFn, type UsesMap
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
 
-// The side names a built mode declares (its test part's fill words): a journaled side is written only if one of these.
-const NAMES_A_SIDE = new Set(Object.values(MODES).flatMap((m) => (m.test ? [m.test.fills.openSide, m.test.fills.closeSide] : [])));
+// The side names a built mode declares: a journaled side is written only if one of these.
+const NAMES_A_SIDE = new Set(Object.values(MODES).flatMap((m) => [...(m.sides ?? []), ...(m.test ? [m.test.fills.openSide, m.test.fills.closeSide] : [])]));
 const SavedMissions = z.looseObject({
   missions: z.record(z.string(), z.looseObject({ open_asks: z.array(z.union([z.string(), z.looseObject({ id: z.string().optional() })])).optional() })).optional(),
 });

@@ -138,6 +138,10 @@
             "funding": {
               "description": "It serves funding rates. Needs `perp`. Left out: `false`.",
               "type": "boolean"
+            },
+            "margin": {
+              "description": "It serves margin tiers (the `margin` tool). Needs `perp`, `future` or `option`. Left out: `false`.",
+              "type": "boolean"
             }
           },
           "additionalProperties": false

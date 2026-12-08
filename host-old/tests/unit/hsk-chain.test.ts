@@ -287,9 +287,11 @@ describe("12.3g threads/hsk-chain", () => {
     expect(() => Statement.parse(statementOut)).not.toThrow();
   });
 
-  test("8. a buy sized in the coin bought swaps exact-out: it gets min_out and never spends the slippage", () => {
+  test("8. a buy sized in the coin bought swaps exact-out: it gets min_out, clears residual allowance, and never spends the slippage", () => {
     const calls = buildSwapCalls({ inAsset: USDT, outAsset: WHSK, amountIn: 1_010_000n, minOut: 10n ** 18n, expiry: 2_000_000_000n, orbAddress: ORB_ADDR, exact: "out" });
-    expect(calls.length).toBe(2);
+    expect(calls.length).toBe(3);
+    expect(calls[2]!.to).toBe(USDT);
+    expect(calls[2]!.data).toBe(`0x095ea7b3${SWAP_ROUTER.slice(2).toLowerCase().padStart(64, "0")}${"0".repeat(64)}`);
     expect(calls[0]!.data.startsWith(SELECTOR_APPROVE)).toBe(true);
     const swap = calls[1]!.data;
     expect(swap.startsWith(SELECTOR_EXACT_OUTPUT_SINGLE)).toBe(true);

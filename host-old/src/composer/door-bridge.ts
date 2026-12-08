@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
 import { journalRefusal, Refused, refusalOfAsk } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
-import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
+import { baseOf, Exit, MODES, readTrade, TradeRefused } from "../modes";
 import { ACTION_FINAL } from "../lifecycle/machines";
 import { lanesOf, targetOf } from "../reflex/lanes";
 import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
@@ -106,6 +106,10 @@ const TradeInput = z.looseObject({
   trigger_price: Price.optional(),
   time_in_force: z.string().optional(),
   post_only: z.boolean().optional(),
+  leverage: z.number().positive().optional(),
+  margin: Price.optional(),
+  reduce_only: z.boolean().optional(),
+  subaccount: z.number().int().min(1).max(100).optional(),
   stop_loss: Bracket.optional(),
   take_profit: Bracket.optional(),
   assets: z.unknown().optional(),
@@ -291,11 +295,11 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     return meta;
   };
 
-  const resolveScope = (missionId: number, scope: string, overrideAssets?: unknown) => {
+  const resolveScope = (missionId: number, scope: string, overrideAssets?: unknown, overrideMode?: string) => {
     const meta = metaFor(missionId);
     const use = meta.uses?.[scope];
     const useObj = use && typeof use === "object" ? use : undefined;
-    const mode = useObj?.mode ?? "spot";
+    const mode = overrideMode ?? useObj?.mode ?? "spot";
     const lane = lanesOf(deps.db, deps.deploymentId).find((l) => l.connection === scope);
     if (!lane) throw new Unsendable(`lane ${scope} names no orb on this deployment`);
     if (lane.stopped_at !== null) throw new Unsendable(`lane ${scope} on orb ${lane.orb_id} is stopped`);
@@ -336,17 +340,22 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const meta = metaFor(ask.mission);
     const use = meta.uses?.[ask.to];
     const modeHint = use && typeof use === "object" ? (use.mode ?? "spot") : "spot";
-    const unwrapped = rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
-      ? rawObj.data[modeHint]
-      : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
-        ? rawObj.data.spot
-        : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
-          ? rawObj.data.perp
-          : (rawInput ?? {});
+    const explicitMode = rawObj.success
+      ? Object.keys(rawObj.data).find((k) => k in MODES && typeof rawObj.data[k] === "object" && rawObj.data[k] !== null)
+      : undefined;
+    const unwrapped = explicitMode && rawObj.success
+      ? rawObj.data[explicitMode]
+      : rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
+        ? rawObj.data[modeHint]
+        : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
+          ? rawObj.data.spot
+          : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
+            ? rawObj.data.perp
+            : (rawInput ?? {});
     const parsed = TradeInput.safeParse(unwrapped);
     if (!parsed.success) throw new Unsendable(`invalid trade input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
     const order = parsed.data;
-    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, order.assets);
+    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, order.assets, explicitMode);
     const askExpectValid = filterExpect(order.expect, order.type, !!order.stop_loss);
 
     const bracket = (b: z.infer<typeof Bracket>) => ({
@@ -364,7 +373,15 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
 
     const exits = (() => {
       try {
-        const probe = readTrade({ [mode]: { assets: coin, side: order.side, qty: { amount: "0", asset: coin[0], decimals: 0 }, ...placed } });
+        const probe = readTrade({
+          [mode]: {
+            assets: coin,
+            side: order.side,
+            qty: { amount: "0", asset: coin[0], decimals: 0 },
+            ...placed,
+            ...(order.reduce_only !== undefined ? { reduce_only: order.reduce_only } : {}),
+          },
+        });
         return probe.mode.openProblem(probe.ticket) !== null;
       } catch {
         return false;
@@ -375,6 +392,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const held = order.qty === "held";
     const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
     const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
+    const marginUnits = order.margin === undefined ? undefined : unitsOf(order.margin, i.quote_decimals, i.settle);
 
     const asked = {
       [mode]: {
@@ -385,6 +403,10 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
           : { qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals } }),
         ...placed,
         ...(order.post_only !== undefined ? { post_only: order.post_only } : {}),
+        ...(order.leverage !== undefined ? { leverage: order.leverage } : {}),
+        ...(marginUnits !== undefined ? { margin: { amount: String(marginUnits), asset: i.settle, decimals: i.quote_decimals } } : {}),
+        ...(order.reduce_only !== undefined ? { reduce_only: order.reduce_only } : {}),
+        ...(order.subaccount !== undefined ? { subaccount: order.subaccount } : {}),
       },
     };
     const read = readTrade(asked);
@@ -536,20 +558,25 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const meta = metaFor(ask.mission);
     const use = meta.uses?.[ask.to];
     const modeHint = use && typeof use === "object" ? (use.mode ?? "spot") : "spot";
-    const unwrapped = rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
-      ? rawObj.data[modeHint]
-      : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
-        ? rawObj.data.spot
-        : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
-          ? rawObj.data.perp
-          : (rawInput ?? {});
+    const explicitMode = rawObj.success
+      ? Object.keys(rawObj.data).find((k) => k in MODES && typeof rawObj.data[k] === "object" && rawObj.data[k] !== null)
+      : undefined;
+    const unwrapped = explicitMode && rawObj.success
+      ? rawObj.data[explicitMode]
+      : rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
+        ? rawObj.data[modeHint]
+        : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
+          ? rawObj.data.spot
+          : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
+            ? rawObj.data.perp
+            : (rawInput ?? {});
     const parsed = CloseInput.safeParse(unwrapped);
     if (!parsed.success) throw new Unsendable(`invalid close input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
     const input = parsed.data;
     if (input.fraction !== undefined && !(input.fraction > 0 && input.fraction <= 1)) {
       throw new Unsendable("close fraction must satisfy 0 < fraction <= 1.0");
     }
-    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, input.assets);
+    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, input.assets, explicitMode);
     const i = await deps.trading.instrumentFor(lane.orb_id, coin, mode, { urgent: true });
     const askExpectValid = filterExpect(input.expect, input.type ?? "market", false);
 

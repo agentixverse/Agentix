@@ -349,7 +349,6 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
           { to: ROUTER, data: "0xdeadbeef" },
         ],
         allowedContracts: [TOKEN_IN, ROUTER],
-        checkContract: CHECK_CONTRACT,
         sponsor: "zerodev-paymaster",
       });
 

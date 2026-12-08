@@ -5,7 +5,7 @@ description: "The thread signs with the wallet, on the chains it names."
 
 import Fields from "/snippets/schema/capabilities/sign.mdx";
 
-<Note>**Built, for EVM chains,** in build plan 12.3a and 12.3f. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built, for EVM and Solana chains,** in build plan 12.3a, 12.3f, and 12.9. [How to read the spec](/reference/conventions).</Note>
 
 `sign` declares the networks (`sign.chains`, as CAIP-2 ids) and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A release may sign only on networks listed in `sign.chains` and approved for its orb; any other network is refused with `4100`. A network thread with `custody: "wallet"` declares it. A data thread may not.
 
@@ -38,6 +38,8 @@ Made from `capabilities.schema.json`.
 | `custody: "wallet"` with no `sign` | rule 1 |
 | `sign` with no `wallet` permission | rule 3 |
 | `sign.contracts` names a chain not in `sign.chains` | rule 5 |
+
+On EVM the release may request a zero-value ERC-20 `approve(spender, amount)` on an unlisted token only for the admitted input token, with canonical calldata, a listed spender on this network, and an amount within the admitted cap. The current adapter also requires a batch. The thread sets the approval amount and builds the router call.
 
 ## What the user sees at install
 

@@ -232,3 +232,89 @@ describe("M4 step B: an orb's tools say which orb they are for (seq 266)", () =>
     expect(fromWhere({ thread: "news", instanceId: 1, sectorId: 1, releaseHash: "h", orb: null, tools: [] })).toBe("From news.");
   });
 });
+
+describe("M4: sector mode enforcement on thread install and listing", () => {
+  const realNetwork = (name: string, fork = false) =>
+    Manifest.parse({
+      name,
+      version: "1.0.0",
+      author: "test",
+      hosts: ["https://api.example.com"],
+      permissions: ["secrets"],
+      account: "Real venue.",
+      network: { id: name, custody: "thread" },
+      capabilities: {
+        ...(fork ? { fork: true } : {}),
+        statement: {},
+        credentials: { kinds: ["api_key"] },
+        trade: { spot: { order_types: ["market"] } },
+        instruments: { kinds: ["spot"] },
+      },
+    });
+
+  test("live sectors refuse simulated network threads, paper sectors refuse live-only network threads, and both allow fork-capable and data threads", () => {
+    const { db, a: paperId } = world();
+    for (const m of [realNetwork("live-only", false), realNetwork("fork-net", true)]) {
+      admit(db, m, {}, sha256(JSON.stringify(m)), () => {});
+    }
+    const liveId = createSector(db, { command_id: "s-live", name: "Live", mode: "live" }).sector.id;
+
+    // Listing omits incompatible network threads for each mode while keeping data threads and fork-capable threads.
+    expect(listSectorThreads(db, liveId).map((r) => r.name)).toEqual(["fork-net", "indicators", "live-only", "news"]);
+    expect(listSectorThreads(db, paperId).map((r) => r.name)).toEqual(["binance-testnet", "fork-net", "indicators", "news", "paper-net"]);
+
+    // Live sector refuses simulated network threads, allows real (live-only & fork-capable) and data threads.
+    const simInLive = refusal(() => installSectorThread(db, liveId, "paper-net"));
+    expect(simInLive.status).toBe(400);
+    expect(simInLive.message).toBe("a live sector can't install simulated thread paper-net");
+    expect(refusal(() => installSectorThread(db, liveId, "binance-testnet")).status).toBe(400);
+    expect(installSectorThread(db, liveId, "live-only").installed).toBe(true);
+    expect(installSectorThread(db, liveId, "fork-net").installed).toBe(true);
+    expect(installSectorThread(db, liveId, "indicators").installed).toBe(true);
+
+    // Paper sector refuses live-only network threads, allows simulated, fork-capable, and data threads.
+    const liveInPaper = refusal(() => installSectorThread(db, paperId, "live-only"));
+    expect(liveInPaper.status).toBe(400);
+    expect(liveInPaper.message).toBe("live-only does not support fork mode; it can only run in a live sector");
+    expect(installSectorThread(db, paperId, "paper-net").installed).toBe(true);
+    expect(installSectorThread(db, paperId, "fork-net").installed).toBe(true);
+    expect(installSectorThread(db, paperId, "news").installed).toBe(true);
+  });
+
+  test("legacy mismatched rows already in sector_threads remain visible so they can be uninstalled, then cannot be re-installed", () => {
+    const { db } = world();
+    const liveId = createSector(db, { command_id: "s-live-legacy", name: "Live", mode: "live" }).sector.id;
+    db.run("INSERT INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, 'paper-net', 1, 'installed')", [liveId]);
+
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")?.installed).toBe(true);
+    const gone = uninstallSectorThread(db, liveId, "paper-net");
+    expect(gone.installed).toBe(false);
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")).toBeUndefined();
+    expect(refusal(() => installSectorThread(db, liveId, "paper-net")).status).toBe(400);
+  });
+
+  test("live sectors also refuse simulated data threads while paper sectors allow them", () => {
+    const { db, a: paperId } = world();
+    const simData = Manifest.parse({
+      name: "sim-feed",
+      version: "1.0.0",
+      author: "test",
+      hosts: [],
+      permissions: [],
+      capabilities: {
+        simulated: true,
+        data: { topics: [{ name: "ticks", history_days: 1, body: { type: "object", properties: { v: { type: "number" } } } }] },
+      },
+    });
+    admit(db, simData, {}, sha256(JSON.stringify(simData)), () => {});
+    const liveId = createSector(db, { command_id: "s-live-simdata", name: "Live", mode: "live" }).sector.id;
+
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "sim-feed")).toBeUndefined();
+    const simDataInLive = refusal(() => installSectorThread(db, liveId, "sim-feed"));
+    expect(simDataInLive.status).toBe(400);
+    expect(simDataInLive.message).toBe("a live sector can't install simulated thread sim-feed");
+
+    expect(listSectorThreads(db, paperId).find((r) => r.name === "sim-feed")).toBeDefined();
+    expect(installSectorThread(db, paperId, "sim-feed").installed).toBe(true);
+  });
+});

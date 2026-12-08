@@ -1,12 +1,14 @@
 import type { JournalEntry, TradeDetail } from "@/api/types";
 
 import { GenericModeControls, GenericModeOrderPanel } from "./fallback";
+import { PerpIsolatedControls } from "./perp-isolated/controls";
+import { PerpIsolatedOrderPanel } from "./perp-isolated/order-panel";
 import { SpotControls } from "./spot/controls";
 import { SpotOrderPanel } from "./spot/order-panel";
 import { SPEC_TRADE_MODES, type ModeModule, type TradeMode } from "./types";
 
 /**
- * Exhaustive spec-driven UI registry for all 6 `Instrument.kind` modes.
+ * Exhaustive spec-driven UI registry for all spec trading modes.
  * TypeScript enforces that every spec mode has both an `OrderPanel` and `Controls`.
  */
 export const MODE_REGISTRY: Record<TradeMode, ModeModule> = {
@@ -15,6 +17,12 @@ export const MODE_REGISTRY: Record<TradeMode, ModeModule> = {
     label: "Spot",
     OrderPanel: SpotOrderPanel,
     Controls: SpotControls,
+  },
+  "perp::isolated": {
+    mode: "perp::isolated",
+    label: "Perp (Isolated)",
+    OrderPanel: PerpIsolatedOrderPanel,
+    Controls: PerpIsolatedControls,
   },
   perp: {
     mode: "perp",

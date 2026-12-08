@@ -198,6 +198,7 @@
                   "reference/threads/tools/depth",
                   "reference/threads/tools/mark",
                   "reference/threads/tools/funding",
+                  "reference/threads/tools/margin",
                   "reference/threads/tools/items",
                   "reference/threads/tools/assets",
                   "reference/threads/tools/assets-caching",
@@ -339,7 +340,7 @@
             ]
           },
           {
-            "group": "Wallet",
+            "group": "Wallet internals",
             "pages": [
               "reference/wallet/chain-types",
               "reference/wallet/engines"

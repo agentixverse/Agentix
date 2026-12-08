@@ -5,6 +5,7 @@ import { BadgeCheck, ExternalLink, FileText, KeyRound, MoreHorizontal, ShieldAle
 import { toast } from "sonner";
 
 import { getApiErrorDetail, getApiErrorMessage } from "@/api/client";
+import { useSectors } from "@/api/hooks/use-sectors";
 import {
   getDataThreadCredentialFields,
   isDataThreadWithCredentials,
@@ -25,6 +26,7 @@ import { PAGE_CONTAINER } from "@/components/molecules/page-header";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { ThreadMarkdown } from "@/components/threads/thread-markdown";
 import { useParams } from "@/hooks/navigation";
+import { isNetworkAllowedInSector } from "@/orbs/orb-metrics";
 import { useSectorStore } from "@/stores/sector-store";
 import { CATEGORY_LABELS, displayName, generatedReadme, oneLine, shortHash } from "@/threads/catalog";
 import { describeInstall, revokeBlocked, trustBlocked, versionOlder, waitingLine, type PublicRelease } from "@/threads/install";
@@ -200,8 +202,14 @@ function Voice({ generated, author }: { generated?: boolean; author?: string }) 
 
 function Header({ release, history }: { release: PublicRelease; history: PublicRelease[] }) {
   const sectorId = useSectorStore((s) => s.activeSectorId);
+  const sectorsState = useSectors();
+  const activeSector = sectorsState.status === "ready" ? sectorsState.data.find((s) => s.id === sectorId) : undefined;
   const rows = useSectorThreads(sectorId).data ?? [];
   const row = rows.find((r) => r.name === release.name);
+  const allowedInSector =
+    activeSector?.mode === "live" && release.capabilities.simulated === true
+      ? false
+      : release.kind !== "network" || isNetworkAllowedInSector(release, activeSector?.mode);
   const showCredentials = isDataThreadWithCredentials(release);
   const instanceId = row?.instance_id ?? null;
   const secretsQuery = useInstanceSecrets(
@@ -291,11 +299,15 @@ function Header({ release, history }: { release: PublicRelease; history: PublicR
               <Button variant="outline" size="sm" disabled={uninstall.isPending} onClick={() => uninstall.mutate(release.name)}>
                 Uninstall
               </Button>
-            ) : (
+            ) : allowedInSector ? (
               <Button size="sm" disabled={install.isPending} onClick={() => install.mutate(release.name)}>
                 Install
               </Button>
+            ) : (
+              <Tag>{release.capabilities.simulated === true ? "Paper sectors only" : "Live sectors only"}</Tag>
             )
+          ) : sectorId !== null && release.state === "installed" && !allowedInSector ? (
+            <Tag>{release.capabilities.simulated === true ? "Paper sectors only" : "Live sectors only"}</Tag>
           ) : null}
           {revokeBlock === null ? (
             <DropdownMenu>

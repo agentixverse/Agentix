@@ -4,6 +4,7 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { z } from "zod";
 import { row } from "@agentix/kernel";
 import { installedThreads } from "../reflex/commands";
+import { MODES } from "../modes";
 import { onPaper } from "../threads/paper";
 import { MONEY_TOOLS, impliedRoomList, type Manifest } from "../threads/manifest";
 import { Statement } from "../sandbox/sandboxes";
@@ -74,9 +75,10 @@ export function impliedTools(m: Manifest): string[] {
     ...(md?.depth ? ["depth"] : []),
     ...(md?.marks ? ["mark"] : []),
     ...(md?.funding ? ["funding"] : []),
+    ...(md?.margin ? ["margin"] : []),
     ...(c.data ? ["items"] : []),
     ...(c.instruments ? ["assets", "instruments"] : []),
-    ...(c.trade ? ["trade", "cancel", "status"] : []),
+    ...(c.trade ? ["trade", "cancel", "status", ...Object.keys(c.trade).flatMap((k) => MODES[k]?.impliedTools ?? [])] : []),
     ...(c.statement ? ["statement"] : []),
     ...(c.transfer ? ["transfer", "status"] : []),
   ];

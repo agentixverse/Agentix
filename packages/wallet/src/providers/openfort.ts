@@ -29,7 +29,7 @@ import {
   type ProviderSession,
   type SendStatus,
   type SignedTx,
-  type UnsignedEvmTx,
+  type UnsignedTx,
 } from "../provider";
 
 export const DEFAULT_OPENFORT_BASE_URL = "https://api.openfort.io";
@@ -184,8 +184,8 @@ class OpenfortProviderSession implements ProviderSession {
     };
   }
 
-  async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
-    if (!this.descriptor.chainTypes[chainType]) {
+  async sign(chainType: Family, unsigned: UnsignedTx): Promise<SignedTx> {
+    if (!this.descriptor.chainTypes[chainType] || !("type" in unsigned)) {
       throw new Error(`Openfort provider does not support family "${chainType}"`);
     }
 

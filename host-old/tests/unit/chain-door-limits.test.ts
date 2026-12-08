@@ -20,7 +20,7 @@ import {
   resolveChainAssetAddress,
 } from "../../src/trading/chain-limits";
 import type { Quote } from "../../src/threads/market";
-import { encodeAssertMinDeltaCall, encodeSnapshotCall } from "@agentix/wallet";
+import { parseEvmAddress } from "@agentix/wallet";
 
 const WHSK_ADDR = "0x4200000000000000000000000000000000000006";
 const USDC_ADDR = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -71,10 +71,8 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     // WHSK keeps its ERC-20 address, never collapsed to address(0)
     expect(resolveChainAssetAddress(`erc20:eip155:177:${WHSK_ADDR}`)).toBe(WHSK_ADDR);
     expect(resolveChainAssetAddress("native:eip155:177")).toBe(NATIVE_ASSET_ADDRESS);
-    // The thread's own name for HSK reaches the wallet as address(0), which AgentixCheck's calls take;
-    // the literal name would make the pipeline throw before anything is signed.
-    expect(() => encodeSnapshotCall(result.limits!.out_asset as `0x${string}`)).not.toThrow();
-    expect(() => encodeAssertMinDeltaCall(result.limits!.out_asset as `0x${string}`, BigInt(result.limits!.min_out))).not.toThrow();
+    // The thread's own name for HSK reaches the wallet as address(0), a valid EVM address.
+    expect(() => parseEvmAddress(result.limits!.out_asset)).not.toThrow();
     expect(resolveChainAssetAddress("native:eip155:133")).toBe(NATIVE_ASSET_ADDRESS);
 
     // Persisting limits onto an actions table works cleanly

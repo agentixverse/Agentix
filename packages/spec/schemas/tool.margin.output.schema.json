@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.margin.output.schema.json",
+  "title": "Margin",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/base_lots"
+    },
+    {
+      "$ref": "#/$defs/notional"
+    }
+  ],
+  "$defs": {
+    "base_lots": {
+      "title": "base lots",
+      "description": "Phoenix-style: tiers indexed by position size in base lots, with market risk factors deriving the thresholds.",
+      "type": "object",
+      "properties": {
+        "unit": {
+          "const": "base_lots",
+          "description": "`base_lots`: tiers are indexed by base lots."
+        },
+        "base_lot_decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36,
+          "description": "Decimal places of one base lot (the market's `baseLotsDecimals`)."
+        },
+        "quote_decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36,
+          "description": "Decimal places of the quote asset."
+        },
+        "risk_factors": {
+          "type": "object",
+          "properties": {
+            "maintenance_bps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Maintenance margin in basis points of the notional (the market's `f_maintenance`)."
+            },
+            "cancel_bps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Cancel margin in basis points, when the venue declares one."
+            },
+            "backstop_bps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Backstop threshold in basis points, when the venue declares one."
+            },
+            "upnl_discount_bps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Discount applied to positive unrealized PnL in basis points, when the venue declares one."
+            }
+          },
+          "required": [
+            "maintenance_bps"
+          ],
+          "additionalProperties": false,
+          "description": "Market risk factors, in basis points of the notional."
+        },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "up_to_base_lots": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Upper bound of this tier in base lots, as a whole number in a string."
+              },
+              "max_leverage": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "The most leverage allowed at this size."
+              },
+              "maintenance_rate": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Maintenance margin rate at this tier, as a fraction of the notional."
+              },
+              "deduction": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Deduction at this tier, when the venue's formula has one. Phoenix has none: the whole position re-margins on tier crossing."
+              }
+            },
+            "required": [
+              "up_to_base_lots",
+              "max_leverage",
+              "maintenance_rate"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Leverage tiers by position size in base lots, smallest first."
+        }
+      },
+      "required": [
+        "unit",
+        "base_lot_decimals",
+        "quote_decimals",
+        "risk_factors",
+        "tiers"
+      ],
+      "additionalProperties": false
+    },
+    "notional": {
+      "title": "notional",
+      "description": "CEX-style: tiers indexed by position notional in USD.",
+      "type": "object",
+      "properties": {
+        "unit": {
+          "const": "notional",
+          "description": "`notional`: tiers are indexed by USD notional."
+        },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "up_to": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Upper bound of this tier in USD notional."
+              },
+              "maintenance_rate": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Maintenance margin rate at this tier, as a fraction of the notional."
+              },
+              "deduction": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Deduction at this tier: subtracted in the liquidation formula."
+              },
+              "max_leverage": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "The most leverage allowed at this size."
+              }
+            },
+            "required": [
+              "up_to",
+              "maintenance_rate",
+              "max_leverage"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Leverage tiers by USD notional, smallest first."
+        }
+      },
+      "required": [
+        "unit",
+        "tiers"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

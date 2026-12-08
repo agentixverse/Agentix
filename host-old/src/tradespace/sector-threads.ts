@@ -8,10 +8,26 @@ import type { Database } from "bun:sqlite";
 import { rows } from "@agentix/kernel";
 import { z } from "zod";
 import { isHostHandle } from "../composer/runtime";
-import { kindOf } from "../threads/manifest";
+import { isSimulated, kindOf, supportsFork, type Manifest } from "../threads/manifest";
 import { installedRelease, installedReleases, type Release } from "../threads/releases";
 import { Refusal } from "./errors";
-import { getSector } from "./sectors";
+import { getSector, type Mode as SectorMode } from "./sectors";
+
+/**
+ * Why this thread release can't be installed in a sector of `mode`, or null if allowed.
+ * - `live` refuses any `simulated: true` thread (network or data).
+ * - `paper` accepts any non-simulated data thread, any `simulated: true` thread, or a real network thread declaring `fork: true`.
+ */
+export function sectorThreadModeProblem(manifest: Manifest, mode: SectorMode): string | null {
+  if (mode === "live" && isSimulated(manifest)) {
+    return `a live sector can't install simulated thread ${manifest.name}`;
+  }
+  if (kindOf(manifest) !== "network") return null;
+  if (mode === "paper" && !isSimulated(manifest) && !supportsFork(manifest)) {
+    return `${manifest.name} does not support fork mode; it can only run in a live sector`;
+  }
+  return null;
+}
 
 /** Every thread name a strategy file `uses`: an `orb` handle names its network thread, a `thread` handle a data thread. */
 export function threadsOfFile(file: string | null): string[] {
@@ -104,12 +120,13 @@ function rowOf(db: Database, sectorId: number, release: Release): SectorThread {
   return { name: release.name, kind, installed: !!r, installed_at: r?.installed_at ?? null, instance_id, release, used_by: usedBy(db, sectorId, release.name) };
 }
 
-/** One row per thread name the tradespace has installed, whether or not this sector has installed it. */
+/** One row per thread name compatible with this sector's mode (plus any already installed row so legacy mismatches can still be uninstalled). */
 export function listSectorThreads(db: Database, sectorId: number): SectorThread[] {
-  getSector(db, sectorId);
+  const sector = getSector(db, sectorId);
   return installedReleases(db)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .map((r) => rowOf(db, sectorId, r));
+    .map((r) => rowOf(db, sectorId, r))
+    .filter((row) => row.installed || sectorThreadModeProblem(row.release.manifest, sector.mode) === null);
 }
 
 function releaseNamed(db: Database, name: string): Release {
@@ -121,8 +138,10 @@ function releaseNamed(db: Database, name: string): Release {
 /** Install a thread into a sector. Installing again changes nothing and answers the same row. */
 export function installSectorThread(db: Database, sectorId: number, name: string, now = Date.now()): SectorThread {
   return db.transaction(() => {
-    getSector(db, sectorId);
+    const sector = getSector(db, sectorId);
     const release = releaseNamed(db, name);
+    const problem = sectorThreadModeProblem(release.manifest, sector.mode);
+    if (problem) throw new Refusal(400, problem);
     db.query(
       "INSERT INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, ?, ?, 'installed') ON CONFLICT (sector_id, name) DO UPDATE SET state = 'installed', installed_at = CASE WHEN state = 'installed' THEN installed_at ELSE excluded.installed_at END"
     ).run(sectorId, name, now);

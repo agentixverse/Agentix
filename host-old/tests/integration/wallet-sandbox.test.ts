@@ -303,12 +303,11 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
     expect(answer.reference).toBe(txHash);
     expect(capturedCalls.length).toBe(1);
 
-    // Verify AgentixCheck calls were wrapped around [approve, swap]
+    // Decision 84: thread's [approve, swap] batch is passed through without AgentixCheck wrapping
     const batch = capturedCalls[0]!;
-    expect(batch.length).toBe(6);
-    expect(batch[0]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
-    expect(batch[4]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
-    expect(batch[5]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+    expect(batch.length).toBe(2);
+    expect(batch[0]!.to.toLowerCase()).toBe(TOKEN_IN.toLowerCase());
+    expect(batch[1]!.to.toLowerCase()).toBe(ROUTER.toLowerCase());
 
     // Verify wallet_sends persisted the confirmed send
     const sendRow = db

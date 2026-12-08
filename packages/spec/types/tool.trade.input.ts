@@ -1,6 +1,8 @@
 /* Made by packages/spec/build.ts from schemas/tool.trade.input.schema.json. Don't edit: run `bun run build` there. */
 
-export interface ToolTradeInput {
+export type ToolTradeInput = Spot | PerpIsolated;
+
+export interface Spot {
   /**
    * The idempotency key, and the venue's own order id. 32 characters or fewer.
    */
@@ -442,5 +444,78 @@ export interface Oco {
      * Given, it fires as a limit at this price. Left out, it fires at market.
      */
     price?: string;
+  };
+}
+export interface PerpIsolated {
+  /**
+   * The idempotency key, and the venue's own order id. 32 characters or fewer.
+   */
+  action_id: string;
+  /**
+   * An isolated perpetual contract order (`perp::isolated`).
+   */
+  "perp::isolated": {
+    /**
+     * `[tracks, settles]`, each by its full name.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    assets: [string, string];
+    /**
+     * `long` or `short`.
+     */
+    side: "long" | "short";
+    /**
+     * Order type (`market` for immediate execution).
+     */
+    type: "market" | "limit" | "stop_loss" | "stop_loss_limit" | "take_profit" | "take_profit_limit";
+    /**
+     * Contract quantity.
+     */
+    qty: {
+      /**
+       * A whole number in a string: contract quantity in smallest units.
+       */
+      amount: string;
+      /**
+       * The instrument's `qty_asset`.
+       */
+      asset: string;
+      /**
+       * How many decimal places `qty_asset` has.
+       */
+      decimals: number;
+    };
+    /**
+     * Requested initial leverage for an isolated entry.
+     */
+    leverage?: number;
+    /**
+     * Optional explicit isolated collateral margin to allocate.
+     */
+    margin?: {
+      amount: string;
+      asset: string;
+      decimals: number;
+    };
+    /**
+     * When true, this order may only reduce an existing isolated position.
+     */
+    reduce_only?: boolean;
+    /**
+     * Limit price, in the quote.
+     */
+    price?: string;
+    /**
+     * Trigger price for stop or take-profit orders.
+     */
+    trigger_price?: string;
+    time_in_force?: "gtc" | "ioc" | "fok";
+    post_only?: boolean;
+    /**
+     * Optional isolated subaccount slot index when targeting a specific isolated position.
+     */
+    subaccount?: number;
   };
 }

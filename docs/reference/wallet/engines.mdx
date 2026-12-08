@@ -1,26 +1,26 @@
 ---
 title: "Engines"
-description: "The EnginePlugin / EngineSession plug point: where keys live, what an engine declares, and how it signs."
+description: "The ProviderPlugin / ProviderSession plug point: where keys live, what an engine declares, and how it signs."
 ---
 
-<Note>**Built** in build plan 12.3a and 12.3k. [How to read the spec](/reference/conventions).</Note>
+<Note>**Host internals.** This interface connects the host to a key provider. Thread authors use the [wallet binding](/reference/threads/bindings/wallet). [How to read the spec](/reference/conventions).</Note>
 
 An **engine** is where keys live (`local`, `openfort`, `zerodev`, or any future plugin). An engine never builds a transaction: the [chain type](/reference/wallet/chain-types) builds the unsigned payload, and the engine signs it (or, for self-sending engines such as ERC-4337, builds, signs, and submits through its bundler).
 
-Engine connections are configured **per sector** and hold no root address or balance.
+A live sector’s Treasury groups its provider connections and orb addresses. A wallet-backed orb has one address per configured chain type. Its approved networks sit under that address, so an EVM account can use the same address across networks. Node settings and gas reserves are per network. Paper sectors have no Treasury address.
 
-## Interface (`EnginePlugin` and `EngineSession`)
+## Interface (`ProviderPlugin` and `ProviderSession`)
 
-Defined in `packages/wallet/src/engine.ts`:
+Defined in `packages/wallet/src/provider.ts`:
 
-### Descriptor (`EngineDescriptor`)
+### Descriptor (`ProviderDescriptor`)
 
 - `id`, `name`, `kinds` (`"wallet"` \| `"card"`), `custody` (`"local"` \| `"remote-tee"` \| `"remote-mpc"`), `export` (`"browser-sealed"` \| `"passphrase"` \| `"none"`), `config` (`ConfigField[]`).
-- `chainTypes: Partial<Record<Family, { accounts: AccountType[] }>>` — declares every chain type and account type (`"eoa"` \| `"smart-4337"` \| `"eip7702"`) the engine can hold.
-- `broadcastByChain(chain: Caip2): "host" | "engine"` — whether Agentix broadcasts the signed bytes to the network's node (`"host"`) or the engine submits itself (`"engine"`).
+- `chainTypes: Partial<Record<Family, { accounts: AccountType[] }>>` — declares every chain type and account type (`eoa`, `smart-4337`, `eip7702`, or `keypair`) the engine can hold.
+- `broadcastByChain(chain: Caip2): "host" | "provider"` — whether Agentix broadcasts the signed bytes to the network's node (`"host"`) or the engine submits itself (`"provider"`).
 - `capabilities: { atomicBatch, gasSponsorship, sessionKeys, signMessage, signTypedData }`.
 
-### Session methods (`EngineSession`)
+### Session methods (`ProviderSession`)
 
 | Method | Behaviour |
 |---|---|
@@ -28,7 +28,7 @@ Defined in `packages/wallet/src/engine.ts`:
 | `covers(chainType, network)` | Asked at run time before creating an address or adding a network. **Never throws:** returns `{ ok: true }` or `{ ok: false, reason }` naming the engine and network. ZeroDev probes its bundler for the network; Openfort and Local answer from what they declare. |
 | `createAddress({ chainType, label, idempotencyKey, chain? })` | Creates or returns the address for `idempotencyKey` (`provisioningId`). Returns `AccountRef`. |
 | `sign?(chainType, unsigned)` | Required when `broadcastByChain` returns `"host"`. Signs the unsigned transaction built by the chain type and returns `{ signedBytes, id }`. |
-| `send?({ chainType, network, account, payload, sponsor?, onPrepared? })` | Required when `broadcastByChain` returns `"engine"` (e.g. ERC-4337). Calls `onPrepared({ id, userOpHash? })` before broadcasting so the host persists the lookup id before any network call. |
+| `send?({ chainType, network, account, payload, sponsor?, onPrepared? })` | Required when `broadcastByChain` returns `"provider"` (e.g. ERC-4337). Calls `onPrepared({ id, userOpHash? })` before broadcasting so the host persists the lookup id before any network call. |
 | `status(id, chain)` | Returns `SendStatus` (`"pending"` \| `"confirmed"` \| `"reverted"` \| `"failed"` \| `"unknown"`, plus `txHash`, `gasUsed`, `effectiveGasPrice`, `l1Fee`). |
 | `signMessage?`, `signTypedData?`, `exportKey?` | Optional; must be implemented if declared in `capabilities` / `export`. |
 
@@ -37,7 +37,7 @@ Defined in `packages/wallet/src/engine.ts`:
 1. **No state shared between connections (P1).** `plugin.connect(ctx)` returns an isolated session with its own client and credentials. Two connections in two sectors signing concurrently must never cross-sign.
 2. **Everything declared is implemented.** If `capabilities.signMessage` is `true`, `signMessage` must exist and work; if `export !== "none"`, `exportKey` must exist and return sealed ciphertext (never plaintext).
 3. **`covers` never throws.** An unsupported chain type, missing bundler, or unreachable endpoint returns `{ ok: false, reason }` so `createOrbAddress` and `addNetwork` refuse cleanly before creating any address.
-4. **Broadcast mode matches methods.** `"host"` engines implement `sign`; `"engine"` engines implement `send` with `onPrepared`.
+4. **Broadcast mode matches methods.** `"host"` engines implement `sign`; `"provider"` engines implement `send` with `onPrepared`.
 
 ## Built-in engines
 
@@ -51,8 +51,8 @@ Defined in `packages/wallet/src/engine.ts`:
 
 Every engine plugin must pass:
 
-- `packages/wallet/tests/engine-conformance.test.ts`: checks descriptor fields, `health`, `createAddress` idempotency, `sign`/`send` matching `broadcastByChain`, declared `signMessage`/`signTypedData`/`exportKey`, and concurrent isolated connections (P1).
-- `packages/wallet/tests/engine-covers.test.ts`: checks `covers(chainType, network)` never throws and returns `{ ok: false, reason }` for unsupported chain types or missing bundlers.
+- `packages/wallet/tests/provider-conformance.test.ts`: checks descriptor fields, `health`, `createAddress` idempotency, `sign`/`send` matching `broadcastByChain`, declared `signMessage`/`signTypedData`/`exportKey`, and concurrent isolated connections (P1).
+- `packages/wallet/tests/provider-covers.test.ts`: checks `covers(chainType, network)` never throws and returns `{ ok: false, reason }` for unsupported chain types or missing bundlers.
 
 ## See also
 

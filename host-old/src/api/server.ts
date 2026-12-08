@@ -1379,8 +1379,8 @@ export function serve(api: Api) {
         }
         const chainRows = new Map(
           db
-            .query<{ caip2: string; name: string; native: string; nodes: string; check_contract: string | null }, []>(
-              "SELECT caip2, name, native, nodes, check_contract FROM chains",
+            .query<{ caip2: string; name: string; native: string; nodes: string }, []>(
+              "SELECT caip2, name, native, nodes FROM chains",
             )
             .all()
             .map((r) => [r.caip2, r]),
@@ -1416,7 +1416,7 @@ export function serve(api: Api) {
             gasReserve: enabled?.gasReserve ?? null,
             addedBy: enabled?.addedBy ?? null,
             pendingIssueId: pendingByNet.get(net) ?? null,
-            guardConfigured: isSolana ? true : Boolean(chain?.check_contract),
+            guardConfigured: true,
           };
         });
         return json({ orb_id: orb.id, thread: orb.network, networks });

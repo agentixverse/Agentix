@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "types": [],
+    "paths": {
+      "@/*": ["./node_modules/@ellipsis-labs/rise/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -7,6 +7,7 @@
 //! - Protection Posture Analyzer (`venue`, `venue_and_harness`, `harness_only`, `none`)
 use crate::file::{ProtectionSummary, Refusal, Warning};
 use crate::formula::{self, awaits_handle_filled};
+use crate::modes::ModeSpec;
 use crate::tree::{self, Capability, Node, NodeKind, Strategy};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -631,18 +632,23 @@ fn output_schema_for_call(tool_name: &str, input: &Value, try_call: bool) -> Val
 
 // ── Protection Posture Analyzer ──
 
+/// The `(mode spec, order fields)` of a trade call's input: the first key that names a built mode.
+fn mode_fields(input: &Value) -> Option<(&'static dyn ModeSpec, &Value)> {
+    let obj = input.as_object()?;
+    obj.iter().find_map(|(key, fields)| crate::modes::get(key).map(|spec| (spec, fields)))
+}
+
 fn is_opening_trade(node: &Node) -> Option<(&str, bool)> {
     let NodeKind::Call { tool, input, .. } = &node.kind else { return None };
     let (scope, name) = tool.split_once('.')?;
     if name != "trade" {
         return None;
     }
-    let spot = input.get("spot")?;
-    let side = spot.get("side").and_then(Value::as_str)?;
-    if side != "buy" {
+    let (spec, fields) = mode_fields(input)?;
+    if !spec.is_entry(fields) {
         return None;
     }
-    let has_bracket = spot.get("stop_loss").is_some() || spot.get("oco").is_some();
+    let has_bracket = fields.get("stop_loss").is_some() || fields.get("oco").is_some();
     Some((scope, has_bracket))
 }
 
@@ -651,10 +657,8 @@ fn is_venue_stop_call(node: &Node, scope: &str) -> Option<(String, Option<String
     if *try_call || tool != &format!("{scope}.trade") {
         return None;
     }
-    let spot = input.get("spot")?;
-    let side = spot.get("side").and_then(Value::as_str).unwrap_or("");
-    let ot = spot.get("type").and_then(Value::as_str).unwrap_or("");
-    if side == "sell" && matches!(ot, "stop_loss" | "stop_loss_limit" | "oco") {
+    let (spec, fields) = mode_fields(input)?;
+    if spec.is_venue_stop(fields) {
         Some((node.id.clone(), bind_as.clone()))
     } else {
         None
@@ -667,9 +671,8 @@ fn is_close_call(node: &Node, scope: &str) -> bool {
         return true;
     }
     if tool == &format!("{scope}.trade") {
-        if let Some(spot) = input.get("spot") {
-            return spot.get("side").and_then(Value::as_str) == Some("sell")
-                && spot.get("type").and_then(Value::as_str) == Some("market");
+        if let Some((spec, fields)) = mode_fields(input) {
+            return spec.is_close(fields);
         }
     }
     false

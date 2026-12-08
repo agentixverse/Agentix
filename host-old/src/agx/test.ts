@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
+import { SHAPES } from "@agentix/spec";
 import { declaresOrder, modeOf, type Exit, type OrderType, type Ticket } from "../modes";
 import { AssetList, AssetsRefused, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
 import { createBus } from "../infrastructure/bus";
@@ -158,6 +159,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     // ── what it declares ────────────────────────────────
     let assets: AssetList | null = null;
     let sample: Instrument | null = null;
+    const listedAssets: AssetList[] = [];
     if (c.instruments) {
       let assetItems: Array<{ asset: string; network: string | null }> = [];
       await check("assets", async () => {
@@ -233,6 +235,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           for (const raw of all) {
             const checked = checkOne(raw);
             if (!checked.ok) return checked.err;
+            if (listedAssets.length < 5) listedAssets.push(checked.data.assets);
           }
           const chosen = o.assets ? all.find((p) => { const a = z.object({ assets: AssetList }).safeParse(p).data?.assets; return !!a && sameAssets(a, o.assets!); }) : all[0];
           const first = Instrument.safeParse(chosen);
@@ -253,6 +256,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           const checked = checkOne(all);
           if (!checked.ok) return checked.err;
           [assets, sample] = [checked.data.assets, checked.data];
+          if (listedAssets.length < 5) listedAssets.push(checked.data.assets);
         } else {
           return "instruments isn't a list or instrument";
         }
@@ -292,6 +296,54 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
             return `batch quote is ${Date.now() - firstItem.quote.as_of} ms old, and doesn't say its market is closed`;
           }
           if (firstItem.quote.as_of > Date.now() + 5_000) return "batch quote as_of is in the future";
+        });
+    }
+    if (c.market_data?.marks) {
+      if (!assets) add("mark", "not_checked", "it lists nothing to ask about");
+      else
+        await check("mark", async () => {
+          const reply = SHAPES["tool.mark.output"]!.safeParse(await ask("mark", { assets }));
+          if (!reply.success) return `mark isn't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
+          const parsedMark = z.object({ mark: z.string(), as_of: z.number() }).parse(reply.data);
+          if (!(Number(parsedMark.mark) > 0)) return `mark price ${parsedMark.mark} must be positive`;
+          if (Date.now() - parsedMark.as_of > FRESH_MS) return `mark is ${Date.now() - parsedMark.as_of} ms old`;
+          if (parsedMark.as_of > Date.now() + 5_000) return "mark as_of is in the future";
+        });
+    }
+    if (c.market_data?.funding) {
+      if (!assets) add("funding", "not_checked", "it lists nothing to ask about");
+      else
+        await check("funding", async () => {
+          const to = Date.now();
+          const reply = SHAPES["tool.funding.output"]!.safeParse(await ask("funding", { assets, from: to - 86_400_000, to }));
+          if (!reply.success) return `funding isn't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
+          const parsedFunding = z.object({
+            next: z.object({ rate: z.string(), interval_ms: z.number() }),
+            past: z.array(z.object({ rate: z.string(), at: z.number() })),
+          }).parse(reply.data);
+          if (!(parsedFunding.next.interval_ms > 0)) return `funding next.interval_ms must be positive`;
+          if (!/^-?\d+(\.\d{1,18})?$/.test(parsedFunding.next.rate)) return `funding next.rate ${parsedFunding.next.rate} isn't a signed decimal`;
+          for (const p of parsedFunding.past) {
+            if (!(p.at > 0)) return `funding past timestamp ${p.at} must be positive epoch ms`;
+          }
+        });
+    }
+    if (impliedTools(m).includes("margin")) {
+      const toCheck = listedAssets.length > 0 ? listedAssets : (assets ? [assets] : []);
+      if (toCheck.length === 0) add("margin", "not_checked", "it lists nothing to ask about");
+      else
+        await check("margin", async () => {
+          for (const pair of toCheck) {
+            const reply = SHAPES["tool.margin.output"]!.safeParse(await ask("margin", { assets: pair }));
+            if (!reply.success) return `margin for ${assetsText(pair)} isn't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
+            const parsedMargin = z.object({
+              tiers: z.array(z.object({ max_leverage: z.number(), maintenance_rate: z.number() })).min(1),
+            }).parse(reply.data);
+            for (const tier of parsedMargin.tiers) {
+              if (!(tier.max_leverage > 0)) return `margin tier max_leverage ${tier.max_leverage} must be positive`;
+              if (!(tier.maintenance_rate >= 0)) return `margin tier maintenance_rate ${tier.maintenance_rate} must be non-negative`;
+            }
+          }
         });
     }
     const interval = c.market_data?.intervals?.slice().sort((a, b) => intervalMs(a) - intervalMs(b))[0];

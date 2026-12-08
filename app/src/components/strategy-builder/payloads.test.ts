@@ -444,4 +444,78 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
     expect(extractSupportedIntervalsFromError(err)).toEqual(["1m", "5m", "15m"]);
     expect(extractSupportedIntervalsFromError(new Error("boom"))).toEqual([]);
   });
+
+  test("Step 12.9: perp::isolated defaults, createBlankStrategy, buildTradePayload, and describeNode", () => {
+    expect(defaultPairForNetwork("phoenix")).toEqual(["phoenix:SOL", "phoenix:USDC"]);
+    expect(isPairCompatibleWithNetwork(["phoenix:SOL", "phoenix:USDC"], "phoenix")).toBe(true);
+    expect(isPairCompatibleWithNetwork(["paper:sol", "paper:usdc"], "phoenix")).toBe(false);
+
+    const phoenixOrb = { id: 42, network: "phoenix", name: "Phoenix Main" } as unknown as Orb;
+    const phoenixThreads = [
+      {
+        name: "phoenix",
+        state: "installed",
+        kind: "network",
+        capabilities: {
+          trade: {
+            "perp::isolated": { order_types: ["market", "limit"] },
+          },
+        },
+      },
+    ] as unknown as ThreadRelease[];
+
+    const blankPerp = createBlankStrategy({
+      name: "Phoenix Perp",
+      orb: phoenixOrb,
+      threads: phoenixThreads,
+    });
+    expect(blankPerp.inputs?.pair?.schema).toEqual({ type: "assets", mode: "perp::isolated" });
+    expect(blankPerp.inputs?.pair?.default).toEqual(["phoenix:SOL", "phoenix:USDC"]);
+
+    const perpPayload = buildTradePayload({
+      mode: "perp::isolated",
+      thread: "phoenix",
+      assets: ["phoenix:SOL", "phoenix:USDC"],
+    });
+    expect(Object.keys(perpPayload)).toEqual(["perp::isolated"]);
+    expect(perpPayload["perp::isolated"]).toEqual({
+      assets: ["phoenix:SOL", "phoenix:USDC"],
+      side: "long",
+      type: "market",
+      qty: { asset: "phoenix:SOL", decimals: 8, amount: "10000000" },
+      leverage: 1,
+    });
+
+    expect(
+      describeNode({
+        id: "open_long",
+        kind: "call",
+        tool: "main.trade",
+        input: {
+          "perp::isolated": {
+            assets: ["phoenix:SOL", "phoenix:USDC"],
+            side: "long",
+            type: "market",
+            leverage: 5,
+          },
+        },
+      }),
+    ).toBe("Open Long · 5× isolated");
+
+    expect(
+      describeNode({
+        id: "close_long",
+        kind: "call",
+        tool: "main.trade",
+        input: {
+          "perp::isolated": {
+            assets: ["phoenix:SOL", "phoenix:USDC"],
+            side: "short",
+            type: "market",
+            reduce_only: true,
+          },
+        },
+      }),
+    ).toBe("Close Short at market");
+  });
 });

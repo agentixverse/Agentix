@@ -32,12 +32,8 @@ description: "The only place an action is created, and why it is built that way.
 - **`resting` counts as spent,** since the order can fill at any moment.
 - **A fill for a final action isn't applied, and the orb gets a `reduce` kill,** because money may have moved.
 - **You can write off an `unknown` action by hand,** because a thread that never answers again would otherwise hold it forever.
-- **On-chain, Agentix's key store signs only for an action the door has admitted.** That stops a buggy thread from moving money outside the record.
+- **On-chain, a thread needs an admitted live action to request a signature.** The Door sets the trade limits and the thread encodes them in the transaction.
 
-## Where the wallet's practice comes from
+## What simulation checks
 
-[The wallet](/reference/threads/bindings/wallet) follows what careful wallets already do: never sign blind, simulate before signing, and keep spending inside limits you set.
-
-### Why the wallet refuses when the simulation can't run
-
-The wallet refuses, since it can't sign blind.
+The wallet checks authorization and simulates the transaction before signing. The installed thread chooses the instructions. Two instructions on the same allowed program can both succeed and have different effects. After execution, Agentix compares the venue statement with its books. The [wallet binding](/reference/threads/bindings/wallet) lists the checks supported on each chain.

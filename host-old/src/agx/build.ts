@@ -1,7 +1,8 @@
 /**
  * `bun run agx build <thread-dir>` — bundles `<thread-dir>/src/worker.ts` into
  * `<thread-dir>/logic/worker.js` for `workerd`, strips harmless library doc URLs
- * (`viem.sh`, `abitype.dev`, `docs.soliditylang.org`) so `scan()` produces zero
+ * (`viem.sh`, `abitype.dev`, `docs.soliditylang.org`, `sola.na`, `developer.mozilla.org`,
+ * `github.com/WICG/webcrypto-secure-curves`) so `scan()` produces zero
  * false-positive undeclared-host flags, and validates the resulting release.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import { readReleaseFolder, text } from "../threads/releases";
 import { scan, type ScanReport } from "../threads/scan";
 
 const HARMLESS_DOC_URL_RE =
-  /https?:\/\/(?:viem\.sh|abitype\.dev|docs\.soliditylang\.org)[^\s"'`\\)]*/g;
+  /https?:\/\/(?:viem\.sh|abitype\.dev|docs\.soliditylang\.org|sola\.na|developer\.mozilla\.org|github\.com\/WICG\/webcrypto-secure-curves)[^\s"'`\\)]*/g;
 
 export interface BuildThreadResult {
   outPath: string;

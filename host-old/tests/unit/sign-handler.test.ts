@@ -266,13 +266,11 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       expect("result" in res).toBe(true);
       expect(capturedCalls.length).toBe(1);
 
-      // 3. Verify AgentixCheck calls were wrapped around the thread's calls:
-      // [snapshot(outAsset), approve(router, maxIn), swap, approve(router, 0), assertAllowanceZero, assertMinDelta]
+      // 3. Decision 84: thread's calls are passed through without AgentixCheck wrapping
       const signedBatch = capturedCalls[0]!;
-      expect(signedBatch.length).toBe(6);
-      expect(signedBatch[0]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
-      expect(signedBatch[4]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
-      expect(signedBatch[5]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+      expect(signedBatch.length).toBe(2);
+      expect(signedBatch[0]!.to.toLowerCase()).toBe(TOKEN_IN.toLowerCase());
+      expect(signedBatch[1]!.to.toLowerCase()).toBe(ROUTER.toLowerCase());
 
       // 4. Verify SQLite wallet_sends persisted the intent + confirmed state
       const rows = db.query("SELECT * FROM wallet_sends WHERE action_id = ?").all(actionId) as Array<{
@@ -289,7 +287,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
     }
   });
 
-  test("refuses swap when chain list has no check_contract (no_check_contract)", async () => {
+  test("Decision 84: signs swap even when chain list has check_contract = NULL", async () => {
     const { db, orbId, actionId } = setupFixture({ checkContract: null });
     try {
       const capturedCalls: Call[][] = [];
@@ -303,7 +301,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         fetchImpl: mockSwapRpcFetch,
       });
       const rawProvider = hostSign.buildWalletProvider();
-    const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
+      const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
       const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
 
       const res = await provider.handle(
@@ -322,11 +320,8 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         invocationId,
       );
 
-      expect("error" in res).toBe(true);
-      if ("error" in res) {
-        expect(res.error.message).toContain("AgentixCheck");
-      }
-      expect(capturedCalls.length).toBe(0);
+      expect("result" in res).toBe(true);
+      expect(capturedCalls.length).toBe(1);
     } finally {
       db.close();
     }

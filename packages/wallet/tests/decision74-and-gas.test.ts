@@ -66,18 +66,13 @@ describe("Decision 74: unlisted inAsset ERC-20 approve", () => {
     expect(checked.meta![0]!.spender.toLowerCase()).toBe(ROUTER.toLowerCase());
     expect(checked.meta![0]!.amount).toBe(1_000_000n);
 
-    // evm.guard() resets allowance to 0 and calls assertAllowanceZero on the unlisted token
+    // Decision 84: evm.guard() passes thread calls through without injecting AgentixCheck
     const guarded = evm.guard({
       payload: checked.payload,
       limits: LIMITS,
       checked,
-      settings: { checkContract: CHECK_CONTRACT },
     });
-    // [snapshot, approve(maxIn), swap, approve(0), assertAllowanceZero, assertMinDelta]
-    expect(guarded).toHaveLength(6);
-    expect(guarded[3]!.to.toLowerCase()).toBe(TOKEN_IN.toLowerCase());
-    expect(guarded[3]!.data).toBe(encodeErc20Approve(ROUTER, 0n));
-    expect(guarded[4]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+    expect(guarded).toEqual([approveCall, swapCall]);
   });
 
   test("refuses approve on wrong (non-inAsset) unlisted token", () => {
@@ -316,7 +311,6 @@ describe("simulateEvmBatch gasUsed & pipeline buffered gasLimit", () => {
         { to: ROUTER, data: "0xdeadbeef", value: 0n },
       ],
       allowedContracts: [ROUTER],
-      checkContract: CHECK_CONTRACT,
       delegateContract: CALIBUR_CANONICAL_ADDRESS,
     });
 

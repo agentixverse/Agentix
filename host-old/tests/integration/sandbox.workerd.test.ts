@@ -13,7 +13,7 @@ import { byHash, discoverReleases, installedRelease, listReleases, trustRelease 
 import { Manifest } from "../../src/threads/manifest";
 import { THREAD_KIT_URL } from "../../src/threads/kit/build";
 import { createOrb } from "../../src/tradespace/orbs";
-import { installSectorThread } from "../../src/tradespace/sector-threads";
+import { installSectorThread, sectorThreadModeProblem } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { createBus, type Bus, type Message } from "../../src/infrastructure/bus";
 import { createRooms, type RoomMessage, type Rooms } from "../../src/infrastructure/rooms";
@@ -128,7 +128,11 @@ function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: b
   const tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
   sandboxes = createSandboxes({ dataDir, db: () => db, log, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
-  for (const r of listReleases(db)) if (r.state === "installed") installSectorThread(db, sector.id, r.name);
+  for (const r of listReleases(db)) {
+    if (r.state === "installed" && sectorThreadModeProblem(r.manifest, sector.mode) === null) {
+      installSectorThread(db, sector.id, r.name);
+    }
+  }
   const w: World = {
     dataDir,
     threads,

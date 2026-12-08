@@ -9,6 +9,7 @@ import type { AssetDisplayOptions } from "@/utils/asset-display";
  */
 export const SPEC_TRADE_MODES = [
   "spot",
+  "perp::isolated",
   "perp",
   "future",
   "option",

@@ -58,8 +58,9 @@ describe("a mode", () => {
 
   test("what's refused says why", () => {
     expect(modeProblem("spot", { order_types: ["market"] }, ["spot"])).toBeNull();
+    expect(modeProblem("perp::isolated", { order_types: ["market"], sides: ["long", "short"], max_leverage: 20 }, ["perp"])).toBeNull();
     expect(modeProblem("swing", {}, ["spot"])).toContain("no such mode");
-    expect(modeProblem("perp::isolated", {}, ["perp"])).toContain("isn't built");
+    expect(modeProblem("perp::cross", {}, ["perp"])).toContain("isn't built");
     expect(modeProblem("spot", { order_types: ["market"] }, ["perp"])).toContain("instruments.kinds");
     expect(modeProblem("spot", { order_types: ["market"], sides: ["long", "short"] }, ["spot"])).toContain("spot:");
   });
@@ -76,10 +77,30 @@ describe("a mode", () => {
     expect(() => readTrade({ spot: { ...ok, qty: undefined } })).toThrow("spot");
     expect(() => readTrade({ spot: { ...ok, assets: ["x:ETH", "x:USDC", "x:SOL"] } })).toThrow("spot takes 2 assets");
     expect(() => readTrade({ spot: { ...ok, type: "stop_loss" } })).toThrow("trigger_price");
-    expect(() => readTrade({ "perp::isolated": ok })).toThrow("has a spec, but isn't built");
+    expect(() => readTrade({ "perp::cross": ok })).toThrow("has a spec, but isn't built");
     expect(() => readTrade({ spot: ok, pool: ok })).toThrow("exactly one mode");
     expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop_loss")]).toEqual([true, false]);
     expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, true]);
+  });
+
+  test("perp::isolated opens long/short, rejects reduce_only as entry, closes with reduce_only, and has a bidirectional test part", () => {
+    const qty = { amount: "100", asset: "contract:phoenix:SOL-USDC", decimals: 2 };
+    const openLong = readTrade({
+      "perp::isolated": { assets: ["native:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "spl:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], side: "long", qty, type: "market", leverage: 5 },
+    });
+    expect(openLong.mode.name).toBe("perp::isolated");
+    expect(openLong.mode.openProblem(openLong.ticket)).toBeNull();
+    expect(openLong.mode.heldAs(openLong.ticket)).toBe("long");
+    expect(openLong.mode.meets(openLong.ticket)).toBe("ask");
+
+    const closeTicket = openLong.mode.close(openLong.ticket, qty);
+    expect((closeTicket as { side: string; reduce_only?: boolean }).side).toBe("short");
+    expect((closeTicket as { reduce_only?: boolean }).reduce_only).toBe(true);
+    expect(openLong.mode.openProblem(closeTicket)).toContain("reduce_only");
+    expect(() => checkTestable(openLong.mode)).not.toThrow();
+    expect(openLong.mode.test?.fills.bidirectional).toBe(true);
+    expect(openLong.mode.test?.accrues).toBe("funding");
+    expect(openLong.mode.impliedTools).toEqual(["margin"]);
   });
 });
 
@@ -97,6 +118,15 @@ describe("a list, read only through its spec", () => {
         [["x:A", 5], "quote must be one asset, not number"],
         [["ETH", "USDC"], "isn't an asset id in type:address form: ETH"],
         [["x:A", "x: B"], "isn't an asset id"],
+      ],
+    },
+    "perp::isolated": {
+      good: [["native:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "spl:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"]],
+      bad: [
+        [["x:A", "x:B", "x:C"], "perp::isolated takes 2 assets: tracks, settles. Got 3"],
+        [["x:A"], "Got 1"],
+        [[], "Got 0"],
+        [["ETH", "USDC"], "isn't an asset id in type:address form: ETH"],
       ],
     },
   };

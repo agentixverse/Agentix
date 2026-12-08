@@ -1,0 +1,31 @@
+{/* Made by packages/spec/build.ts from the shape "tool.margin.output", base lots. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="unit" type={"\"base_lots\""} required>
+  `base_lots`: tiers are indexed by base lots.
+</ResponseField>
+<ResponseField name="base_lot_decimals" type={"integer"} required>
+  Decimal places of one base lot (the market's `baseLotsDecimals`).
+</ResponseField>
+<ResponseField name="quote_decimals" type={"integer"} required>
+  Decimal places of the quote asset.
+</ResponseField>
+<ResponseField name="risk_factors" type={"object"} required>
+  Market risk factors, in basis points of the notional.
+  <Expandable title="fields">
+    <ResponseField name="maintenance_bps" type={"integer"} required>
+      Maintenance margin in basis points of the notional (the market's `f_maintenance`).
+    </ResponseField>
+    <ResponseField name="cancel_bps" type={"integer"}>
+      Cancel margin in basis points, when the venue declares one.
+    </ResponseField>
+    <ResponseField name="backstop_bps" type={"integer"}>
+      Backstop threshold in basis points, when the venue declares one.
+    </ResponseField>
+    <ResponseField name="upnl_discount_bps" type={"integer"}>
+      Discount applied to positive unrealized PnL in basis points, when the venue declares one.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="tiers" type={"object[]"} required>
+  Leverage tiers by position size in base lots, smallest first.
+</ResponseField>

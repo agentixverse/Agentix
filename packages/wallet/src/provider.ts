@@ -81,6 +81,20 @@ export interface AccountRef {
   accountType: AccountType;
 }
 
+/** Builds a typed Solana AccountRef preserving its base58 address without EVM 0x prefixing. */
+export function solanaAccountRef(input: {
+  providerRef: string;
+  address: string;
+  accountType?: AccountType;
+}): AccountRef {
+  return {
+    providerRef: input.providerRef,
+    address: input.address as Hex,
+    family: "solana",
+    accountType: input.accountType ?? "keypair",
+  };
+}
+
 export interface CreateAddressRequest {
   chainType: Family;
   label: string;
@@ -107,6 +121,21 @@ export interface UnsignedEvmTx {
   maxPriorityFeePerGas: bigint;
   authorizationList?: Eip7702Authorization[];
 }
+
+export interface UnsignedSolanaSignRequest {
+  account: AccountRef;
+  network: Caip2;
+  /** Compiled Solana transaction message bytes (legacy or v0). Must be non-empty. */
+  messageBytes: Uint8Array;
+  /** Optional serialized Solana wire transaction bytes to preserve co-signer signatures. */
+  wireTransactionBytes?: Uint8Array;
+  /** Index of this account's signature in the message's required signer list (default 0). */
+  signerIndex?: number;
+  /** Total required signature slots in the transaction (default derived from message header). */
+  numRequiredSignatures?: number;
+}
+
+export type UnsignedTx = UnsignedEvmTx | UnsignedSolanaSignRequest;
 
 export interface SignedTx {
   signedBytes: Hex;
@@ -197,7 +226,7 @@ export interface ProviderSession {
   covers(chainType: Family, network: Caip2): Promise<Covers>;
   createAddress(req: CreateAddressRequest): Promise<AccountRef>;
   /** Key-holding providers (broadcast === "host"): sign an unsigned tx built by the chain type. */
-  sign?(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx>;
+  sign?(chainType: Family, unsigned: UnsignedTx): Promise<SignedTx>;
   /** Self-sending providers (broadcast === "provider", e.g. ERC-4337): build, sign, and submit. */
   send?(req: ProviderSendRequest): Promise<{ id: string; userOpHash?: Hex }>;
   status(id: string, chain: Caip2): Promise<SendStatus>;

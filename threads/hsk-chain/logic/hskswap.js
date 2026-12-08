@@ -158,7 +158,12 @@ export function buildSwapCalls({ inAsset, outAsset, amountIn, minOut, expiry, or
   const routerCall = { to: SWAP_ROUTER, data: routerData, value: inIsNative ? "0x" + amtIn.toString(16) : "0x0" };
 
   if (inIsNative) return [routerCall];
-  return [{ to: inAsset, data: encodeApprove(SWAP_ROUTER, amtIn), value: "0x0" }, routerCall];
+  const calls = [{ to: inAsset, data: encodeApprove(SWAP_ROUTER, amtIn), value: "0x0" }, routerCall];
+  // Decision 74 & 84: clear any residual allowance when an exact-out swap spends less than amountInMaximum.
+  if (exact === "out") {
+    calls.push({ to: inAsset, data: encodeApprove(SWAP_ROUTER, 0n), value: "0x0" });
+  }
+  return calls;
 }
 
 /**

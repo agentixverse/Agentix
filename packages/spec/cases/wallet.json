@@ -46,38 +46,18 @@
     "expect": "single_tx"
   },
   {
-    "name": "a swap whose simulation returns less than min_out is refused",
-    "proves": ["threads/bindings/wallet.5"],
-    "scenario": "swap_below_min_out",
-    "expect": "refuses",
-    "code": "inflow_below_min_out"
-  },
-  {
-    "name": "a standalone approve without its swap is refused",
-    "proves": ["threads/bindings/wallet.5"],
-    "scenario": "standalone_approve",
-    "expect": "refuses",
-    "code": "standalone_approve"
-  },
-  {
     "name": "a call to a contract outside sign.contracts is refused",
-    "proves": ["threads/bindings/wallet.5"],
+    "proves": ["threads/bindings/wallet.6"],
     "scenario": "outside_sign_contracts",
     "expect": "refuses",
     "code": "contract_not_allowed"
   },
   {
-    "name": "a token whose approve returns false fails the batch at assertAllowanceZero",
-    "proves": ["threads/bindings/wallet.5"],
-    "scenario": "approve_returns_false_reverts",
+    "name": "a transaction that reverts during simulation is refused",
+    "proves": ["threads/bindings/wallet.6"],
+    "scenario": "simulation_reverts",
     "expect": "refuses",
     "code": "simulation_failed"
-  },
-  {
-    "name": "a sell into the native coin that meets min_out passes",
-    "proves": ["threads/bindings/wallet.5"],
-    "scenario": "native_coin_sell_passes",
-    "expect": "signs"
   },
   {
     "name": "a request from a paper sector is refused",

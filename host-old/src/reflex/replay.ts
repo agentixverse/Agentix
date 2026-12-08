@@ -489,6 +489,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const kills: { at: number; id: string; level: "reduce" | "flatten"; change: "raised" | "lifted" }[] = [];
   const fidelity_gaps: string[] = [];
   let spent = 0n;
+  let openSide = testFills.openSide;
+  let openEntryPrice = 0n;
   let enteredAt = 0;
   let lastEventAt = 0;
   // The batch's recorded mission ids are what the composer reports and asks about, while the book numbers its own from 1 in start order. Keep the two in step so fills, door reports and branch-close lookups carry the recorded ids (decision 20); a book mission takes the recorded id of the next mission event taken before it.
@@ -583,6 +585,30 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
 
   const fill = (mission: number, opens: boolean, side: string, units: Unit, price: Unit, at: number, basis: string): { refused?: string } => {
     const s = moneyOf(mode.name)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, words: testFills, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
+    if (testFills.bidirectional) {
+      let pnl: { amount: string; asset: string; decimals: number } | undefined;
+      if (opens) {
+        if (held && (held.get(quote.asset)?.amount ?? 0n) < s.fee) {
+          return { refused: `not enough ${quote.asset}: this needs ${s.fee}, and ${held.get(quote.asset)?.amount ?? 0n} is free` };
+        }
+        if (held) held.set(quote.asset, { amount: (held.get(quote.asset)?.amount ?? 0n) - s.fee, decimals: quote.decimals });
+        openSide = side;
+        openEntryPrice = price;
+      } else {
+        const diff = openSide === testFills.openSide ? price - openEntryPrice : openEntryPrice - price;
+        const rawPnl = (diff * units * 10n ** BigInt(quote.decimals)) / (10n ** BigInt(qty0.decimals) * 10n ** 18n);
+        const net = rawPnl - s.fee;
+        if (held) held.set(quote.asset, { amount: (held.get(quote.asset)?.amount ?? 0n) + net, decimals: quote.decimals });
+        pnl = { amount: String(net), asset: quote.asset, decimals: quote.decimals };
+        realized.add(Money.from(pnl));
+      }
+      const fee = { amount: String(s.fee), asset: quote.asset, decimals: quote.decimals };
+      if (s.fee !== 0n) fees.add(Money.from(fee));
+      fills.push({ mission: recordedOf(mission), at, assets: batch.assets, side, qty: { ...qty0, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
+      apply(book, { kind: "filled", mission, opens, qty: units });
+      checkThresholds(at + ms);
+      return {};
+    }
     if (held) {
       const payer = s.needsAsset === "quote" ? quote.asset : qty0.asset;
       if ((held.get(payer)?.amount ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer)?.amount ?? 0n} is free` };
@@ -785,6 +811,8 @@ type DoorReply = {
     trigger_price: ReplayPrice.optional(),
     stop_loss: ReplayBracket.optional(),
     take_profit: ReplayBracket.optional(),
+    reduce_only: z.boolean().optional(),
+    leverage: z.number().positive().optional(),
     replace: z.boolean().optional(),
   });
   const ReplayAmendInput = z.looseObject({
@@ -1010,7 +1038,7 @@ type DoorReply = {
       const orderType = orderInput.type;
       const isStopType = orderType === testFills.stopType || orderType === "stop_loss_limit";
       const isTargetType = orderType === "take_profit" || orderType === "take_profit_limit";
-      const isLimitClose = orderType === "limit" && orderInput.side === testFills.closeSide;
+      const isLimitClose = orderType === "limit" && (testFills.bidirectional ? orderInput.reduce_only === true : orderInput.side === testFills.closeSide);
       const body = { order: orderInput, replace: orderInput.replace };
       const mintHandle = (tradeId: string, state: ReplayHandle["state"], filledQty: number, fillPrice: number | null): ReplayHandle => {
         const handle = `ord_r${++handleSeq}`;
@@ -1175,7 +1203,8 @@ type DoorReply = {
       }
       const live = openMission();
       // To close is the ask side that meets the bid, in the mode's words (door-bridge.ts:200: never a side's name).
-      if (body.order.side === testFills.closeSide) {
+      const isCloseAsk = testFills.bidirectional ? body.order.reduce_only === true : body.order.side === testFills.closeSide;
+      if (isCloseAsk) {
         const owner = ask.mission !== undefined
           ? (missionBook.has(ask.mission) ? (book.missions.get(missionBook.get(ask.mission)!) ?? null) : null)
           : openMission();

@@ -2,7 +2,7 @@
 // proves: threads/bindings/wallet.2
 // proves: threads/bindings/wallet.3
 // proves: threads/bindings/wallet.4
-// proves: threads/bindings/wallet.5
+// proves: threads/bindings/wallet.6
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -50,6 +50,26 @@ interface WalletSpecCase {
 
 const CASES_PATH = join(import.meta.dir, "../../spec/cases/wallet.json");
 const CASES = JSON.parse(readFileSync(CASES_PATH, "utf8")) as WalletSpecCase[];
+
+const swapGuardCases: Omit<WalletSpecCase, "proves">[] = [
+  {
+    name: "a standalone approve without its swap is refused",
+    scenario: "standalone_approve",
+    expect: "refuses",
+    code: "standalone_approve",
+  },
+  {
+    name: "a batch that reverts during simulation is refused",
+    scenario: "approve_returns_false_reverts",
+    expect: "refuses",
+    code: "simulation_failed",
+  },
+  {
+    name: "a sell into the native coin passes without AgentixCheck wrapping",
+    scenario: "native_coin_sell_passes",
+    expect: "signs",
+  },
+];
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const APPROVAL_TOPIC = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925";
@@ -201,8 +221,9 @@ function makeAnvilBackedEngine(opts?: {
       return ACCOUNT;
     },
     async sign(_ct, unsigned) {
-      noncesSeen.push(unsigned.nonce);
-      opts?.onPrepare?.(unsigned.nonce);
+      const nonce = "nonce" in unsigned ? unsigned.nonce : 0;
+      noncesSeen.push(nonce);
+      opts?.onPrepare?.(nonce);
       const id = `0x${(submits + 1).toString(16).padStart(64, "0")}` as Hex;
       if (opts?.delaySubmitMs) {
         await Bun.sleep(opts.delaySubmitMs);
@@ -294,20 +315,20 @@ function baseAction(overrides: Partial<ActionContext> = {}): ActionContext {
 }
 
 describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () => {
-  test("wallet.json covers all rules threads/bindings/wallet.1 to .5", () => {
+  test("wallet.json covers each active wallet rule", () => {
     const covered = new Set<string>();
     for (const c of CASES) {
       expect(c.name.length).toBeGreaterThan(0);
       expect(c.proves.length).toBeGreaterThan(0);
       for (const r of c.proves) covered.add(r);
     }
-    for (let i = 1; i <= 5; i++) {
+    for (const i of [1, 2, 3, 4, 6]) {
       expect(covered.has(`threads/bindings/wallet.${i}`)).toBe(true);
     }
   });
 
-  for (const c of CASES) {
-    test(`[spec] ${c.name}`, async () => {
+  for (const c of [...CASES, ...swapGuardCases]) {
+    test(c.name, async () => {
       const store = createInMemoryPipelineStore();
       let killLevel: KillLevel = "none";
       let action: ActionContext | null = baseAction();
@@ -359,6 +380,8 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         calls = [{ to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 1000n), value: 0n }];
       } else if (c.scenario === "outside_sign_contracts") {
         calls = [{ to: ROGUE_CONTRACT, data: "0x12345678", value: 0n }];
+      } else if (c.scenario === "simulation_reverts") {
+        simResult = { ok: false, revertReason: "execution reverted", outflows: {}, inflows: {} };
       } else if (c.scenario === "approve_returns_false_reverts") {
         simResult = {
           ok: false,
@@ -409,7 +432,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
             chain: CHAIN,
             calls,
             allowedContracts: [TOKEN_IN, ROUTER],
-            checkContract: CHECK_CONTRACT,
           });
           throw new Error(`Expected refusal (${c.code}) but sign() succeeded`);
         } catch (err) {
@@ -428,12 +450,12 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
           chain: CHAIN,
           calls,
           allowedContracts: [TOKEN_IN, ROUTER],
-          checkContract: CHECK_CONTRACT,
         });
         expect(res.status.state).toBe("confirmed");
         expect(res.txHash).toMatch(/^0x[0-9a-fA-F]{64}$/);
-        // Verify AgentixCheck wrapping: snapshot + thread calls + approve(0) + assertAllowanceZero + assertMinDelta
-        expect(res.wrappedCalls.length).toBe(calls.length + 4);
+        if (c.scenario === "native_coin_sell_passes") {
+          expect(res.wrappedCalls.length).toBe(calls.length);
+        }
         expect(store.journal.length).toBe(1);
         expect(store.journal[0]!.feeWei).toBeGreaterThan(0n);
       } else if (c.expect === "serial_nonces") {
@@ -445,7 +467,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
             chain: CHAIN,
             calls: [{ to: ROUTER, data: "0xaaaa0001", value: 0n }],
             allowedContracts: [TOKEN_IN, ROUTER],
-            checkContract: CHECK_CONTRACT,
           }),
           pipeline.sign({
             actionId: "act-2",
@@ -454,7 +475,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
             chain: CHAIN,
             calls: [{ to: ROUTER, data: "0xaaaa0002", value: 0n }],
             allowedContracts: [TOKEN_IN, ROUTER],
-            checkContract: CHECK_CONTRACT,
           }),
         ]);
         expect(r1.status.state).toBe("confirmed");
@@ -469,7 +489,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
             chain: CHAIN,
             calls,
             allowedContracts: [TOKEN_IN, ROUTER],
-            checkContract: CHECK_CONTRACT,
           })
         ).rejects.toThrow("INJECTED_CRASH_AFTER_SUBMIT");
 
@@ -485,7 +504,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     });
   }
 
-  test("M1.1: refuses chain orb trade with no limits (no_limits)", async () => {
+  test("Decision 84: signs authorized non-swap action without swap limits or checkContract", async () => {
     const store = createInMemoryPipelineStore();
     const { engine } = makeAnvilBackedEngine();
     const action: ActionContext = {
@@ -497,36 +516,31 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       trustedReleaseHash: "rel-1",
       inDoorInvocation: true,
     };
+    const stubNode = makeStubEvmNode({ sim: () => ({ ok: true, outflows: {}, inflows: {} }) });
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
       provider: engine,
       store,
-      node: () => makeStubEvmNode({ sim: () => ({ ok: true, outflows: {}, inflows: {} }) }),
+      node: () => stubNode,
     });
 
-    try {
-      await pipeline.sign({
-        actionId: action.actionId,
-        account: ACCOUNT,
-        accountId: "wa_1",
-        chain: CHAIN,
-        calls: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
-        allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
-      });
-      expect.unreachable("expected no_limits refusal");
-    } catch (err) {
-      expect(err).toBeInstanceOf(WalletSignRefused);
-      expect((err as WalletSignRefused).code).toBe("no_limits");
-    }
+    const outcome = await pipeline.sign({
+      actionId: action.actionId,
+      account: ACCOUNT,
+      accountId: "wa_1",
+      chain: CHAIN,
+      calls: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
+      allowedContracts: [ROUTER],
+    });
+    expect(outcome.status.state).toBe("confirmed");
   });
 
-  test("M1.2: refuses swap with limits but no checkContract (no_check_contract)", async () => {
+  test("Decision 84: refuses atomic multi-call batch or atomicRequired on plain EOA before signing", async () => {
     const store = createInMemoryPipelineStore();
-    const { engine } = makeAnvilBackedEngine();
+    const { engine, submitCount } = makeAnvilBackedEngine();
     const action: ActionContext = {
-      actionId: "act-no-check",
+      actionId: "act-eoa-atomic",
       state: "sent",
       orbId: 1,
       sectorMode: "live",
@@ -540,39 +554,74 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         minOut: 90n,
       },
     };
+    const eoaAccount: AccountRef = { ...ACCOUNT, accountType: "eoa" };
+    const stubNode = makeStubEvmNode({
+      sim: () => ({
+        ok: true,
+        outflows: { [TOKEN_IN]: 100n },
+        inflows: { [TOKEN_OUT]: 95n },
+      }),
+    });
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
       provider: engine,
       store,
-      node: () =>
-        makeStubEvmNode({
-          sim: () => ({
-            ok: true,
-            outflows: { [TOKEN_IN]: 100n },
-            inflows: { [TOKEN_OUT]: 95n },
-          }),
-        }),
+      node: () => stubNode,
     });
 
+    // Multi-call batch on plain EOA must fail before sending any call
     try {
       await pipeline.sign({
         actionId: action.actionId,
-        account: ACCOUNT,
+        account: eoaAccount,
+        accountId: "wa_1",
+        chain: CHAIN,
+        calls: [
+          { to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 100n), value: 0n },
+          { to: ROUTER, data: "0xdeadbeef", value: 0n },
+        ],
+        allowedContracts: [ROUTER],
+      });
+      expect.unreachable("expected atomic_batch_unsupported refusal");
+    } catch (err) {
+      expect(err).toBeInstanceOf(WalletSignRefused);
+      expect((err as WalletSignRefused).code).toBe("atomic_batch_unsupported");
+    }
+    expect(submitCount()).toBe(0);
+
+    // Single call with atomicRequired: true on plain EOA must also fail
+    try {
+      await pipeline.sign({
+        actionId: action.actionId,
+        account: eoaAccount,
         accountId: "wa_1",
         chain: CHAIN,
         calls: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
         allowedContracts: [ROUTER],
-        // checkContract intentionally omitted
+        atomicRequired: true,
       });
-      expect.unreachable("expected no_check_contract refusal");
+      expect.unreachable("expected atomic_batch_unsupported refusal");
     } catch (err) {
       expect(err).toBeInstanceOf(WalletSignRefused);
-      expect((err as WalletSignRefused).code).toBe("no_check_contract");
+      expect((err as WalletSignRefused).code).toBe("atomic_batch_unsupported");
     }
+    expect(submitCount()).toBe(0);
+
+    // Single call without atomicRequired on plain EOA is allowed
+    const singleOutcome = await pipeline.sign({
+      actionId: action.actionId,
+      account: eoaAccount,
+      accountId: "wa_1",
+      chain: CHAIN,
+      calls: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
+      allowedContracts: [ROUTER],
+    });
+    expect(singleOutcome.status.state).toBe("confirmed");
+    expect(submitCount()).toBe(1);
   });
 
-  test("M1.3: risk-reducing close still enforces max_in outflow and action budget", async () => {
+  test("M1.3: risk-reducing close still enforces action budget", async () => {
     const store = createInMemoryPipelineStore();
     const { engine } = makeAnvilBackedEngine();
     const action: ActionContext = {
@@ -592,37 +641,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         riskReducing: true,
       },
     };
-
-    // Outflow exceeding max_in is refused even for risk-reducing close
-    const pipelineOver = createSigningPipeline({
-      getAction: () => action,
-      getKillLevel: () => "reduce",
-      provider: engine,
-      store,
-      node: () =>
-        makeStubEvmNode({
-          sim: () => ({
-            ok: true,
-            outflows: { [TOKEN_IN]: 150n },
-            inflows: { [TOKEN_OUT]: 95n },
-          }),
-        }),
-    });
-    try {
-      await pipelineOver.sign({
-        actionId: action.actionId,
-        account: ACCOUNT,
-        accountId: "wa_1",
-        chain: CHAIN,
-        calls: [{ to: ROUTER, data: "0xdead0001", value: 0n }],
-        allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
-      });
-      expect.unreachable("expected outflow_exceeds_max_in");
-    } catch (err) {
-      expect(err).toBeInstanceOf(WalletSignRefused);
-      expect((err as WalletSignRefused).code).toBe("outflow_exceeds_max_in");
-    }
 
     // Second distinct call on the same risk-reducing action exceeds action budget
     const stubNodeOk = makeStubEvmNode({
@@ -646,7 +664,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       chain: CHAIN,
       calls: [{ to: ROUTER, data: "0xdead0002", value: 0n }],
       allowedContracts: [ROUTER],
-      checkContract: CHECK_CONTRACT,
     });
     expect(first.status.state).toBe("confirmed");
 
@@ -658,7 +675,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         chain: CHAIN,
         calls: [{ to: ROUTER, data: "0xdead0003", value: 0n }],
         allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
       });
       expect.unreachable("expected budget_exceeded");
     } catch (err) {
@@ -719,7 +735,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         chain: CHAIN,
         calls: [{ to: ROUTER, data: "0xdead0004", value: 0n }],
         allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
       }),
     ).rejects.toThrow("TRANSIENT_PREPARE_ERROR");
 
@@ -734,7 +749,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       chain: CHAIN,
       calls: [{ to: ROUTER, data: "0xdead0004", value: 0n }],
       allowedContracts: [ROUTER],
-      checkContract: CHECK_CONTRACT,
     });
     expect(retry.status.state).toBe("confirmed");
   });
@@ -794,7 +808,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         chain: CHAIN,
         calls: [{ to: ROUTER, data: "0xaaaa0010", value: 0n }],
         allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
       }),
       pipeline.sign({
         actionId: "act-q2",
@@ -803,7 +816,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         chain: CHAIN,
         calls: [{ to: ROUTER, data: "0xaaaa0011", value: 0n }],
         allowedContracts: [ROUTER],
-        checkContract: CHECK_CONTRACT,
       }),
     ]);
 
@@ -872,7 +884,6 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       chain: CHAIN,
       calls: [{ to: ROUTER, data: "0xdead0005", value: 0n }],
       allowedContracts: [ROUTER],
-      checkContract: CHECK_CONTRACT,
       sponsor: "zerodev",
     });
     expect(res.status.state).toBe("failed");

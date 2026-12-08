@@ -4,7 +4,7 @@
  * Bridges `env.wallet` (`createWalletProvider`) in the sandbox to `createSigningPipeline` in
  * `@agentix/wallet`:
  * - Persists send intents & budget reservations in SQLite (`wallet_sends`) so crash/restart recovery works.
- * - Reads action state, stored swap limits (`actions.limits`), orb `wallet_accounts`, chain `check_contract`
+ * - Reads action state, stored swap limits (`actions.limits`), orb `wallet_accounts`, chain `delegate_contract`
  *   & `delegate_contract`, trusted release `sign.contracts`, and kill level directly from the host DB.
  * - Runs simulation as ONE `eth_simulateV1` call on the chain list's node (with EIP-7702 delegation
  *   stateOverride when the account is not yet delegated).
@@ -21,11 +21,14 @@ import {
   WalletSignRefused,
   chainTypeOf,
   createSigningPipeline,
+  createSolanaSigningPipeline,
   evmJsonRpc,
   fetchEvmTxStatus,
   fetchEvmTxStatusOrResend,
   settleSend,
   settledStateOf,
+  solanaAccountRef,
+  solanaJsonRpc,
   type AccountRef,
   type ActionContext,
   type Caip2,
@@ -38,6 +41,7 @@ import {
   type PipelineStore,
   type ProviderSession,
   type SendStatus,
+  type SolanaSignAndSendOptions,
   type WalletBatchReceipt,
   type WalletCallsStatus,
   type WalletRpcResult,
@@ -92,12 +96,12 @@ function toFamily(s: string): Family {
 }
 
 function toAccountType(s: string): AccountRef["accountType"] {
-  if (s === "smart-4337" || s === "eip7702") return s;
+  if (s === "smart-4337" || s === "eip7702" || s === "keypair") return s;
   return "eoa";
 }
 
-function toHandleKind(s: string | null): "tx" | "userOp" | undefined {
-  if (s === "tx" || s === "userOp") return s;
+function toHandleKind(s: string | null): "tx" | "userOp" | "signOnly" | undefined {
+  if (s === "tx" || s === "userOp" || s === "signOnly") return s;
   return undefined;
 }
 
@@ -450,6 +454,35 @@ function readTrustedContractsForRelease(db: Database, releaseHash: string, chain
   }
 }
 
+function readTrustedChainContractsForRelease(db: Database, releaseHash: string, chain: Caip2): string[] {
+  const row = db
+    .query<{ manifest: string }, [string]>(
+      "SELECT manifest FROM thread_registry WHERE hash = ? LIMIT 1",
+    )
+    .get(releaseHash);
+  if (!row) return [];
+  try {
+    const parsed = ManifestSignMeta.safeParse(JSON.parse(row.manifest));
+    const contracts = parsed.success ? parsed.data.capabilities?.sign?.contracts ?? [] : [];
+    const ct = chainTypeOf(chain);
+    const prefix = `${chain}:`;
+    const out: string[] = [];
+    for (const c of contracts) {
+      if (c.startsWith(prefix)) {
+        const addr = c.slice(prefix.length);
+        try {
+          out.push(ct.parseAddress(addr));
+        } catch {
+          // Ignore malformed contract addresses.
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 const TypedDataSchema = z.object({
   domain: z.record(z.string(), z.unknown()).default({}),
   types: z.record(z.string(), z.array(z.object({ name: z.string(), type: z.string() }))).default({}),
@@ -477,15 +510,14 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
   function getChainInfo(db: Database, chain: Caip2) {
     const row = db
       .query<
-        { nodes: string; check_contract: string | null; delegate_contract: string | null },
+        { nodes: string; delegate_contract: string | null },
         [string]
-      >("SELECT nodes, check_contract, delegate_contract FROM chains WHERE caip2 = ?")
+      >("SELECT nodes, delegate_contract FROM chains WHERE caip2 = ?")
       .get(chain);
     if (!row) return null;
     const nodes = z.array(z.string()).parse(JSON.parse(row.nodes));
     return {
       rpcUrl: nodes[0] ?? "",
-      checkContract: toOptHex(row.check_contract),
       delegateContract: toOptHex(row.delegate_contract),
     };
   }
@@ -646,6 +678,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     });
 
     const requestId = request.kind === "send_calls" ? request.requestId : undefined;
+    const atomicRequired = request.kind === "send_calls" ? request.atomicRequired : undefined;
     const outcome = await pipeline.sign({
       actionId: ctx.actionId,
       account,
@@ -653,8 +686,8 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       chain,
       calls,
       allowedContracts,
-      checkContract: chainInfo?.checkContract,
       delegateContract: chainInfo?.delegateContract,
+      ...(atomicRequired ? { atomicRequired } : {}),
       ...(requestId ? { requestId } : {}),
     });
 
@@ -716,13 +749,33 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         const provider = await deps.getProviderForConnection(wa.provider_connection_id);
         const chainInfo = getChainInfo(db, intent.chain);
         let status: SendStatus;
-        if (
+        if (intent.handleKind === "signOnly") {
+          if (!chainInfo?.rpcUrl) continue;
+          const ct = chainTypeOf(intent.chain);
+          status = (
+            await ct.status({
+              node: { url: chainInfo.rpcUrl, fetch: deps.fetchImpl },
+              handle: intent.handleId,
+            })
+          ).status;
+        } else if (
           intent.handleKind !== "userOp" &&
           provider.descriptor.broadcastByChain(intent.chain) === "host" &&
           chainInfo?.rpcUrl
         ) {
-          const lookupHash = intent.txHash ?? toHex(intent.handleId);
-          status = (await fetchTxStatusOrResend(chainInfo.rpcUrl, lookupHash, intent.signedBytes, deps.fetchImpl)).status;
+          if (intent.chain.startsWith("solana:")) {
+            const ct = chainTypeOf(intent.chain);
+            status = (
+              await ct.resend({
+                node: { url: chainInfo.rpcUrl, fetch: deps.fetchImpl },
+                handle: intent.handleId,
+                signedBytes: intent.signedBytes,
+              })
+            ).status;
+          } else {
+            const lookupHash = intent.txHash ?? toHex(intent.handleId);
+            status = (await fetchTxStatusOrResend(chainInfo.rpcUrl, lookupHash, intent.signedBytes, deps.fetchImpl)).status;
+          }
         } else {
           status = await provider.status(intent.handleId, intent.chain);
         }
@@ -1033,6 +1086,105 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
                 : 0;
             return { address: wa.address, chainId };
           };
+          const executeHostSolanaSign = async (
+            mode: "signAndSend" | "signTransaction",
+            ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
+            txBase64: string,
+            invId: string | null,
+            options?: SolanaSignAndSendOptions,
+          ) => {
+            if (!invId) {
+              throw new WalletSignRefused("no_action", "Signing is only allowed inside an active door call");
+            }
+            const entry = deps.invocations.get(ctx.orbId, invId);
+            if (!entry || entry.release_hash !== ctx.releaseHash) {
+              throw new WalletSignRefused(
+                "untrusted_release",
+                "Signing invocation is missing, expired, or does not match release",
+              );
+            }
+            const d = requireDb();
+            const oa = d
+              .query<
+                {
+                  id: string;
+                  provider_connection_id: string;
+                  provider_ref: string;
+                  address: string;
+                  account_type: string;
+                },
+                [number]
+              >(
+                "SELECT id, provider_connection_id, provider_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = 'solana' AND released_at IS NULL",
+              )
+              .get(ctx.orbId);
+            if (!oa) {
+              throw new WalletSignRefused("no_wallet_account", `orb ${ctx.orbId} has no bound solana address`);
+            }
+            const providerSession = await deps.getProviderForConnection(oa.provider_connection_id);
+            const allowedContracts = readTrustedChainContractsForRelease(d, ctx.releaseHash, ctx.network);
+            const solAccount: AccountRef = solanaAccountRef({
+              providerRef: oa.provider_ref,
+              address: oa.address,
+              accountType: toAccountType(oa.account_type),
+            });
+            const solPipeline = createSolanaSigningPipeline({
+              getAction(actionId): ActionContext | null {
+                const row = d
+                  .query<
+                    { id: string; state: string; orb_id: number; kind: string; sector_mode: string },
+                    [string]
+                  >(
+                    `SELECT a.id, a.state, a.orb_id, a.kind, s.mode AS sector_mode
+                     FROM actions a
+                     JOIN orbs o ON o.id = a.orb_id
+                     JOIN sectors s ON s.id = o.sector_id
+                     WHERE a.id = ?`,
+                  )
+                  .get(actionId);
+                if (!row) return null;
+                let riskReducing = row.kind === "close" || row.kind === "stop" || row.kind === "cancel";
+                if (!riskReducing && row.kind === "trade") {
+                  try {
+                    const actionObj = getAction(d, actionId);
+                    if (actionObj && actionObj.trade !== null && !isEntry(actionObj)) {
+                      riskReducing = true;
+                    }
+                  } catch {
+                    // Keep riskReducing = false if trade JSON is unparseable.
+                  }
+                }
+                return {
+                  actionId: row.id,
+                  state: row.state,
+                  orbId: row.orb_id,
+                  sectorMode: row.sector_mode === "live" ? "live" : "paper",
+                  releaseHash: ctx.releaseHash,
+                  trustedReleaseHash: ctx.releaseHash,
+                  inDoorInvocation: true,
+                  riskReducing,
+                };
+              },
+              getKillLevel: (orbId) => getKillLevelForOrb(d, orbId),
+              provider: providerSession,
+              store,
+              nonceQueue: sharedAccountNonceQueue,
+              node: (c) => {
+                const info = getChainInfo(d, c);
+                return info?.rpcUrl ? { url: info.rpcUrl, fetch: deps.fetchImpl } : null;
+              },
+            });
+            return solPipeline.execute({
+              mode,
+              actionId: entry.action_id,
+              account: solAccount,
+              accountId: oa.id,
+              network: ctx.network,
+              txBase64,
+              allowedContracts,
+              ...(options ? { options } : {}),
+            });
+          };
           const scopedDeps = targetNetwork.startsWith("solana:")
             ? {
                 isTrustedRelease: providerDeps.isTrustedRelease,
@@ -1040,53 +1192,30 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
                   const acc = getAccountForNetwork(orbId);
                   return acc ? { address: acc.address } : null;
                 },
-                signAndSend: async (
+                async rpcCall(network: Caip2, method: string, params: unknown[]) {
+                  const d = requireDb();
+                  const info = getChainInfo(d, network);
+                  if (!info?.rpcUrl) {
+                    throw new Error(`no RPC node configured for chain ${network}`);
+                  }
+                  return solanaJsonRpc({ url: info.rpcUrl, fetch: deps.fetchImpl }, method, params);
+                },
+                async signAndSend(
                   ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
                   txBase64: string,
                   invId: string | null,
-                ) => {
-                  if (!invId) {
-                    throw new Error("Signing is only allowed inside an active door call");
-                  }
-                  const entry = deps.invocations.get(ctx.orbId, invId);
-                  if (!entry || entry.release_hash !== ctx.releaseHash) {
-                    throw new Error("Signing invocation is missing, expired, or does not match release");
-                  }
-                  const d = requireDb();
-                  const oa = d
-                    .query<{ provider_connection_id: string; provider_ref: string; address: string; account_type: string }, [number]>(
-                      "SELECT provider_connection_id, provider_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = 'solana' AND released_at IS NULL",
-                    )
-                    .get(ctx.orbId);
-                  if (!oa) throw new Error(`orb ${ctx.orbId} has no bound solana address`);
-                  const provider = await deps.getProviderForConnection(oa.provider_connection_id);
-                  if (!provider.sign) throw new Error("provider does not support sign()");
-                  const solAccount = Object.assign(
-                    {
-                      providerRef: oa.provider_ref,
-                      address: "0x" as const,
-                      family: "solana" as const,
-                      accountType: toAccountType(oa.account_type),
-                    },
-                    { address: oa.address },
-                  );
-                  const solUnsigned = Object.assign(
-                    {
-                      type: "eip1559" as const,
-                      chainId: 0,
-                      account: solAccount,
-                      to: "0x" as const,
-                      data: "0x" as const,
-                      value: 0n,
-                      nonce: 0,
-                      gas: 0n,
-                      maxFeePerGas: 0n,
-                      maxPriorityFeePerGas: 0n,
-                    },
-                    { network: ctx.network, txBase64 },
-                  );
-                  const signed = await provider.sign("solana", solUnsigned);
-                  return { signature: signed.id };
+                  options?: SolanaSignAndSendOptions,
+                ) {
+                  const out = await executeHostSolanaSign("signAndSend", ctx, txBase64, invId, options);
+                  return { signature: out.signature };
+                },
+                async signTransaction(
+                  ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
+                  txBase64: string,
+                  invId: string | null,
+                ) {
+                  const out = await executeHostSolanaSign("signTransaction", ctx, txBase64, invId);
+                  return { signedTransaction: out.signedTransaction, signature: out.signature };
                 },
               }
             : {

@@ -47,7 +47,7 @@ export interface CheckResult<Payload = unknown, Meta = unknown> {
 }
 
 export interface GuardSettings {
-  checkContract?: string;
+  delegateContract?: Hex;
 }
 
 export interface ChainNode {
@@ -110,23 +110,23 @@ export interface ChainType<
   assetOf(name: string): ChainAsset | null;
   /** Inverse of assetOf, in the house spelling. */
   assetName(asset: ChainAsset): string;
-  /** Steps 4-5: every target and spender allowed, approvals only inside a batch, each <= max_in. */
+  /** Steps 4-5: every target and spender allowed; narrow Decision 74 ERC-20 approve when limits are supplied. */
   check(input: {
     payload: Payload;
-    limits: SwapLimits;
+    limits?: SwapLimits;
     allowedContracts: readonly string[];
   }): CheckResult<Payload, Meta>;
-  /** Step 6: wrap with the on-chain guard (EVM: AgentixCheck snapshot ... approve-0, assertAllowanceZero, assertMinDelta). */
+  /** Step 6: optional chain-type payload transform before simulation (Decision 84: pass-through). */
   guard(input: {
     payload: Payload;
-    limits: SwapLimits;
+    limits?: SwapLimits;
     checked: CheckResult<Payload, Meta>;
-    settings: GuardSettings;
+    settings?: GuardSettings;
   }): Payload;
-  /** Step 7: flows within max_in, inflow >= min_out, approval events allowed. */
+  /** Step 7: verify simulation result (Decision 84: simulation must succeed). */
   verify(input: {
     sim: Sim;
-    limits: SwapLimits;
+    limits?: SwapLimits;
     allowedContracts: readonly string[];
   }): void;
   /** Builds an unsigned transaction from a payload, nonce, fees, and optional authorizations. */

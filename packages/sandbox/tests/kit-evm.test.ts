@@ -59,11 +59,20 @@ describe("12.3k M2: kit evm(env.wallet, network)", () => {
     ]);
   });
 
-  test("12.3l M3: solana(env.wallet, network) returns TransactionSendingSigner and refuses non-solana network", async () => {
+  test("12.9: solana(env.wallet, network) supports connect, read RPC, signAndSendTransactions, and signTransactions", async () => {
     const seen: Array<{ args: unknown; invocationId: unknown }> = [];
     const wallet = {
-      async request(args: unknown, invocationId?: string) {
+      async request(args: { scope: string; request: { method: string; params?: unknown } }, invocationId?: string) {
         seen.push({ args, invocationId });
+        if (args.request.method === "standard:connect") {
+          return { accounts: [{ address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }] };
+        }
+        if (args.request.method === "solana:signTransaction") {
+          return { signedTransaction: "signedB64", signature: "5cosigBase58" };
+        }
+        if (args.request.method === "getSlot") {
+          return 42;
+        }
         return { signature: "5sigBase58" };
       },
     };
@@ -71,16 +80,37 @@ describe("12.3k M2: kit evm(env.wallet, network)", () => {
     expect(() => (solana as any)(wallet)).toThrow(TypeError);
     expect(() => solana(wallet, "eip155:177")).toThrow(TypeError);
 
-    const signer = solana(wallet, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+    const signer = solana(wallet, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+    expect(signer.address).toBe("");
+    const accounts = await signer.connect();
+    expect(accounts).toHaveLength(1);
     expect(signer.address).toBe("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+
+    const slot = await signer.request({ method: "getSlot", params: [] });
+    expect(slot).toBe(42);
+
+    // Raw messageBytes fallback still serializes cleanly
     const sigs = await signer.signAndSendTransactions([{ messageBytes: new Uint8Array([1, 2, 3]) }]);
     expect(sigs).toEqual(["5sigBase58"]);
-    expect(seen[0]!.args).toEqual({
+    expect(seen[2]!.args).toEqual({
       scope: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
       request: {
         method: "solana:signAndSendTransaction",
         params: [{ transaction: "AQID" }],
       },
     });
+
+    // Full @solana/kit Transaction ({ messageBytes, signatures }) serializes to Solana wire bytes
+    const fullTx = {
+      messageBytes: new Uint8Array([0x80, 0x01, 0x00]),
+      signatures: { [signer.address]: null },
+    };
+    const signed = await signer.signTransactions([fullTx]);
+    expect(signed).toEqual([{ signedTransaction: "signedB64", signature: "5cosigBase58" }]);
+    const sentB64 = (seen[3]!.args as { request: { params: Array<{ transaction: string }> } }).request.params[0]!.transaction;
+    const wire = Buffer.from(sentB64, "base64");
+    expect(wire[0]).toBe(1); // compact-u16(1)
+    expect(wire.length).toBe(1 + 64 + 3);
+    expect(Array.from(wire.subarray(65))).toEqual([0x80, 0x01, 0x00]);
   });
 });

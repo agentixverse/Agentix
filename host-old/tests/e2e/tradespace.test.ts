@@ -92,10 +92,12 @@ describe("thread releases", () => {
     const { body } = await h.call("GET", "/threads");
     expect(body.map((t: any) => [t.name, t.state, t.kind, t.trusted_by])).toEqual([
       ["binance-testnet", "installed", "network", "bundled"],
+      ["chain-prices", "installed", "data", "bundled"],
       ["hsk-chain", "installed", "network", "bundled"],
       ["indicators", "installed", "data", "bundled"],
       ["paper-net", "installed", "network", "bundled"],
       ["truemarkets-uat", "installed", "network", "bundled"],
+      ["uniswap", "installed", "network", "bundled"],
     ]);
     const dex = body.find((t: any) => t.name === "paper-net");
     expect(dex.hash).toMatch(/^[0-9a-f]{64}$/);

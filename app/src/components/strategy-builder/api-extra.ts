@@ -16,9 +16,10 @@ export type TradeJsonPayload = Record<
   string,
   {
     assets: string[];
-    side: "buy" | "sell";
+    side: "buy" | "sell" | "long" | "short";
     type: string;
     qty: { asset: string; decimals: number; amount: string };
+    leverage?: number;
   }
 >;
 
@@ -43,6 +44,19 @@ export function buildTradePayload(tradeConn?: { mode?: string; thread?: string; 
   const assets = normalizeTradeAssets(tradeConn?.assets, tradeConn?.thread);
   const baseAsset = assets[0] ?? "paper:eth";
   const isPaperAsset = baseAsset.startsWith("paper:");
+  if (mode === "perp::isolated") {
+    return {
+      "perp::isolated": {
+        assets,
+        side: "long",
+        type: "market",
+        qty: isPaperAsset
+          ? { asset: baseAsset, decimals: 18, amount: "100000000000000000" }
+          : { asset: baseAsset, decimals: 8, amount: "10000000" },
+        leverage: 1,
+      },
+    };
+  }
   return {
     [mode]: {
       assets,

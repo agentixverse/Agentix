@@ -3,25 +3,21 @@
  * Owns: wallet_sends
  * Today: host-old/src/wallet/sign-handler.ts, host-old/src/wallet/wallet-store.ts
  *
- * Implements `sign(request)` in the exact check order from build-plan.md 12.3a:
+ * Implements `sign(request)` in the exact check order from build-plan.md 12.3a (updated for Decisions 74 & 84):
  * 1. Active door invocation for action_id, action state === "sent", orb & trusted release hash match.
  * 2. Live sector only (refuse paper sector and test mode, H15).
  * 3. Kill switch (`freeze` refuses all; `reduce` allows only risk-reducing actions).
- * 4. Every call target and approval spender in thread calls is in `sign.contracts`
- *    (`AgentixCheck`, injected by host, is verified against the chain list instead).
- * 5. Approvals allowed ONLY inside a batch that also spends them (`calls.length >= 2`),
- *    for exact amount <= `max_in`; standalone `approve` is refused with
- *    "send it with its swap in one wallet_sendCalls".
- * 6. Wrap swaps into `[snapshot(out_asset), ...threadCalls, approve(spender, 0) + assertAllowanceZero(token, spender), assertMinDelta(out_asset, min_out)]`
- *    and simulate as ONE call on the chain list's node (with 7702 delegation stateOverride when needed).
- * 7. Verify outflows <= `max_in` of `in_asset`, inflows are `out_asset`, and decoded
- *    Approval/ApprovalForAll/Permit2 events match exact amount + allowed spender.
- * 8. Re-check kill switch, action state, and `expiry` immediately before signing.
- * 9. Atomic store transaction: reserve budget against action's remaining amount and persist
+ * 4. Account batch capability check: atomic multi-call batches or `atomicRequired` on a plain EOA fail before signing.
+ * 5. Every call target and approval spender in thread calls is in `sign.contracts`, with Decision 74's
+ *    narrow unlisted-target ERC-20 `approve(spender, amount)` exception for the admitted input token
+ *    (canonical 68-byte calldata, `value === 0n`, `amount <= max_in`, spender in `sign.contracts`, inside a batch).
+ * 6. Simulate on the chain list's node (with 7702 delegation stateOverride when needed) and refuse reverts.
+ * 7. Re-check kill switch, action state, and `expiry` immediately before signing.
+ * 8. Atomic store transaction: reserve budget against action's remaining amount and persist
  *    send intent keyed by `hash(action_id, chain, calls)`.
- * 10. Two-step engine execution: `prepare` -> persist lookup id + signedBytes before `submit`
+ * 9. Two-step engine execution: `prepare` -> persist lookup id + signedBytes before `submit`
  *     -> `submit` -> `status` -> journal `wallet.signed` with full fee + sponsor.
- * 11. Per-(account, chain) serial nonce queue + `recoverPendingSends()` on restart.
+ * 10. Per-(account, chain) serial nonce queue + `recoverPendingSends()` on restart.
  */
 import { createHash } from "node:crypto";
 import {
@@ -81,7 +77,7 @@ export interface WalletSendIntent {
   requestId?: string;
   budgetAsset?: string;
   budgetAmount?: bigint;
-  handleKind?: "tx" | "userOp";
+  handleKind?: "tx" | "userOp" | "signOnly";
   handleId?: string;
   signedBytes?: Hex;
   txHash?: Hex;
@@ -143,7 +139,7 @@ export interface SignRequest {
   calls: Call[] | readonly unknown[];
   allowedContracts: readonly string[];
   requestId?: string;
-  checkContract?: string;
+  atomicRequired?: boolean;
   delegateContract?: Hex;
   sponsor?: string;
   nowMs?: number;
@@ -423,7 +419,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
 
   async function queryStatus(
     handleId: string,
-    handleKind: "tx" | "userOp" | undefined,
+    handleKind: "tx" | "userOp" | "signOnly" | undefined,
     chain: Caip2,
     txHash?: Hex,
     broadcast?: "host" | "provider",
@@ -438,9 +434,10 @@ export function createSigningPipeline(deps: PipelineDeps) {
       const node = deps.node(chain);
       if (node) {
         const ct = chainTypeOf(chain);
-        const res = resend?.signedBytes
-          ? await ct.resend({ node, handle: handleId, signedBytes: resend.signedBytes })
-          : await ct.status({ node, handle: handleId });
+        const res =
+          resend?.signedBytes && handleKind !== "signOnly"
+            ? await ct.resend({ node, handle: handleId, signedBytes: resend.signedBytes })
+            : await ct.status({ node, handle: handleId });
         return res.status;
       }
     }
@@ -486,18 +483,20 @@ export function createSigningPipeline(deps: PipelineDeps) {
       throw new WalletSignRefused("empty_calls", "cannot sign an empty call batch");
     }
 
-    // M1: Chain orb trades MUST carry limits and an AgentixCheck contract.
-    if (!action.limits) {
-      throw new WalletSignRefused("no_limits", "chain orb trade requires swap limits");
-    }
-    if (!req.checkContract) {
+    // Account-specific batching (Decision 84): an atomic batch request on an incapable account
+    // (plain EOA) must fail before simulating or sending any call.
+    if (
+      req.account.family === "eip155" &&
+      req.account.accountType === "eoa" &&
+      (req.calls.length > 1 || req.atomicRequired)
+    ) {
       throw new WalletSignRefused(
-        "no_check_contract",
-        "cannot sign a swap without an AgentixCheck contract"
+        "atomic_batch_unsupported",
+        "atomic batching is not supported on a plain EOA account",
       );
     }
 
-    // 4-7. Chain-type check, on-chain guard wrap, simulation, and flow/approval verification.
+    // 4-7. Chain-type check, optional transform, simulation, and verification.
     const ct = chainTypeOf(req.chain);
     const checked = ct.check({
       payload: req.calls,
@@ -508,7 +507,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
       payload: req.calls,
       limits: action.limits,
       checked,
-      settings: { checkContract: req.checkContract },
+      settings: req.delegateContract ? { delegateContract: req.delegateContract } : undefined,
     });
 
     // Simulate as ONE call on the chain list's node (with 7702 delegation stateOverride when needed).

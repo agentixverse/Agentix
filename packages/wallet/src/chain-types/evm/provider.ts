@@ -52,7 +52,7 @@ export type WalletSignContext = {
 };
 
 export type WalletSignRequest =
-  | { kind: "send_calls"; calls: WalletCall[]; chainId?: string; from?: string; capabilities?: Record<string, unknown>; requestId?: string }
+  | { kind: "send_calls"; calls: WalletCall[]; chainId?: string; from?: string; atomicRequired?: boolean; capabilities?: Record<string, unknown>; requestId?: string }
   | { kind: "send_transaction"; call: WalletCall; from?: string }
   | { kind: "sign_typed_data"; address: string; typedData: Record<string, unknown> }
   | { kind: "personal_sign"; address: string; message: string };
@@ -85,8 +85,8 @@ export type AddEthereumChainParams = {
 export type EvmProviderDeps = {
   /** Returns whether this release_hash is trusted to access the orb's wallet. */
   isTrustedRelease: (scope: WalletScopeContext) => boolean;
-  /** Returns the orb's EVM address on this network, and whether gas is sponsored. */
-  getAccount: (orbId: number) => { address: string; chainId?: number; sponsored?: boolean } | null;
+  /** Returns the orb's EVM address on this network, and whether gas is sponsored or atomic batching is supported. */
+  getAccount: (orbId: number) => { address: string; chainId?: number; sponsored?: boolean; atomicSupported?: boolean } | null;
   /** Active door-call invocation registry. */
   invocations: InvocationRegistry;
   /** Host RPC proxy for read methods and eth_estimateGas. */
@@ -354,7 +354,7 @@ export function createEvmProvider(input: {
         return {
           result: {
             [chainHex]: {
-              atomic: { status: "supported" },
+              atomic: { status: account.atomicSupported === false ? "unsupported" : "supported" },
             },
           },
         };
@@ -522,6 +522,7 @@ export function createEvmProvider(input: {
               calls,
               chainId: optStr(req?.chainId),
               from: optStr(req?.from) ?? account.address,
+              ...(req?.atomicRequired === true ? { atomicRequired: true } : {}),
               capabilities: isRecord(req?.capabilities) ? req.capabilities : undefined,
               ...(requestId ? { requestId } : {}),
             });
