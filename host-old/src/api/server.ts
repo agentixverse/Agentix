@@ -363,6 +363,7 @@ const PriceSource = z.strictObject({ thread: text });
 const ValueOf = z.strictObject({ money: MoneyWire, at: z.number().int().positive().optional() });
 
 export type Api = {
+  hostname?: string;
   port: number;
   token: string;
   status: () => Status;
@@ -487,6 +488,14 @@ function stream(api: Api, sectorId: number, lastEventId?: string | null) {
           if (m.room.startsWith(`journal.${sectorId}.`)) send();
         })
       );
+      const keepalive = setInterval(() => {
+        try {
+          c.enqueue(encoder.encode(": keepalive\n\n"));
+        } catch {
+          clearInterval(keepalive);
+        }
+      }, 25_000);
+      offs.push(() => clearInterval(keepalive));
     },
     cancel: () => {
       for (const off of offs) off();
@@ -1871,7 +1880,7 @@ export function serve(api: Api) {
   }
 
   return Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: api.hostname ?? "127.0.0.1",
     port: api.port,
     idleTimeout: 0, // a stream may be quiet for as long as nothing happens
     routes: {

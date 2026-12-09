@@ -1,32 +1,27 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { RuntimeHandle, UpstreamTarget, WorkspaceRuntime } from "../../core/ports";
 import {
+  encodeLocalRuntimeState,
   ensureMasterKey,
   isHostReady,
-  type SpawnOptions,
-  type SpawnResult,
-  type WorkspaceSpawner,
-} from "./spawner";
+  parseLocalRuntimeState,
+} from "./host-helpers";
+import type { PortAllocator } from "./port-allocator";
 
 export interface SystemdCommandResult {
   exitCode: number;
   stderr: string;
 }
 
-export interface SystemdSpawnerOptions {
-  /** Base directory for workspace data (default `/var/lib/agentix-demo`). */
+export interface SystemdRuntimeOptions {
+  ports: PortAllocator;
   workspacesDir?: string;
-  /** Base directory for master keys (default `/etc/agentix-demo/keys`). */
   keysDir?: string;
-  /** Directory for per-workspace env files (default `/etc/agentix-demo/workspaces`). */
   envDir?: string;
-  /** Template unit prefix (default `agentix-demo`). */
   unitPrefix?: string;
-  /** Startup timeout in ms (default 30_000). */
   startupTimeoutMs?: number;
-  /** Injectable command runner for tests (defaults to `Bun.spawn`). */
   runCommand?: (cmd: string[]) => Promise<SystemdCommandResult>;
-  /** Injectable live readiness probe for tests (defaults to `isHostReady`). */
   probeReady?: (port: number) => Promise<boolean>;
 }
 
@@ -37,7 +32,8 @@ async function defaultRunCommand(cmd: string[]): Promise<SystemdCommandResult> {
   return { exitCode, stderr };
 }
 
-export class SystemdWorkspaceSpawner implements WorkspaceSpawner {
+export class SystemdWorkspaceRuntime implements WorkspaceRuntime {
+  private readonly ports: PortAllocator;
   private readonly workspacesDir: string;
   private readonly keysDir: string;
   private readonly envDir: string;
@@ -46,7 +42,8 @@ export class SystemdWorkspaceSpawner implements WorkspaceSpawner {
   private readonly runCommand: (cmd: string[]) => Promise<SystemdCommandResult>;
   private readonly probeReady: (port: number) => Promise<boolean>;
 
-  constructor(opts: SystemdSpawnerOptions = {}) {
+  constructor(opts: SystemdRuntimeOptions) {
+    this.ports = opts.ports;
     this.workspacesDir = opts.workspacesDir ?? "/var/lib/agentix-demo";
     this.keysDir = opts.keysDir ?? "/etc/agentix-demo/keys";
     this.envDir = opts.envDir ?? "/etc/agentix-demo/workspaces";
@@ -69,19 +66,66 @@ export class SystemdWorkspaceSpawner implements WorkspaceSpawner {
     return res.exitCode === 0;
   }
 
-  async spawn(workspaceId: string, opts: SpawnOptions): Promise<SpawnResult> {
+  async create(workspaceId: string): Promise<RuntimeHandle> {
+    const port = await this.ports.allocate();
+    try {
+      return await this.spawnOnPort(workspaceId, port);
+    } finally {
+      this.ports.release(port);
+    }
+  }
+
+  async resume(workspaceId: string, runtimeState: string): Promise<RuntimeHandle> {
+    const parsed = parseLocalRuntimeState(runtimeState);
+    if (!parsed) {
+      throw new Error(`Invalid systemd runtime state for workspace ${workspaceId}`);
+    }
+    return this.spawnOnPort(workspaceId, parsed.port);
+  }
+
+  resolveUpstream(runtimeState: string, hostToken: string): UpstreamTarget | null {
+    const parsed = parseLocalRuntimeState(runtimeState);
+    if (!parsed || parsed.port <= 0) return null;
+    return {
+      baseUrl: `http://127.0.0.1:${parsed.port}`,
+      hostToken,
+    };
+  }
+
+  async destroy(workspaceId: string, runtimeState: string): Promise<void> {
+    await this.stop(workspaceId);
+    const parsed = parseLocalRuntimeState(runtimeState);
+    const dataDir = parsed?.dataDir ?? join(this.workspacesDir, workspaceId);
+    const masterKeyPath = parsed?.masterKeyPath ?? join(this.keysDir, workspaceId);
+    try {
+      rmSync(this.envFilePath(workspaceId), { force: true });
+    } catch {
+      // Best-effort cleanup.
+    }
+    try {
+      rmSync(dataDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup.
+    }
+    try {
+      rmSync(masterKeyPath, { force: true });
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
+
+  private async spawnOnPort(workspaceId: string, port: number): Promise<RuntimeHandle> {
     const dataDir = join(this.workspacesDir, workspaceId);
     const tokenPath = join(dataDir, "api.token");
     mkdirSync(this.keysDir, { recursive: true, mode: 0o700 });
     mkdirSync(this.envDir, { recursive: true, mode: 0o755 });
 
-    // Preserve existing master key across restarts; only generate if absent.
     const masterKeyPath = join(this.keysDir, workspaceId);
     ensureMasterKey(masterKeyPath);
+    const runtimeState = encodeLocalRuntimeState({ port, dataDir, masterKeyPath });
 
-    // Pin fixed port in per-workspace env file (0644 so systemd/DynamicUser can read it).
     const envPath = this.envFilePath(workspaceId);
-    writeFileSync(envPath, `AGENTIX_PORT=${opts.port}\n`, { mode: 0o644 });
+    writeFileSync(envPath, `AGENTIX_PORT=${port}\n`, { mode: 0o644 });
     try {
       chmodSync(envPath, 0o644);
     } catch {
@@ -90,11 +134,14 @@ export class SystemdWorkspaceSpawner implements WorkspaceSpawner {
 
     const unit = this.unitName(workspaceId);
 
-    // If unit is already active and answering live health probe, reuse it without restarting.
-    if ((await this.isUnitActive(unit)) && (await this.probeReady(opts.port)) && existsSync(tokenPath)) {
+    if ((await this.isUnitActive(unit)) && (await this.probeReady(port)) && existsSync(tokenPath)) {
       const hostToken = readFileSync(tokenPath, "utf8").trim();
       if (hostToken) {
-        return { port: opts.port, dataDir, hostToken, masterKeyPath };
+        return {
+          runtimeState,
+          hostToken,
+          upstream: { baseUrl: `http://127.0.0.1:${port}`, hostToken },
+        };
       }
     }
 
@@ -105,32 +152,27 @@ export class SystemdWorkspaceSpawner implements WorkspaceSpawner {
       );
     }
 
-    // Wait for actual live HTTP readiness on 127.0.0.1:<port> (never trust stale journal lines).
     const deadline = Date.now() + this.startupTimeoutMs;
     while (Date.now() < deadline) {
-      if ((await this.isUnitActive(unit)) && (await this.probeReady(opts.port)) && existsSync(tokenPath)) {
+      if ((await this.isUnitActive(unit)) && (await this.probeReady(port)) && existsSync(tokenPath)) {
         const hostToken = readFileSync(tokenPath, "utf8").trim();
         if (hostToken) {
-          return { port: opts.port, dataDir, hostToken, masterKeyPath };
+          return {
+            runtimeState,
+            hostToken,
+            upstream: { baseUrl: `http://127.0.0.1:${port}`, hostToken },
+          };
         }
       }
       await Bun.sleep(200);
     }
 
     await this.stop(workspaceId);
-    throw new Error(`Timed out waiting for systemd unit ${unit} on port ${opts.port} to open`);
+    throw new Error(`Timed out waiting for systemd unit ${unit} on port ${port} to open`);
   }
 
   async stop(workspaceId: string): Promise<void> {
     const unit = this.unitName(workspaceId);
     await this.runCommand(["systemctl", "stop", unit]);
-  }
-
-  async cleanup(workspaceId: string): Promise<void> {
-    try {
-      rmSync(this.envFilePath(workspaceId), { force: true });
-    } catch {
-      // Best-effort cleanup.
-    }
   }
 }

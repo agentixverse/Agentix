@@ -221,12 +221,15 @@ describe("loadConfig", () => {
     const empty = loadConfig({});
     expect(empty.masterKey).toBeNull();
     expect(empty.demoMaxTrades).toBeNull();
+    expect(empty.hostname).toBe("127.0.0.1");
 
     const key = randomBytes(32).toString("hex");
     const full = loadConfig({
+      AGENTIX_HOST: "  0.0.0.0  ",
       AGENTIX_MASTER_KEY: `0x${key}`,
       AGENTIX_DEMO_MAX_TRADES: "25",
     });
+    expect(full.hostname).toBe("0.0.0.0");
     expect(full.masterKey).toBe(`0x${key}`);
     expect(full.demoMaxTrades).toBe(25);
   });

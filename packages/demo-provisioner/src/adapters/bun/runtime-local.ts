@@ -1,27 +1,23 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isRecord } from "./crypto";
+import { isRecord } from "../../core/crypto";
+import type { RuntimeHandle, UpstreamTarget, WorkspaceRuntime } from "../../core/ports";
 import {
   buildHostEnv,
+  encodeLocalRuntimeState,
   ensureMasterKey,
   isHostReady,
-  type SpawnOptions,
-  type SpawnResult,
-  type WorkspaceSpawner,
-} from "./spawner";
+  parseLocalRuntimeState,
+} from "./host-helpers";
+import type { PortAllocator } from "./port-allocator";
 
-export interface LocalSpawnerOptions {
-  /** Directory where per-workspace data dirs are created. */
+export interface LocalRuntimeOptions {
   workspacesDir: string;
-  /** Directory outside workspacesDir where per-workspace master keys are stored (0600). */
   keysDir: string;
-  /** Path to `host-old` directory (defaults to repo's `host-old`). */
+  ports: PortAllocator;
   hostDir?: string;
-  /** Path to `threads` directory (defaults to repo's `threads`). */
   threadsDir?: string;
-  /** Startup timeout in ms (default 30_000). */
   startupTimeoutMs?: number;
-  /** Source env to forward operator vars from (defaults to process.env). */
   sourceEnv?: Record<string, string | undefined>;
 }
 
@@ -31,19 +27,21 @@ interface RunningHost {
   port: number;
 }
 
-export class LocalWorkspaceSpawner implements WorkspaceSpawner {
+export class LocalWorkspaceRuntime implements WorkspaceRuntime {
   private readonly workspacesDir: string;
   private readonly keysDir: string;
+  private readonly ports: PortAllocator;
   private readonly hostDir: string;
   private readonly threadsDir: string;
   private readonly startupTimeoutMs: number;
   private readonly sourceEnv: Record<string, string | undefined>;
   private readonly running = new Map<string, RunningHost>();
 
-  constructor(opts: LocalSpawnerOptions) {
+  constructor(opts: LocalRuntimeOptions) {
     this.workspacesDir = resolve(opts.workspacesDir);
     this.keysDir = resolve(opts.keysDir);
-    const repoRoot = resolve(import.meta.dir, "../../..");
+    this.ports = opts.ports;
+    const repoRoot = resolve(import.meta.dir, "../../../../..");
     this.hostDir = resolve(opts.hostDir ?? join(repoRoot, "host-old"));
     this.threadsDir = resolve(opts.threadsDir ?? join(repoRoot, "threads"));
     this.startupTimeoutMs = opts.startupTimeoutMs ?? 30_000;
@@ -53,21 +51,69 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
     mkdirSync(this.keysDir, { recursive: true, mode: 0o700 });
   }
 
-  async spawn(workspaceId: string, opts: SpawnOptions): Promise<SpawnResult> {
+  async create(workspaceId: string): Promise<RuntimeHandle> {
+    const port = await this.ports.allocate();
+    try {
+      return await this.spawnOnPort(workspaceId, port);
+    } finally {
+      this.ports.release(port);
+    }
+  }
+
+  async resume(workspaceId: string, runtimeState: string): Promise<RuntimeHandle> {
+    const parsed = parseLocalRuntimeState(runtimeState);
+    if (!parsed) {
+      throw new Error(`Invalid local runtime state for workspace ${workspaceId}`);
+    }
+    return this.spawnOnPort(workspaceId, parsed.port);
+  }
+
+  resolveUpstream(runtimeState: string, hostToken: string): UpstreamTarget | null {
+    const parsed = parseLocalRuntimeState(runtimeState);
+    if (!parsed || parsed.port <= 0) return null;
+    return {
+      baseUrl: `http://127.0.0.1:${parsed.port}`,
+      hostToken,
+    };
+  }
+
+  async destroy(workspaceId: string, runtimeState: string): Promise<void> {
+    await this.stop(workspaceId);
+    const parsed = parseLocalRuntimeState(runtimeState);
+    const dataDir = parsed?.dataDir ?? join(this.workspacesDir, workspaceId);
+    const masterKeyPath = parsed?.masterKeyPath ?? join(this.keysDir, workspaceId);
+    try {
+      rmSync(dataDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup.
+    }
+    try {
+      rmSync(masterKeyPath, { force: true });
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
+
+  private async spawnOnPort(workspaceId: string, port: number): Promise<RuntimeHandle> {
     const dataDir = join(this.workspacesDir, workspaceId);
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
     const masterKeyPath = join(this.keysDir, workspaceId);
     const masterKey = ensureMasterKey(masterKeyPath);
     const tokenPath = join(dataDir, "api.token");
+    const runtimeState = encodeLocalRuntimeState({ port, dataDir, masterKeyPath });
 
     // Idempotent check: if already tracked and responding on its fixed port, reuse it.
     const existing = this.running.get(workspaceId);
-    if (existing && existing.port === opts.port && (await isHostReady(opts.port))) {
+    if (existing && existing.port === port && (await isHostReady(port))) {
       if (existsSync(tokenPath)) {
         const hostToken = readFileSync(tokenPath, "utf8").trim();
         if (hostToken) {
-          return { port: opts.port, dataDir, hostToken, masterKeyPath };
+          return {
+            runtimeState,
+            hostToken,
+            upstream: { baseUrl: `http://127.0.0.1:${port}`, hostToken },
+          };
         }
       }
     } else if (existing) {
@@ -76,7 +122,7 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
 
     const env = buildHostEnv(this.sourceEnv, {
       AGENTIX_DATA_DIR: dataDir,
-      AGENTIX_PORT: String(opts.port),
+      AGENTIX_PORT: String(port),
       AGENTIX_DEV_MODE: "0",
       AGENTIX_DRAIN_MS: "3000",
       AGENTIX_THREADS_DIR: this.threadsDir,
@@ -91,9 +137,8 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
     });
 
     const exited = proc.exited;
-    this.running.set(workspaceId, { proc, exited, port: opts.port });
+    this.running.set(workspaceId, { proc, exited, port });
 
-    // Automatically clean up tracking entry when the child exits/crashes.
     void exited.then(() => {
       const current = this.running.get(workspaceId);
       if (current && current.proc === proc) {
@@ -145,10 +190,10 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
       throw new Error(`Workspace ${workspaceId} did not report listening+open`);
     }
 
-    if (reportedPort !== opts.port) {
+    if (reportedPort !== port) {
       await this.stop(workspaceId);
       throw new Error(
-        `Workspace ${workspaceId} bound unexpected port ${reportedPort} (expected ${opts.port})`,
+        `Workspace ${workspaceId} bound unexpected port ${reportedPort} (expected ${port})`,
       );
     }
 
@@ -158,7 +203,11 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
       throw new Error(`Workspace ${workspaceId} produced an empty api.token`);
     }
 
-    return { port: reportedPort, dataDir, hostToken, masterKeyPath };
+    return {
+      runtimeState,
+      hostToken,
+      upstream: { baseUrl: `http://127.0.0.1:${reportedPort}`, hostToken },
+    };
   }
 
   private waitForReady(
@@ -218,7 +267,6 @@ export class LocalWorkspaceSpawner implements WorkspaceSpawner {
                 }
                 if (foundPort !== null && foundOpen) {
                   finish(null);
-                  // Keep draining stdout in the background so the pipe never fills.
                 }
               } catch {
                 // Non-JSON log line; ignore.

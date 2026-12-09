@@ -1,14 +1,20 @@
+export interface LandingOptions {
+  brandDomain?: string;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 /**
- * Self-contained single-origin onboarding & automatic resume page for
- * `agentixverse.com`.
- *
- * - Stores a non-extractable WebCrypto ECDSA P-256 keypair in IndexedDB.
- * - On load, if a keypair already exists in IndexedDB, attempts automatic
- *   challenge-sign resume (`POST /provision/challenge` → `POST /provision/session`).
- * - Otherwise collects email + explicit 3-day alpha consent and registers
- *   idempotently (`POST /provision/register`).
+ * Self-contained single-origin onboarding & automatic resume page.
  */
-export function renderLandingHtml(): string {
+export function renderLandingHtml(opts: LandingOptions = {}): string {
+  const domain = escapeHtml(opts.brandDomain ?? "agentixverse.tech");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -124,7 +130,7 @@ export function renderLandingHtml(): string {
   <main class="card">
     <h1>Agentix Alpha Demo</h1>
     <p class="sub">
-      Launch your isolated browser-bound Agentix workspace on <strong>agentixverse.com</strong>.
+      Launch your isolated browser-bound Agentix workspace on <strong>${domain}</strong>.
     </p>
     <form id="provision-form">
       <label class="field" for="email">Email (for alpha updates &amp; notices)</label>
@@ -328,6 +334,101 @@ export function renderLandingHtml(): string {
       });
 
       void tryAutoResume();
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+/**
+ * Clean dark-theme waking interstitial shown on authenticated HTML navigation
+ * while a sleeping sandbox is resuming.
+ */
+export function renderWakingHtml(opts: LandingOptions = {}): string {
+  const domain = escapeHtml(opts.brandDomain ?? "agentixverse.tech");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Waking Workspace — Agentix</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d12;
+      --card: #131722;
+      --border: #242b3d;
+      --fg: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+    p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .err { color: var(--danger); margin-top: 12px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="spinner" aria-hidden="true"></div>
+    <h1>Waking your workspace…</h1>
+    <p id="msg">Restoring your isolated ${domain} workspace from snapshot.</p>
+    <p id="err" class="err" role="alert"></p>
+  </main>
+  <script>
+    (async function wake() {
+      const errEl = document.getElementById("err");
+      for (let attempt = 0; attempt < 20; attempt++) {
+        try {
+          const res = await fetch("/provision/wake", { method: "POST" });
+          if (res.ok) {
+            window.location.reload();
+            return;
+          }
+          if (res.status === 401) {
+            window.location.reload();
+            return;
+          }
+          if (res.status !== 503) {
+            errEl.textContent = "Could not wake workspace (HTTP " + res.status + "). Retrying…";
+          }
+        } catch {
+          errEl.textContent = "Network error while waking workspace. Retrying…";
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      errEl.textContent = "Workspace took too long to wake. Please refresh the page.";
     })();
   </script>
 </body>

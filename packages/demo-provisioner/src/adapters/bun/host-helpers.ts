@@ -1,22 +1,35 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isRecord, randomHex } from "./crypto";
+import { isRecord, randomHex } from "../../core/crypto";
 
-export interface SpawnOptions {
-  port: number;
-}
-
-export interface SpawnResult {
+export interface LocalRuntimeState {
   port: number;
   dataDir: string;
-  hostToken: string;
   masterKeyPath: string;
 }
 
-export interface WorkspaceSpawner {
-  spawn(workspaceId: string, opts: SpawnOptions): Promise<SpawnResult>;
-  stop(workspaceId: string): Promise<void>;
-  stopAll?(): Promise<void>;
-  cleanup?(workspaceId: string): Promise<void>;
+export function encodeLocalRuntimeState(state: LocalRuntimeState): string {
+  return JSON.stringify(state);
+}
+
+export function parseLocalRuntimeState(raw: string): LocalRuntimeState | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    if (
+      typeof parsed.port !== "number" ||
+      typeof parsed.dataDir !== "string" ||
+      typeof parsed.masterKeyPath !== "string"
+    ) {
+      return null;
+    }
+    return {
+      port: parsed.port,
+      dataDir: parsed.dataDir,
+      masterKeyPath: parsed.masterKeyPath,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**

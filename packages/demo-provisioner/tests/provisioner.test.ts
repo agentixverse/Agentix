@@ -3,23 +3,24 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  buildHostEnv,
+  encodeLocalRuntimeState,
+  parseLocalRuntimeState,
+} from "../src/adapters/bun/host-helpers";
+import { PortAllocator } from "../src/adapters/bun/port-allocator";
+import { LocalWorkspaceRuntime } from "../src/adapters/bun/runtime-local";
+import { SystemdWorkspaceRuntime } from "../src/adapters/bun/runtime-systemd";
+import { createProvisionerServer, type ProvisionerServer } from "../src/adapters/bun/server";
+import { SqliteWorkspaceStore } from "../src/adapters/bun/store-sqlite";
+import {
   base64ToBytes,
   bytesToBase64,
   canonicalizePublicKeyJwk,
   type EcP256PublicJwk,
   verifyEcdsaP256,
-} from "../src/crypto";
-import { ProvisionerDb } from "../src/db";
-import { createProvisionerServer, type ProvisionerServer } from "../src/index";
-import {
-  buildHostEnv,
-  type SpawnOptions,
-  type SpawnResult,
-  type WorkspaceSpawner,
-} from "../src/spawner";
-import { LocalWorkspaceSpawner } from "../src/spawner-local";
-import { SystemdWorkspaceSpawner } from "../src/spawner-systemd";
-import { HttpError, WorkspaceManager } from "../src/workspaces";
+} from "../src/core/crypto";
+import { HttpError, WorkspaceManager } from "../src/core/manager";
+import type { RuntimeHandle, WorkspaceRuntime } from "../src/core/ports";
 
 interface TestProfile {
   privateKey: CryptoKey;
@@ -99,64 +100,82 @@ describe("demo-provisioner unit tests", () => {
         PROVISIONER_SECRET: "must-not-leak",
         UNRELATED_SECRET: "must-not-leak",
       },
-      { AGENTIX_PORT: "0" },
+      { AGENTIX_PORT: "18000" },
     );
     expect(env.PATH).toBe("/usr/bin");
     expect(env.AGENTIX_MODEL).toBe("gpt-5");
     expect(env.AGENTIX_DEMO_MAX_TRADES).toBe("5");
     expect(env.AGENTIX_THREAD_UNISWAP_COINMARKETCAP_API_KEY).toBe("cmc-key");
-    expect(env.AGENTIX_PORT).toBe("0");
+    expect(env.AGENTIX_PORT).toBe("18000");
     expect(env.PROVISIONER_SECRET).toBeUndefined();
     expect(env.UNRELATED_SECRET).toBeUndefined();
   });
 
   test("register validation, concurrent idempotency, capacity 503, and challenge replay rejection", async () => {
-    const db = new ProvisionerDb(":memory:");
-    let spawnCount = 0;
-    const fakeSpawner: WorkspaceSpawner = {
-      async spawn(workspaceId: string, opts: SpawnOptions): Promise<SpawnResult> {
-        spawnCount++;
+    const store = new SqliteWorkspaceStore(":memory:");
+    let createCount = 0;
+    let resumeCount = 0;
+    const fakeRuntime: WorkspaceRuntime = {
+      async create(workspaceId: string): Promise<RuntimeHandle> {
+        createCount++;
         await Bun.sleep(20);
-        return {
-          port: opts.port,
+        const port = 28000 + createCount;
+        const runtimeState = encodeLocalRuntimeState({
+          port,
           dataDir: `/tmp/fake-ws-${workspaceId}`,
-          hostToken: `tok-${workspaceId}`,
           masterKeyPath: `/tmp/fake-key-${workspaceId}`,
+        });
+        const hostToken = `tok-${workspaceId}`;
+        return {
+          runtimeState,
+          hostToken,
+          upstream: { baseUrl: `http://127.0.0.1:${port}`, hostToken },
         };
       },
-      async stop() {},
+      async resume(workspaceId: string, runtimeState: string): Promise<RuntimeHandle> {
+        resumeCount++;
+        const parsed = parseLocalRuntimeState(runtimeState)!;
+        const hostToken = `tok-${workspaceId}`;
+        return {
+          runtimeState,
+          hostToken,
+          upstream: { baseUrl: `http://127.0.0.1:${parsed.port}`, hostToken },
+        };
+      },
+      resolveUpstream(runtimeState: string, hostToken: string) {
+        const parsed = parseLocalRuntimeState(runtimeState);
+        if (!parsed) return null;
+        return { baseUrl: `http://127.0.0.1:${parsed.port}`, hostToken };
+      },
+      async destroy() {},
     };
 
     const manager = new WorkspaceManager({
-      db,
-      spawner: fakeSpawner,
+      store,
+      runtime: fakeRuntime,
       maxWorkspaces: 1,
-      portStart: 28000,
-      portEnd: 28010,
     });
 
     const p1 = await createProfile();
     const p2 = await createProfile();
 
-    // Missing alphaConsent -> 400
     await expect(
       manager.register({ email: "a@example.com", publicKeyJwk: p1.publicKeyJwk, alphaConsent: false }),
     ).rejects.toMatchObject({ status: 400 });
 
-    // Invalid email -> 400
     await expect(
       manager.register({ email: "not-an-email", publicKeyJwk: p1.publicKeyJwk, alphaConsent: true }),
     ).rejects.toMatchObject({ status: 400 });
 
-    // Concurrent double-register with same key -> single-flight, 1 spawn, same workspaceId
+    // Concurrent double-register with same key -> single-flight, 1 create, same workspaceId
     const [r1, r2] = await Promise.all([
       manager.register({ email: "a@example.com", publicKeyJwk: p1.publicKeyJwk, alphaConsent: true }),
       manager.register({ email: "a@example.com", publicKeyJwk: p1.publicKeyJwk, alphaConsent: true }),
     ]);
     expect(r1.workspaceId).toBe(r2.workspaceId);
-    expect(spawnCount).toBe(1);
+    expect(createCount).toBe(1);
 
-    // Repeat register -> idempotent resume (ensureRunning called on existing ws), same workspaceId
+    // Repeat register -> idempotent resume (ensureRunning called), same workspaceId
     const r3 = await manager.register({
       email: "a@example.com",
       publicKeyJwk: p1.publicKeyJwk,
@@ -164,7 +183,8 @@ describe("demo-provisioner unit tests", () => {
     });
     expect(r3.workspaceId).toBe(r1.workspaceId);
     expect(r3.resumed).toBe(true);
-    expect(spawnCount).toBe(2);
+    expect(createCount).toBe(1);
+    expect(resumeCount).toBe(1);
 
     // Capacity cap (maxWorkspaces=1) -> 503
     try {
@@ -181,23 +201,25 @@ describe("demo-provisioner unit tests", () => {
     }
 
     // Challenge sign + single-use replay rejection
-    const ch = manager.createChallenge({ publicKeyJwk: p1.publicKeyJwk });
+    const ch = await manager.createChallenge({ publicKeyJwk: p1.publicKeyJwk });
     const sigB64 = await signNonceB64(p1, ch.nonceB64);
     const sess = await manager.createSession({ challengeId: ch.challengeId, signatureB64: sigB64 });
     expect(sess.workspaceId).toBe(r1.workspaceId);
 
-    // Replaying the same challenge must fail with 401
     await expect(
       manager.createSession({ challengeId: ch.challengeId, signatureB64: sigB64 }),
     ).rejects.toMatchObject({ status: 401 });
 
-    db.close();
+    store.close();
   });
 });
 
 describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)", () => {
   const rootDir = mkdtempSync(join(tmpdir(), "agx-prov-e2e-"));
-  const spawner = new LocalWorkspaceSpawner({
+  const store = new SqliteWorkspaceStore(join(rootDir, "provisioner.db"));
+  const ports = new PortAllocator({ store, portStart: 18500, portEnd: 18550 });
+  const runtime = new LocalWorkspaceRuntime({
+    ports,
     workspacesDir: join(rootDir, "workspaces"),
     keysDir: join(rootDir, "keys"),
     startupTimeoutMs: 30_000,
@@ -210,7 +232,7 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
     if (prov) {
       await prov.stop();
     }
-    expect(spawner.activeProcessCount()).toBe(0);
+    expect(runtime.activeProcessCount()).toBe(0);
     rmSync(rootDir, { recursive: true, force: true });
   });
 
@@ -220,14 +242,13 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       prov = createProvisionerServer({
         port: 0,
         hostname: "127.0.0.1",
-        dbPath: join(rootDir, "provisioner.db"),
-        spawner,
+        store,
+        runtime,
         maxWorkspaces: 4,
-        reaperIntervalMs: 0, // Triggered explicitly in test.
+        reaperIntervalMs: 0,
       });
       baseUrl = `http://127.0.0.1:${prov.server.port}`;
 
-      // Unauthenticated HTML navigation gets landing page; API call gets 401.
       const landingRes = await fetch(`${baseUrl}/`, {
         headers: { Accept: "text/html" },
       });
@@ -239,7 +260,6 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       });
       expect(unauthApi.status).toBe(401);
 
-      // Helper to register + challenge-sign a profile and return { workspaceId, cookie }.
       const onboard = async (email: string, profile: TestProfile) => {
         const regRes = await fetch(`${baseUrl}/provision/register`, {
           method: "POST",
@@ -275,7 +295,7 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       // 1. Profile A registers + signs challenge -> /__demo/session 200 -> creates Paper sector -> opens live SSE
       const profileA = await createProfile();
       const sessionA = await onboard("alice@example.com", profileA);
-      expect(spawner.activeProcessCount()).toBe(1);
+      expect(runtime.activeProcessCount()).toBe(1);
 
       const demoSessA = await fetch(`${baseUrl}/__demo/session`, {
         headers: { Cookie: sessionA.cookie, Accept: "application/json" },
@@ -285,7 +305,6 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       expect(demoSessBodyA.state).toBe("active");
       expect(demoSessBodyA.workspaceId).toBe(sessionA.workspaceId);
 
-      // Create a Paper sector WITHOUT passing any host bearer token (proxy injects it!).
       const createSectorA = await fetch(`${baseUrl}/sectors`, {
         method: "POST",
         headers: {
@@ -304,7 +323,7 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       const sectorA = (await createSectorA.json()) as { id: number };
       expect(typeof sectorA.id).toBe("number");
 
-      // Open real SSE stream on Profile A's sector and verify immediate `: connected` frame (zero buffering).
+      // Open real SSE stream on Profile A's sector and verify immediate `: connected` frame
       const sseAbort = new AbortController();
       const sseRes = await fetch(`${baseUrl}/sectors/${sectorA.id}/stream`, {
         headers: {
@@ -325,16 +344,14 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       const profileB = await createProfile();
       const sessionB = await onboard("bob@example.com", profileB);
       expect(sessionB.workspaceId).not.toBe(sessionA.workspaceId);
-      expect(spawner.activeProcessCount()).toBe(2);
+      expect(runtime.activeProcessCount()).toBe(2);
 
       const sectorsBRes = await fetch(`${baseUrl}/sectors`, {
         headers: { Cookie: sessionB.cookie, Accept: "application/json" },
       });
       expect(sectorsBRes.status).toBe(200);
-      const sectorsB = (await sectorsBRes.json()) as unknown[];
-      expect(sectorsB).toHaveLength(0);
+      expect(await sectorsBRes.json()).toEqual([]);
 
-      // Profile A still sees its sector.
       const sectorsARes = await fetch(`${baseUrl}/sectors`, {
         headers: { Cookie: sessionA.cookie, Accept: "application/json" },
       });
@@ -342,7 +359,7 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       const sectorsA = (await sectorsARes.json()) as Array<{ id: number }>;
       expect(sectorsA.some((s) => s.id === sectorA.id)).toBe(true);
 
-      // 3. Repeat / concurrent register with Profile A's key returns the SAME workspace ID (no 3rd host!).
+      // 3. Repeat register with Profile A's key returns the SAME workspace ID (no 3rd host!)
       const repeatRegRes = await fetch(`${baseUrl}/provision/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -356,25 +373,25 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       const repeatReg = (await repeatRegRes.json()) as { workspaceId: string; resumed: boolean };
       expect(repeatReg.workspaceId).toBe(sessionA.workspaceId);
       expect(repeatReg.resumed).toBe(true);
-      expect(spawner.activeProcessCount()).toBe(2);
+      expect(runtime.activeProcessCount()).toBe(2);
 
-      // 4. Expire Profile A (advance DB expires_at into the past + trigger reaper tick)
-      const wsABefore = prov.db.getWorkspaceById(sessionA.workspaceId)!;
-      expect(existsSync(wsABefore.data_dir)).toBe(true);
-      expect(existsSync(wsABefore.master_key_path)).toBe(true);
+      // 4. Expire Profile A -> reaped cleanly while Profile B stays alive
+      const wsABefore = (await prov.store.getWorkspaceById(sessionA.workspaceId))!;
+      const rsA = parseLocalRuntimeState(wsABefore.runtimeState)!;
+      expect(existsSync(rsA.dataDir)).toBe(true);
+      expect(existsSync(rsA.masterKeyPath)).toBe(true);
 
-      prov.db.db
+      prov.store.db
         .query(`UPDATE workspaces SET expires_at = $past WHERE id = $id`)
         .run({ $past: Date.now() - 1000, $id: sessionA.workspaceId });
 
       const reaped = await prov.reapNow();
       expect(reaped).toBe(1);
-      expect(spawner.activeProcessCount()).toBe(1);
-      expect(existsSync(wsABefore.data_dir)).toBe(false);
-      expect(existsSync(wsABefore.master_key_path)).toBe(false);
-      expect(prov.db.getWorkspaceById(sessionA.workspaceId)).toBeNull();
+      expect(runtime.activeProcessCount()).toBe(1);
+      expect(existsSync(rsA.dataDir)).toBe(false);
+      expect(existsSync(rsA.masterKeyPath)).toBe(false);
+      expect(await prov.store.getWorkspaceById(sessionA.workspaceId)).toBeNull();
 
-      // Profile A HTML navigation gets landing page (never host shell); API gets 401.
       const expiredHtml = await fetch(`${baseUrl}/`, {
         headers: { Cookie: sessionA.cookie, Accept: "text/html" },
       });
@@ -386,7 +403,6 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
       });
       expect(expiredApi.status).toBe(401);
 
-      // Profile B's workspace & API stay 100% alive and unaffected!
       const stillAliveB = await fetch(`${baseUrl}/sectors`, {
         headers: { Cookie: sessionB.cookie, Accept: "application/json" },
       });
@@ -397,27 +413,50 @@ describe("demo-provisioner real E2E (multi-profile isolation, SSE, 3-day expiry)
   );
 });
 
-describe("fixed-port allocation & SystemdWorkspaceSpawner unit tests", () => {
+describe("fixed-port allocation & SystemdWorkspaceRuntime unit tests", () => {
   test("allocates distinct fixed ports within range and reuses freed port after reap", async () => {
-    const db = new ProvisionerDb(":memory:");
-    const fakeSpawner: WorkspaceSpawner = {
-      async spawn(workspaceId: string, opts: SpawnOptions): Promise<SpawnResult> {
+    const store = new SqliteWorkspaceStore(":memory:");
+    const ports = new PortAllocator({ store, portStart: 28100, portEnd: 28105 });
+    const fakeRuntime: WorkspaceRuntime = {
+      async create(workspaceId: string): Promise<RuntimeHandle> {
+        const port = await ports.allocate();
+        try {
+          const runtimeState = encodeLocalRuntimeState({
+            port,
+            dataDir: `/tmp/nonexistent-ws-${workspaceId}`,
+            masterKeyPath: `/tmp/nonexistent-key-${workspaceId}`,
+          });
+          const hostToken = `tok-${workspaceId}`;
+          return {
+            runtimeState,
+            hostToken,
+            upstream: { baseUrl: `http://127.0.0.1:${port}`, hostToken },
+          };
+        } finally {
+          ports.release(port);
+        }
+      },
+      async resume(workspaceId: string, runtimeState: string): Promise<RuntimeHandle> {
+        const parsed = parseLocalRuntimeState(runtimeState)!;
+        const hostToken = `tok-${workspaceId}`;
         return {
-          port: opts.port,
-          dataDir: `/tmp/nonexistent-ws-${workspaceId}`,
-          hostToken: `tok-${workspaceId}`,
-          masterKeyPath: `/tmp/nonexistent-key-${workspaceId}`,
+          runtimeState,
+          hostToken,
+          upstream: { baseUrl: `http://127.0.0.1:${parsed.port}`, hostToken },
         };
       },
-      async stop() {},
+      resolveUpstream(runtimeState: string, hostToken: string) {
+        const parsed = parseLocalRuntimeState(runtimeState);
+        if (!parsed) return null;
+        return { baseUrl: `http://127.0.0.1:${parsed.port}`, hostToken };
+      },
+      async destroy() {},
     };
 
     const manager = new WorkspaceManager({
-      db,
-      spawner: fakeSpawner,
+      store,
+      runtime: fakeRuntime,
       maxWorkspaces: 4,
-      portStart: 28100,
-      portEnd: 28105,
     });
 
     const p1 = await createProfile();
@@ -435,16 +474,17 @@ describe("fixed-port allocation & SystemdWorkspaceSpawner unit tests", () => {
       alphaConsent: true,
     });
 
-    const ws1 = db.getWorkspaceById(r1.workspaceId)!;
-    const ws2 = db.getWorkspaceById(r2.workspaceId)!;
-    expect(ws1.port).toBeGreaterThanOrEqual(28100);
-    expect(ws1.port).toBeLessThanOrEqual(28105);
-    expect(ws2.port).toBeGreaterThanOrEqual(28100);
-    expect(ws2.port).toBeLessThanOrEqual(28105);
-    expect(ws1.port).not.toBe(ws2.port);
+    const ws1 = (await store.getWorkspaceById(r1.workspaceId))!;
+    const ws2 = (await store.getWorkspaceById(r2.workspaceId))!;
+    const port1 = parseLocalRuntimeState(ws1.runtimeState)!.port;
+    const port2 = parseLocalRuntimeState(ws2.runtimeState)!.port;
+    expect(port1).toBeGreaterThanOrEqual(28100);
+    expect(port1).toBeLessThanOrEqual(28105);
+    expect(port2).toBeGreaterThanOrEqual(28100);
+    expect(port2).toBeLessThanOrEqual(28105);
+    expect(port1).not.toBe(port2);
 
-    // Expire and reap ws1 -> its port is freed and reused by ws3.
-    db.db
+    store.db
       .query(`UPDATE workspaces SET expires_at = $past WHERE id = $id`)
       .run({ $past: Date.now() - 1000, $id: ws1.id });
     expect(await manager.reapExpired()).toBe(1);
@@ -454,14 +494,15 @@ describe("fixed-port allocation & SystemdWorkspaceSpawner unit tests", () => {
       publicKeyJwk: p3.publicKeyJwk,
       alphaConsent: true,
     });
-    const ws3 = db.getWorkspaceById(r3.workspaceId)!;
-    expect(ws3.port).toBe(ws1.port);
+    const ws3 = (await store.getWorkspaceById(r3.workspaceId))!;
+    expect(parseLocalRuntimeState(ws3.runtimeState)!.port).toBe(port1);
 
-    db.close();
+    store.close();
   });
 
-  test("SystemdWorkspaceSpawner writes per-workspace AGENTIX_PORT env, preserves master key, and cleans up", async () => {
+  test("SystemdWorkspaceRuntime writes per-workspace AGENTIX_PORT env, preserves master key, and cleans up", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "agx-systemd-unit-"));
+    const store = new SqliteWorkspaceStore(":memory:");
     try {
       const workspacesDir = join(tmp, "workspaces");
       const keysDir = join(tmp, "keys");
@@ -473,8 +514,10 @@ describe("fixed-port allocation & SystemdWorkspaceSpawner unit tests", () => {
 
       let unitActive = false;
       const commands: string[][] = [];
+      const ports = new PortAllocator({ store, portStart: 18421, portEnd: 18425 });
 
-      const spawner = new SystemdWorkspaceSpawner({
+      const runtime = new SystemdWorkspaceRuntime({
+        ports,
         workspacesDir,
         keysDir,
         envDir,
@@ -497,27 +540,30 @@ describe("fixed-port allocation & SystemdWorkspaceSpawner unit tests", () => {
         probeReady: async () => unitActive,
       });
 
-      const first = await spawner.spawn(wsId, { port: 18421 });
-      expect(first.port).toBe(18421);
+      const first = await runtime.create(wsId);
+      const rsFirst = parseLocalRuntimeState(first.runtimeState)!;
+      expect(rsFirst.port).toBe(18421);
       expect(first.hostToken).toBe("tok-systemd-123");
 
       const envPath = join(envDir, `${wsId}.env`);
       expect(readFileSync(envPath, "utf8")).toBe("AGENTIX_PORT=18421\n");
 
-      const firstKey = readFileSync(first.masterKeyPath, "utf8").trim();
+      const firstKey = readFileSync(rsFirst.masterKeyPath, "utf8").trim();
       expect(firstKey.length).toBe(64);
 
-      // Simulate restart: unit becomes inactive, spawn again -> master key MUST NOT change.
+      // Simulate restart: unit becomes inactive, resume -> master key MUST NOT change.
       unitActive = false;
-      const second = await spawner.spawn(wsId, { port: 18421 });
-      expect(second.port).toBe(18421);
-      expect(readFileSync(second.masterKeyPath, "utf8").trim()).toBe(firstKey);
+      const second = await runtime.resume(wsId, first.runtimeState);
+      const rsSecond = parseLocalRuntimeState(second.runtimeState)!;
+      expect(rsSecond.port).toBe(18421);
+      expect(readFileSync(rsSecond.masterKeyPath, "utf8").trim()).toBe(firstKey);
 
-      // Cleanup removes per-workspace .env file.
-      await spawner.cleanup(wsId);
+      // destroy removes per-workspace .env file, dataDir, and master key.
+      await runtime.destroy(wsId, first.runtimeState);
       expect(existsSync(envPath)).toBe(false);
       expect(commands.some((c) => c[1] === "start")).toBe(true);
     } finally {
+      store.close();
       rmSync(tmp, { recursive: true, force: true });
     }
   });
@@ -530,15 +576,15 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
   const keysDir = join(rootDir, "keys");
 
   let activeProv: ProvisionerServer | null = null;
-  let activeSpawner: LocalWorkspaceSpawner | null = null;
+  let activeRuntime: LocalWorkspaceRuntime | null = null;
 
   afterAll(async () => {
     if (activeProv) {
       await activeProv.stop();
       activeProv = null;
     }
-    if (activeSpawner) {
-      expect(activeSpawner.activeProcessCount()).toBe(0);
+    if (activeRuntime) {
+      expect(activeRuntime.activeProcessCount()).toBe(0);
     }
     rmSync(rootDir, { recursive: true, force: true });
   });
@@ -546,26 +592,26 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
   test(
     "recovers from SIGKILL crash on same fixed port + master key, and recovers active workspaces across provisioner restart",
     async () => {
-      const spawner1 = new LocalWorkspaceSpawner({
+      const store1 = new SqliteWorkspaceStore(dbPath);
+      const ports1 = new PortAllocator({ store: store1, portStart: 18600, portEnd: 18650 });
+      const runtime1 = new LocalWorkspaceRuntime({
+        ports: ports1,
         workspacesDir,
         keysDir,
         startupTimeoutMs: 30_000,
       });
-      activeSpawner = spawner1;
+      activeRuntime = runtime1;
       const prov1 = createProvisionerServer({
         port: 0,
         hostname: "127.0.0.1",
-        dbPath,
-        spawner: spawner1,
+        store: store1,
+        runtime: runtime1,
         maxWorkspaces: 4,
-        portStart: 18600,
-        portEnd: 18650,
         reaperIntervalMs: 0,
       });
       activeProv = prov1;
       const baseUrl1 = `http://127.0.0.1:${prov1.server.port}`;
 
-      // Onboard Alice
       const profileA = await createProfile();
       const regRes = await fetch(`${baseUrl1}/provision/register`, {
         method: "POST",
@@ -594,7 +640,6 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
       expect(sessRes.status).toBe(200);
       const cookieA = extractCookiePair(sessRes.headers.get("set-cookie"));
 
-      // Create a Paper sector
       const createRes = await fetch(`${baseUrl1}/sectors`, {
         method: "POST",
         headers: { Cookie: cookieA, "Content-Type": "application/json" },
@@ -607,20 +652,20 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
       expect(createRes.status).toBe(201);
       const sector = (await createRes.json()) as { id: number };
 
-      const wsBefore = prov1.db.getWorkspaceById(reg.workspaceId)!;
-      expect(wsBefore.port).toBeGreaterThanOrEqual(18600);
-      expect(wsBefore.port).toBeLessThanOrEqual(18650);
-      const masterKeyBefore = readFileSync(wsBefore.master_key_path, "utf8").trim();
+      const wsBefore = (await prov1.store.getWorkspaceById(reg.workspaceId))!;
+      const rsBefore = parseLocalRuntimeState(wsBefore.runtimeState)!;
+      expect(rsBefore.port).toBeGreaterThanOrEqual(18600);
+      expect(rsBefore.port).toBeLessThanOrEqual(18650);
+      const masterKeyBefore = readFileSync(rsBefore.masterKeyPath, "utf8").trim();
 
       // 1. SIGKILL the workspace's host-old child process directly
-      const pidBefore = spawner1.getPid(reg.workspaceId);
+      const pidBefore = runtime1.getPid(reg.workspaceId);
       expect(pidBefore).not.toBeNull();
       process.kill(pidBefore!, "SIGKILL");
-      // Wait briefly for OS to reap killed process
-      for (let i = 0; i < 30 && spawner1.getPid(reg.workspaceId) !== null; i++) {
+      for (let i = 0; i < 30 && runtime1.getPid(reg.workspaceId) !== null; i++) {
         await Bun.sleep(50);
       }
-      expect(spawner1.getPid(reg.workspaceId)).toBeNull();
+      expect(runtime1.getPid(reg.workspaceId)).toBeNull();
 
       // Next authenticated request automatically restarts workspace on the EXACT same fixed port
       const afterCrashRes = await fetch(`${baseUrl1}/sectors`, {
@@ -630,48 +675,59 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
       const sectorsAfterCrash = (await afterCrashRes.json()) as Array<{ id: number }>;
       expect(sectorsAfterCrash.some((s) => s.id === sector.id)).toBe(true);
 
-      const wsAfterCrash = prov1.db.getWorkspaceById(reg.workspaceId)!;
-      expect(wsAfterCrash.port).toBe(wsBefore.port);
-      expect(readFileSync(wsAfterCrash.master_key_path, "utf8").trim()).toBe(masterKeyBefore);
-      expect(spawner1.getPid(reg.workspaceId)).not.toBe(pidBefore);
+      const wsAfterCrash = (await prov1.store.getWorkspaceById(reg.workspaceId))!;
+      const rsAfterCrash = parseLocalRuntimeState(wsAfterCrash.runtimeState)!;
+      expect(rsAfterCrash.port).toBe(rsBefore.port);
+      expect(readFileSync(rsAfterCrash.masterKeyPath, "utf8").trim()).toBe(masterKeyBefore);
+      expect(runtime1.getPid(reg.workspaceId)).not.toBe(pidBefore);
 
       // 2. Provisioner restart / server reboot recovery
-      // Insert an already-expired workspace row into SQLite before shutting down prov1.
       const expiredDataDir = join(workspacesDir, "deadbeef00000001");
       const expiredKeyPath = join(keysDir, "deadbeef00000001");
       mkdirSync(expiredDataDir, { recursive: true });
       writeFileSync(expiredKeyPath, "0".repeat(64));
-      prov1.db.insertWorkspace({
+      await prov1.store.insertWorkspace({
         id: "deadbeef00000001",
         email: "expired@example.com",
-        public_key_jwk: JSON.stringify({ crv: "P-256", kty: "EC", x: "x".repeat(43), y: "y".repeat(43) }),
-        port: 18649,
-        data_dir: expiredDataDir,
-        host_token: "expired-tok",
-        master_key_path: expiredKeyPath,
-        created_at: Date.now() - 10_000,
-        expires_at: Date.now() - 1_000,
+        publicKeyJwk: JSON.stringify({
+          crv: "P-256",
+          kty: "EC",
+          x: "x".repeat(43),
+          y: "y".repeat(43),
+        }),
+        state: "awake",
+        runtimeState: encodeLocalRuntimeState({
+          port: 18649,
+          dataDir: expiredDataDir,
+          masterKeyPath: expiredKeyPath,
+        }),
+        hostToken: "expired-tok",
+        createdAt: Date.now() - 10_000,
+        expiresAt: Date.now() - 1_000,
+        lastActiveAt: Date.now() - 10_000,
+        startedAt: Date.now() - 10_000,
       });
 
       await prov1.stop();
       activeProv = null;
-      expect(spawner1.activeProcessCount()).toBe(0);
+      expect(runtime1.activeProcessCount()).toBe(0);
 
       // Start prov2 on the SAME dbPath, workspacesDir, keysDir and run recover()
-      const spawner2 = new LocalWorkspaceSpawner({
+      const store2 = new SqliteWorkspaceStore(dbPath);
+      const ports2 = new PortAllocator({ store: store2, portStart: 18600, portEnd: 18650 });
+      const runtime2 = new LocalWorkspaceRuntime({
+        ports: ports2,
         workspacesDir,
         keysDir,
         startupTimeoutMs: 30_000,
       });
-      activeSpawner = spawner2;
+      activeRuntime = runtime2;
       const prov2 = createProvisionerServer({
         port: 0,
         hostname: "127.0.0.1",
-        dbPath,
-        spawner: spawner2,
+        store: store2,
+        runtime: runtime2,
         maxWorkspaces: 4,
-        portStart: 18600,
-        portEnd: 18650,
         reaperIntervalMs: 0,
       });
       activeProv = prov2;
@@ -679,10 +735,10 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
 
       const report = await prov2.recover();
       expect(report).toEqual({ recovered: 1, failed: 0, reaped: 1 });
-      expect(spawner2.activeProcessCount()).toBe(1);
+      expect(runtime2.activeProcessCount()).toBe(1);
       expect(existsSync(expiredDataDir)).toBe(false);
       expect(existsSync(expiredKeyPath)).toBe(false);
-      expect(prov2.db.getWorkspaceById("deadbeef00000001")).toBeNull();
+      expect(await prov2.store.getWorkspaceById("deadbeef00000001")).toBeNull();
 
       // Existing session cookie works immediately against prov2 and returns persisted sector!
       const afterRebootRes = await fetch(`${baseUrl2}/sectors`, {
@@ -691,8 +747,9 @@ describe("demo-provisioner real E2E (crash & reboot recovery)", () => {
       expect(afterRebootRes.status).toBe(200);
       const sectorsAfterReboot = (await afterRebootRes.json()) as Array<{ id: number }>;
       expect(sectorsAfterReboot.some((s) => s.id === sector.id)).toBe(true);
-      expect(prov2.db.getWorkspaceById(reg.workspaceId)!.port).toBe(wsBefore.port);
-      expect(readFileSync(wsBefore.master_key_path, "utf8").trim()).toBe(masterKeyBefore);
+      const wsAfterReboot = (await prov2.store.getWorkspaceById(reg.workspaceId))!;
+      expect(parseLocalRuntimeState(wsAfterReboot.runtimeState)!.port).toBe(rsBefore.port);
+      expect(readFileSync(rsBefore.masterKeyPath, "utf8").trim()).toBe(masterKeyBefore);
     },
     60_000,
   );

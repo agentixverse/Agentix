@@ -347,6 +347,7 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     const token = loadToken(join(config.dataDir, "api.token"));
     server = serve({
+      hostname: config.hostname,
       port: config.port,
       token,
       secrets: () => sb.secrets,
