@@ -324,16 +324,23 @@ function badgeRejectedReason(verdict: ProviderVerdict): string {
     : "The provider badge is not valid on Concordium.";
 }
 
-let purchaseBusy = false;
+let inFlightPurchase: Promise<CycleResult> | null = null;
+const AUTO_BUY_INTERVAL_MS = 5 * 60_000;
 
-/** One purchase at a time, so the clock and a button press can never both pay. Null when one is already running. */
-async function withPurchaseLock<T>(work: () => Promise<T>): Promise<T | null> {
-  if (purchaseBusy) return null;
-  purchaseBusy = true;
+/**
+ * One purchase at a time, so the clock and a button press can never double-pay.
+ * When `join` is true (interactive button), a caller awaits the running purchase instead of bouncing empty.
+ */
+async function withPurchaseLock(work: () => Promise<CycleResult>, join: boolean): Promise<CycleResult | null> {
+  if (inFlightPurchase) {
+    return join ? await inFlightPurchase : null;
+  }
+  const run = work();
+  inFlightPurchase = run;
   try {
-    return await work();
+    return await run;
   } finally {
-    purchaseBusy = false;
+    if (inFlightPurchase === run) inFlightPurchase = null;
   }
 }
 
@@ -542,7 +549,7 @@ export async function verifyProviderView(env: ThreadEnv | undefined, now = Date.
 /** Button: buy one signal now, over x402, after the provider is checked. */
 export async function buySignalView(env: ThreadEnv | undefined, now = Date.now()): Promise<StatusView> {
   try {
-    const result = await withPurchaseLock(() => runCycle(env, now));
+    const result = await withPurchaseLock(() => runCycle(env, now), true);
     if (result === null) {
       return statusView(env, "A purchase is already running. Give it a moment.");
     }
@@ -691,7 +698,11 @@ export default thread({
   async on(room: string, _body: unknown, env: ThreadEnv) {
     if (room !== "clock.1m") return;
     try {
-      await withPurchaseLock(() => runCycle(env, Date.now()));
+      const now = Date.now();
+      const stored = await readStoredSignals(env?.store);
+      const lastTime = stored.at(-1)?.time ?? 0;
+      if (now - lastTime < AUTO_BUY_INTERVAL_MS) return;
+      await withPurchaseLock(() => runCycle(env, now), false);
     } catch (e) {
       console.error(`concordium clock.1m failed: ${errorText(e)}`);
     }
