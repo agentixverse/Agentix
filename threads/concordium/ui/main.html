@@ -1,0 +1,90 @@
+<style>
+  body { margin: 0; padding: 12px; background: var(--agx-background, #0b0d12); color: var(--agx-foreground, #e7e9ee); font-family: var(--agx-font-sans, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  [data-theme="light"] body { background: var(--agx-background, #f6f7f9); color: var(--agx-foreground, #111827); }
+  .pane { padding: 16px; border-radius: var(--agx-radius, 12px); background: var(--agx-card, #141821); border: 1px solid var(--agx-border, #242a37); }
+  [data-theme="light"] .pane { background: var(--agx-card, #ffffff); border-color: var(--agx-border, #e4e7ec); }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { margin: 2px 0 0; font-size: 12px; color: var(--agx-muted-foreground, #8b93a7); }
+  [data-theme="light"] .sub { color: var(--agx-muted-foreground, #6b7280); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--agx-border, #242a37); font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--agx-muted-foreground, #8b93a7); }
+  [data-theme="light"] .pill { border-color: var(--agx-border, #e4e7ec); color: var(--agx-muted-foreground, #6b7280); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--agx-muted-foreground, #5d6679); }
+  .pill[data-state="verified"], .pill[data-state="connected"] { color: var(--agx-primary, #3ddc97); border-color: var(--agx-primary, #3ddc97); }
+  .pill[data-state="verified"] .dot, .pill[data-state="connected"] .dot { background: var(--agx-primary, #3ddc97); }
+  .pill[data-state="rejected"] { color: var(--agx-destructive, #ff6b6b); border-color: var(--agx-destructive, #ff6b6b); }
+  .pill[data-state="rejected"] .dot { background: var(--agx-destructive, #ff6b6b); }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 14px 0 0; font-size: 12px; }
+  dt { color: var(--agx-muted-foreground, #8b93a7); }
+  [data-theme="light"] dt { color: var(--agx-muted-foreground, #6b7280); }
+  dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .mono { font-family: var(--agx-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 11.5px; }
+  .latest { margin-top: 14px; }
+  .latest-card { padding: 12px; border-radius: var(--agx-radius, 10px); border: 1px solid var(--agx-border, #242a37); background: var(--agx-background, #0b0d12); }
+  [data-theme="light"] .latest-card { background: var(--agx-background, #f6f7f9); border-color: var(--agx-border, #e4e7ec); }
+  .kicker { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--agx-muted-foreground, #8b93a7); }
+  .tag { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--agx-border, #242a37); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--agx-muted-foreground, #8b93a7); }
+  .tag[data-state="long"] { color: var(--agx-primary, #3ddc97); border-color: var(--agx-primary, #3ddc97); }
+  .tag[data-state="short"] { color: var(--agx-destructive, #ff6b6b); border-color: var(--agx-destructive, #ff6b6b); }
+  .asset { margin: 10px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; font-size: 13px; color: var(--agx-muted-foreground, #8b93a7); }
+  .metrics strong { color: var(--agx-foreground, #e7e9ee); font-weight: 600; }
+  [data-theme="light"] .metrics strong { color: var(--agx-foreground, #111827); }
+  .reason { margin: 8px 0 0; font-size: 13px; color: var(--agx-muted-foreground, #8b93a7); }
+  .receipt { margin: 10px 0 0; font-size: 12px; color: var(--agx-muted-foreground, #8b93a7); overflow-wrap: anywhere; }
+  .receipt .mono { color: var(--agx-foreground, #e7e9ee); }
+  [data-theme="light"] .receipt .mono { color: var(--agx-foreground, #111827); }
+  .note { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--agx-radius, 10px); background: var(--agx-muted, #1b2030); color: var(--agx-muted-foreground, #aeb6c7); font-size: 13px; }
+  [data-theme="light"] .note { background: var(--agx-muted, #f1f3f6); color: var(--agx-muted-foreground, #4b5563); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button { font: inherit; font-size: 13px; font-weight: 500; line-height: 1; padding: 9px 12px; border-radius: var(--agx-radius, 10px); border: 1px solid var(--agx-border, #242a37); background: var(--agx-muted, #1b2030); color: var(--agx-foreground, #e7e9ee); cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+  [data-theme="light"] button { background: var(--agx-muted, #f1f3f6); color: var(--agx-foreground, #111827); border-color: var(--agx-border, #e4e7ec); }
+  button:hover { background: var(--agx-accent, #252c3f); }
+  [data-theme="light"] button:hover { background: var(--agx-accent, #e5e8ee); }
+  button:focus { outline: 2px solid var(--agx-ring, #7aa2ff); outline-offset: 2px; }
+  button.primary { background: var(--agx-primary, #3ddc97); border-color: var(--agx-primary, #3ddc97); color: var(--agx-primary-foreground, #04150d); }
+  button.primary:hover { background: var(--agx-primary, #3ddc97); }
+</style>
+<section class="pane" aria-label="Concordium signals">
+  <div class="head">
+    <div>
+      <h1>Concordium Signals</h1>
+      <p class="sub">Trading signals bought over x402 from a Concordium-verified provider</p>
+    </div>
+    <span class="pill" data-state="badge_state"><span class="dot"></span><span data-bind="badge_label">Not verified yet</span></span>
+  </div>
+  <div class="row">
+    <span class="pill" data-state="wallet_state"><span class="dot"></span><span data-bind="wallet_label">Connect your platform wallet</span></span>
+  </div>
+  <dl>
+    <dt>Provider badge</dt><dd class="mono" data-bind="provider_badge"></dd>
+    <dt>Provider owner</dt><dd class="mono" data-bind="owner_account"></dd>
+    <dt>Spending account</dt><dd class="mono" data-bind="buyer_account"></dd>
+    <dt>Signal asset</dt><dd data-bind="signal_asset">ETH</dd>
+    <dt>Paid signals</dt><dd data-bind="signal_count">0</dd>
+  </dl>
+  <div class="latest" data-if="has_signal">
+    <div class="latest-card">
+      <div class="kicker">
+        <span>Latest paid signal</span>
+        <span class="tag" data-state="latest_bias"><span data-bind="latest_bias"></span></span>
+      </div>
+      <p class="asset" data-bind="latest_asset"></p>
+      <p class="metrics">
+        <span>Price <strong data-bind="latest_price"></strong></span>
+        <span>Confidence <strong data-bind="latest_confidence"></strong></span>
+      </p>
+      <p class="reason" data-bind="latest_reason"></p>
+      <p class="receipt">Payment tx <span class="mono" data-bind="latest_tx"></span></p>
+      <p class="receipt">Receipt <span class="mono" data-bind="latest_explorer"></span></p>
+    </div>
+  </div>
+  <p class="note" role="status" data-bind="status_note">Checking the signal provider…</p>
+  <div class="actions">
+    <button type="button" data-ask="tool:verify_provider">Verify Provider Badge</button>
+    <button type="button" class="primary" data-ask="tool:buy_signal">Buy Signal Now (x402)</button>
+    <button type="button" data-ask="connect">Platform Wallet</button>
+    <button type="button" data-ask="download:export_audit">Export EU AI Act Audit</button>
+  </div>
+</section>

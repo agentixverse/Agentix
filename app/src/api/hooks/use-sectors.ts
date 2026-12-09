@@ -232,6 +232,11 @@ export function useSectorStream(
             signal: controller.signal,
           });
 
+          if (res.status === 404) {
+            // The sector is gone (deleted, or a stale id from another session): stop, and let the list settle the choice.
+            void queryClient.invalidateQueries({ queryKey: ["sectors"] });
+            return;
+          }
           if (!res.ok || !res.body) {
             throw new Error(`SSE HTTP ${res.status}`);
           }

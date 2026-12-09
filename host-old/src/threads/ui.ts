@@ -4,7 +4,9 @@ import * as csstree from "css-tree";
 import { Refusal } from "../tradespace/errors";
 import type { Files } from "./releases";
 
-type UiManifest = { name: string; hosts?: string[]; ui?: Record<string, unknown> };
+type UiManifest = { name: string; hosts?: string[]; ui?: Record<string, unknown>; tools?: Record<string, unknown> };
+
+const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
 
 const MAX_BYTES = 64 * 1024;
 const MAX_DEPTH = 60;
@@ -84,11 +86,25 @@ export interface PanelSpec {
   html: string;
   title: string;
   help_url?: string;
+  /** A tool of the thread's own (`manifest.tools`) the app calls once when the panel opens, to fill it. */
+  init?: string;
 }
 
 export interface CheckedPanel {
   canonicalHtml: string;
   srcdoc: string;
+}
+
+/** `data-ask` names an action: a plain key such as `connect`, or `tool:<name>` / `download:<name>` (panels.mdx, "Asks"). */
+function assertSafeAsk(raw: string) {
+  const value = raw.trim();
+  const colon = value.indexOf(":");
+  if (colon < 0) return assertSafeKey("data-ask", value);
+  const verb = value.slice(0, colon);
+  const name = value.slice(colon + 1);
+  if ((verb !== "tool" && verb !== "download") || !TOOL_NAME.test(name) || FORBIDDEN_KEYS.has(name)) {
+    throw new Refusal(400, `panel attribute data-ask has invalid action "${raw}"`);
+  }
 }
 
 function assertSafeKey(attr: string, raw: string) {
@@ -216,9 +232,10 @@ function walkHtml(
       if (name === "type" && (tag !== "button" || attr.value.toLowerCase() !== "button")) {
         throw new Refusal(400, `panel HTML forbids type="${attr.value}" on <${tag}>`);
       }
-      if (name === "data-bind" || name === "data-state" || name === "data-if" || name === "data-ask") {
+      if (name === "data-bind" || name === "data-state" || name === "data-if") {
         assertSafeKey(name, attr.value);
       }
+      if (name === "data-ask") assertSafeAsk(attr.value);
     }
   }
 
@@ -358,7 +375,7 @@ export function resolvePanelPath(relPath: string): string {
   return relPath;
 }
 
-export function parsePanelSpec(raw: unknown, slot: string, allowedHosts?: string[]): PanelSpec {
+export function parsePanelSpec(raw: unknown, slot: string, allowedHosts?: string[], toolNames?: readonly string[]): PanelSpec {
   if (!raw || typeof raw !== "object") {
     throw new Refusal(400, `ui.${slot} must be an object`);
   }
@@ -400,7 +417,17 @@ export function parsePanelSpec(raw: unknown, slot: string, allowedHosts?: string
     }
     help_url = parsed.href;
   }
-  return { html, title: obj.title.trim(), ...(help_url ? { help_url } : {}) };
+  let init: string | undefined;
+  if (obj.init !== undefined) {
+    if (typeof obj.init !== "string" || !TOOL_NAME.test(obj.init)) {
+      throw new Refusal(400, `ui.${slot}.init must be a tool name`);
+    }
+    if (toolNames && !toolNames.includes(obj.init)) {
+      throw new Refusal(400, `ui.${slot}.init names ${obj.init}, which isn't one of the thread's own tools`);
+    }
+    init = obj.init;
+  }
+  return { html, title: obj.title.trim(), ...(help_url ? { help_url } : {}), ...(init ? { init } : {}) };
 }
 
 /** Validate all declared `manifest.ui` panels against the allow-list AST checker. */
@@ -408,7 +435,7 @@ export function checkReleaseUi(manifest: UiManifest, files: Files): void {
   const ui = manifest.ui;
   if (!ui || typeof ui !== "object") return;
   for (const [slot, raw] of Object.entries(ui)) {
-    const spec = parsePanelSpec(raw, slot, manifest.hosts);
+    const spec = parsePanelSpec(raw, slot, manifest.hosts, Object.keys(manifest.tools ?? {}));
     const bytes = files[spec.html];
     if (!bytes) {
       throw new Refusal(400, `ui.${slot} references missing file "${spec.html}"`);
@@ -423,12 +450,12 @@ export function serveReleasePanel(
   files: Files,
   hash: string,
   slot: string,
-): { title: string; slot: string; srcdoc: string; hash: string; help_url?: string } {
+): { title: string; slot: string; srcdoc: string; hash: string; help_url?: string; init?: string } {
   const ui = manifest.ui as Record<string, unknown> | undefined;
   if (!ui || !Object.hasOwn(ui, slot)) {
     throw new Refusal(404, `thread ${manifest.name} has no ui.${slot} panel`);
   }
-  const spec = parsePanelSpec(ui[slot], slot, manifest.hosts);
+  const spec = parsePanelSpec(ui[slot], slot, manifest.hosts, Object.keys(manifest.tools ?? {}));
   const bytes = files[spec.html];
   if (!bytes) {
     throw new Refusal(404, `panel file "${spec.html}" is missing from release`);
@@ -440,5 +467,6 @@ export function serveReleasePanel(
     srcdoc: checked.srcdoc,
     hash,
     ...(spec.help_url ? { help_url: spec.help_url } : {}),
+    ...(spec.init ? { init: spec.init } : {}),
   };
 }

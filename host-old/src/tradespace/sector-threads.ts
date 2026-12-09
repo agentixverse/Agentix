@@ -97,6 +97,8 @@ export type SectorThread = {
   installed_at: number | null;
   instance_id: number | null;
   release: Release;
+  /** Why this sector can't install it, or null: an installed row is never refused. */
+  incompatible_reason: string | null;
   used_by: { orbs: number[]; deployments: number[] };
 };
 
@@ -114,19 +116,28 @@ export function sectorDataInstanceId(db: Database, sectorId: number, name: strin
 }
 
 function rowOf(db: Database, sectorId: number, release: Release): SectorThread {
+  const mode = getSector(db, sectorId).mode;
   const r = db.query("SELECT installed_at FROM sector_threads WHERE sector_id = ? AND name = ? AND state = 'installed'").get(sectorId, release.name) as { installed_at: number } | null;
   const kind = kindOf(release.manifest);
   const instance_id = r && kind !== "network" ? sectorDataInstanceId(db, sectorId, release.name) : null;
-  return { name: release.name, kind, installed: !!r, installed_at: r?.installed_at ?? null, instance_id, release, used_by: usedBy(db, sectorId, release.name) };
+  return {
+    name: release.name,
+    kind,
+    installed: !!r,
+    installed_at: r?.installed_at ?? null,
+    instance_id,
+    release,
+    incompatible_reason: r ? null : sectorThreadModeProblem(release.manifest, mode),
+    used_by: usedBy(db, sectorId, release.name),
+  };
 }
 
-/** One row per thread name compatible with this sector's mode (plus any already installed row so legacy mismatches can still be uninstalled). */
+/** One row per installed thread name, each saying why this sector can't install it (`incompatible_reason`), or null. */
 export function listSectorThreads(db: Database, sectorId: number): SectorThread[] {
-  const sector = getSector(db, sectorId);
+  getSector(db, sectorId);
   return installedReleases(db)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .map((r) => rowOf(db, sectorId, r))
-    .filter((row) => row.installed || sectorThreadModeProblem(row.release.manifest, sector.mode) === null);
+    .map((r) => rowOf(db, sectorId, r));
 }
 
 function releaseNamed(db: Database, name: string): Release {

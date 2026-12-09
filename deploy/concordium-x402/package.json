@@ -1,0 +1,23 @@
+{
+  "name": "@agentix/concordium-x402",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "bun build src/server.ts src/register.ts src/audit-export.ts --outdir dist --target bun --external @concordium/rust-bindings --external @grpc/grpc-js",
+    "start": "bun run dist/server.js",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@concordium/web-sdk": "12.1.0",
+    "@grpc/grpc-js": "^1.13.4",
+    "@noble/curves": "^1.8.1",
+    "@noble/ed25519": "^2.2.3",
+    "@noble/hashes": "^1.8.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.2"
+  }
+}

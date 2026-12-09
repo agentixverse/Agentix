@@ -75,6 +75,8 @@ export interface SectorThreadRow {
   installed_at: number | null;
   instance_id: number | null;
   release: PublicRelease;
+  /** Why this sector can't install it, or null (always null once installed). */
+  incompatible_reason: string | null;
   used_by: { orbs: number[]; deployments: number[] };
 }
 

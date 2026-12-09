@@ -1,0 +1,119 @@
+{
+  "agentix": 2,
+  "name": "concordium-signal-trader",
+  "directions": "Subscribes to verified Concordium x402 trading signals (data.concordium.signal). Enters spot long on Uniswap when badge_verified is true and bias is long, then exits on bias flip, take-profit target, or stop-loss.",
+  "explore": "once",
+  "uses": {
+    "main": { "orb": "uniswap" },
+    "concordium": { "thread": "concordium" }
+  },
+  "inputs": {
+    "pair": {
+      "schema": { "type": "assets", "mode": "spot" },
+      "by": "fixed",
+      "default": [
+        "erc20:eip155:8453:0x4200000000000000000000000000000000000006",
+        "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ]
+    },
+    "base_qty": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "deploy",
+      "default": 0.01
+    },
+    "take_profit_mult": {
+      "schema": { "type": "number", "exclusiveMinimum": 1 },
+      "by": "deploy",
+      "default": 1.02
+    },
+    "stop_loss_mult": {
+      "schema": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+      "by": "deploy",
+      "default": 0.99
+    }
+  },
+  "rooms": {
+    "sig": {
+      "from": "concordium",
+      "room": "data.concordium.signal",
+      "last": 1,
+      "wake": "each"
+    }
+  },
+  "tree": {
+    "id": "root",
+    "kind": "line",
+    "title": "Concordium Verified Signal Trader",
+    "children": [
+      {
+        "id": "want_signal",
+        "kind": "wait",
+        "title": "Wait for verified long signal",
+        "if": "sig.body[0].badge_verified == true && sig.body[0].bias == 'long'"
+      },
+      {
+        "id": "enter",
+        "kind": "call",
+        "title": "Open spot long on Uniswap",
+        "tags": ["entry"],
+        "tool": "main.trade",
+        "deadline": "2m",
+        "input": {
+          "spot": {
+            "assets": { "cel": "pair" },
+            "side": "buy",
+            "type": "market",
+            "qty": { "cel": "base_qty" }
+          }
+        },
+        "as": "entry"
+      },
+      {
+        "id": "manage",
+        "kind": "line",
+        "title": "Manage open position",
+        "children": [
+          {
+            "id": "exits",
+            "kind": "race",
+            "title": "Exit on bias flip, target, or stop",
+            "children": [
+              {
+                "id": "flip",
+                "kind": "wait",
+                "title": "Bias flipped away from long",
+                "if": "sig.body[0].bias != 'long'"
+              },
+              {
+                "id": "target",
+                "kind": "wait",
+                "title": "Take-profit target reached",
+                "if": "sig.body[0].price >= entry.price * take_profit_mult"
+              },
+              {
+                "id": "stop",
+                "kind": "wait",
+                "title": "Stop-loss triggered",
+                "if": "sig.body[0].price <= entry.price * stop_loss_mult"
+              }
+            ]
+          },
+          {
+            "id": "close",
+            "kind": "call",
+            "title": "Close spot position",
+            "tags": ["exit"],
+            "tool": "main.close",
+            "deadline": "2m",
+            "input": {
+              "spot": {
+                "assets": { "cel": "pair" },
+                "fraction": 1.0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

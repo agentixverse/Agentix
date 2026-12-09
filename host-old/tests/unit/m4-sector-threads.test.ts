@@ -259,9 +259,14 @@ describe("M4: sector mode enforcement on thread install and listing", () => {
     }
     const liveId = createSector(db, { command_id: "s-live", name: "Live", mode: "live" }).sector.id;
 
-    // Listing omits incompatible network threads for each mode while keeping data threads and fork-capable threads.
-    expect(listSectorThreads(db, liveId).map((r) => r.name)).toEqual(["fork-net", "indicators", "live-only", "news"]);
-    expect(listSectorThreads(db, paperId).map((r) => r.name)).toEqual(["binance-testnet", "fork-net", "indicators", "news", "paper-net"]);
+    // Listing shows every thread; each one this mode can't install says why.
+    const blocked = (id: number) => listSectorThreads(db, id).filter((r) => r.incompatible_reason !== null).map((r) => r.name);
+    const all = ["binance-testnet", "fork-net", "indicators", "live-only", "news", "paper-net"];
+    expect(listSectorThreads(db, liveId).map((r) => r.name)).toEqual(all);
+    expect(listSectorThreads(db, paperId).map((r) => r.name)).toEqual(all);
+    expect(blocked(liveId)).toEqual(["binance-testnet", "paper-net"]);
+    expect(blocked(paperId)).toEqual(["live-only"]);
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")?.incompatible_reason).toBe("a live sector can't install simulated thread paper-net");
 
     // Live sector refuses simulated network threads, allows real (live-only & fork-capable) and data threads.
     const simInLive = refusal(() => installSectorThread(db, liveId, "paper-net"));
@@ -286,10 +291,12 @@ describe("M4: sector mode enforcement on thread install and listing", () => {
     const liveId = createSector(db, { command_id: "s-live-legacy", name: "Live", mode: "live" }).sector.id;
     db.run("INSERT INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, 'paper-net', 1, 'installed')", [liveId]);
 
-    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")?.installed).toBe(true);
+    const legacy = listSectorThreads(db, liveId).find((r) => r.name === "paper-net");
+    expect(legacy?.installed).toBe(true);
+    expect(legacy?.incompatible_reason).toBeNull();
     const gone = uninstallSectorThread(db, liveId, "paper-net");
     expect(gone.installed).toBe(false);
-    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")).toBeUndefined();
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "paper-net")?.incompatible_reason).toBe("a live sector can't install simulated thread paper-net");
     expect(refusal(() => installSectorThread(db, liveId, "paper-net")).status).toBe(400);
   });
 
@@ -309,12 +316,12 @@ describe("M4: sector mode enforcement on thread install and listing", () => {
     admit(db, simData, {}, sha256(JSON.stringify(simData)), () => {});
     const liveId = createSector(db, { command_id: "s-live-simdata", name: "Live", mode: "live" }).sector.id;
 
-    expect(listSectorThreads(db, liveId).find((r) => r.name === "sim-feed")).toBeUndefined();
+    expect(listSectorThreads(db, liveId).find((r) => r.name === "sim-feed")?.incompatible_reason).toBe("a live sector can't install simulated thread sim-feed");
     const simDataInLive = refusal(() => installSectorThread(db, liveId, "sim-feed"));
     expect(simDataInLive.status).toBe(400);
     expect(simDataInLive.message).toBe("a live sector can't install simulated thread sim-feed");
 
-    expect(listSectorThreads(db, paperId).find((r) => r.name === "sim-feed")).toBeDefined();
+    expect(listSectorThreads(db, paperId).find((r) => r.name === "sim-feed")?.incompatible_reason).toBeNull();
     expect(installSectorThread(db, paperId, "sim-feed").installed).toBe(true);
   });
 });

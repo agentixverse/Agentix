@@ -1,0 +1,37 @@
+<style>
+  body { margin: 0; padding: 12px; background: var(--agx-background, #0b0d12); color: var(--agx-foreground, #e7e9ee); font-family: var(--agx-font-sans, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  [data-theme="light"] body { background: var(--agx-background, #f6f7f9); color: var(--agx-foreground, #111827); }
+  .pane { padding: 16px; border-radius: var(--agx-radius, 12px); background: var(--agx-card, #141821); border: 1px solid var(--agx-border, #242a37); }
+  [data-theme="light"] .pane { background: var(--agx-card, #ffffff); border-color: var(--agx-border, #e4e7ec); }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .muted { margin: 8px 0 0; font-size: 13px; color: var(--agx-muted-foreground, #8b93a7); }
+  [data-theme="light"] .muted { color: var(--agx-muted-foreground, #6b7280); }
+  .steps { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+  .steps li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
+  .num { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--agx-border, #242a37); font-size: 11px; color: var(--agx-muted-foreground, #8b93a7); }
+  [data-theme="light"] .num { border-color: var(--agx-border, #e4e7ec); color: var(--agx-muted-foreground, #6b7280); }
+  .label { font-weight: 600; }
+  .note { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--agx-radius, 10px); background: var(--agx-muted, #1b2030); color: var(--agx-muted-foreground, #aeb6c7); font-size: 13px; }
+  [data-theme="light"] .note { background: var(--agx-muted, #f1f3f6); color: var(--agx-muted-foreground, #4b5563); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button { font: inherit; font-size: 13px; font-weight: 500; line-height: 1; padding: 9px 12px; border-radius: var(--agx-radius, 10px); border: 1px solid var(--agx-border, #242a37); background: var(--agx-muted, #1b2030); color: var(--agx-foreground, #e7e9ee); cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+  [data-theme="light"] button { background: var(--agx-muted, #f1f3f6); color: var(--agx-foreground, #111827); border-color: var(--agx-border, #e4e7ec); }
+  button:hover { background: var(--agx-accent, #252c3f); }
+  [data-theme="light"] button:hover { background: var(--agx-accent, #e5e8ee); }
+  button:focus { outline: 2px solid var(--agx-ring, #7aa2ff); outline-offset: 2px; }
+  button.primary { background: var(--agx-primary, #3ddc97); border-color: var(--agx-primary, #3ddc97); color: var(--agx-primary-foreground, #04150d); }
+  button.primary:hover { background: var(--agx-primary, #3ddc97); }
+</style>
+<section class="pane" aria-label="Connect the platform wallet">
+  <h1>Platform wallet</h1>
+  <p class="muted">Signals are bought from a small spending account that belongs to this thread, on the Concordium testnet. Your trading wallet is never used.</p>
+  <ol class="steps">
+    <li><span class="num">1</span><span><span class="label">Spending account.</span> A Concordium account address, starting with 4.</span></li>
+    <li><span class="num">2</span><span><span class="label">Spending key.</span> Its Ed25519 private key, as 64 hex characters.</span></li>
+    <li><span class="num">3</span><span><span class="label">Optional.</span> A buyer CIS-8004 badge, a signal asset (ETH by default), and a provider badge to use instead of the one the signal server advertises.</span></li>
+  </ol>
+  <p class="note">The keys go into Agentix's secret store for this thread. A panel never shows them.</p>
+  <div class="actions">
+    <button type="button" class="primary" data-ask="connect">Connect platform wallet</button>
+  </div>
+</section>

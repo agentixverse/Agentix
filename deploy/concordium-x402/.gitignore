@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+*.export
+__pycache__/
+*.pyc

@@ -1,17 +1,18 @@
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Check, ChevronDown, Loader2, Plus, ShieldAlert } from "lucide-react";
+import { Ban, Check, ChevronDown, Plus, Search, ShieldAlert } from "lucide-react";
 
 import { getApiErrorDetail } from "@/api/client";
-import { useInstallSectorThread, useSectorThreads, type SectorThreadRow } from "@/api/hooks/use-thread-registry";
+import { useSectorThreads, type SectorThreadRow } from "@/api/hooks/use-thread-registry";
 import { useThreads } from "@/api/hooks/use-threads";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
+import { InstallThreadDialog } from "@/components/threads/install-thread-dialog";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { useSectorStore } from "@/stores/sector-store";
-import { displayName, groupByCategory, latestWaitingReleases, oneLine } from "@/threads/catalog";
+import { displayName, groupByCategory, latestWaitingReleases, matches, oneLine } from "@/threads/catalog";
 import { cn } from "@/utils";
 
 export const Route = createFileRoute("/_main/observatory/threads/")({
@@ -30,11 +31,14 @@ function ThreadsCatalog() {
   const rowsQuery = useSectorThreads(sectorId);
   const registry = useThreads();
   const [filter, setFilter] = React.useState<Filter>("all");
+  const [query, setQuery] = React.useState("");
   // Category toggles: all open by default.
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   const rows = rowsQuery.data ?? [];
   const waiting = registry.status === "ready" ? latestWaitingReleases(registry.data) : [];
-  const shown = rows.filter((r) => (filter === "all" ? true : filter === "installed" ? r.installed : !r.installed));
+  const shown = rows
+    .filter((r) => (filter === "all" ? true : filter === "installed" ? r.installed : !r.installed))
+    .filter((r) => matches(r.release, query));
   const counts = { all: rows.length, installed: rows.filter((r) => r.installed).length, available: rows.filter((r) => !r.installed).length };
 
   return (
@@ -44,16 +48,28 @@ function ThreadsCatalog() {
         subtitle="Networks to trade on and data to trade with. Install what this sector needs; a thread runs in its own sandbox and reaches only what it declares."
       />
 
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-        <TabsList className="w-fit">
-          {(Object.keys(counts) as Filter[]).map((f) => (
-            <TabsTrigger key={f} value={f} className="capitalize">
-              {f}
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{counts[f]}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center gap-3">
+        <Tabs value={filter} onValueChange={(v) => setFilter(v === "installed" || v === "available" ? v : "all")}>
+          <TabsList className="w-fit">
+            {(["all", "installed", "available"] as const).map((f) => (
+              <TabsTrigger key={f} value={f} className="capitalize">
+                {f}
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{counts[f]}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <label className="relative block w-full max-w-xs">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search threads"
+            aria-label="Search threads"
+            className="h-9 w-full rounded-lg bg-muted/60 pr-2.5 pl-8 text-[13px] ring-1 ring-transparent ring-inset outline-none transition-[box-shadow,background-color] placeholder:text-muted-foreground/70 focus:bg-background focus:ring-ring/60"
+          />
+        </label>
+      </div>
 
       {waiting.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="threads-waiting">
@@ -113,7 +129,7 @@ function ThreadsCatalog() {
         </div>
       ) : shown.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border/80 px-5 py-6 text-sm text-muted-foreground">
-          {filter === "installed" ? "Nothing installed in this sector yet." : filter === "available" ? "Every thread is installed here." : "No threads yet. Threads come from the local threads/ folder."}
+          {query ? "No thread matches." : filter === "installed" ? "Nothing installed in this sector yet." : filter === "available" ? "Every thread is installed here." : "No threads yet. Threads come from the local threads/ folder."}
         </p>
       ) : (
         groupByCategory(shown).map((group) => {
@@ -148,11 +164,12 @@ function ThreadsCatalog() {
 }
 
 function CatalogRow({ row, sectorId }: { row: SectorThreadRow; sectorId: number }) {
-  const install = useInstallSectorThread(sectorId);
+  const [open, setOpen] = React.useState(false);
   const name = displayName(row.release);
+  const blocked = row.incompatible_reason !== null;
   return (
-    <li className="group relative flex items-center gap-4 rounded-2xl py-3" data-testid="thread-row" data-thread-name={row.name}>
-      <ThreadIcon name={row.name} label={name} icon={row.release.icon} size={44} />
+    <li className="group relative flex items-center gap-4 rounded-2xl py-3" data-testid="thread-row" data-thread-name={row.name} data-blocked={blocked ? "true" : "false"}>
+      <ThreadIcon name={row.name} label={name} icon={row.release.icon} size={44} className={cn(blocked && "opacity-70")} />
       <div className="min-w-0 flex-1">
         <Link
           to="/observatory/threads/$id"
@@ -161,12 +178,7 @@ function CatalogRow({ row, sectorId }: { row: SectorThreadRow; sectorId: number 
         >
           {name}
         </Link>
-        <p className="truncate text-[13px] text-muted-foreground">{oneLine(row.release)}</p>
-        {install.error ? (
-          <p className="mt-1 text-xs text-destructive" role="alert">
-            {getApiErrorDetail(install.error) ?? install.error.message}
-          </p>
-        ) : null}
+        <p className="truncate text-[13px] text-muted-foreground">{blocked ? row.incompatible_reason : oneLine(row.release)}</p>
       </div>
       {row.installed ? (
         <span className="relative z-10 grid size-9 shrink-0 place-items-center text-emerald-600 dark:text-emerald-400" title="Installed in this sector" aria-label="Installed in this sector">
@@ -175,15 +187,18 @@ function CatalogRow({ row, sectorId }: { row: SectorThreadRow; sectorId: number 
       ) : (
         <button
           type="button"
-          onClick={() => install.mutate(row.name)}
-          disabled={install.isPending}
-          aria-label={`Install ${name} in this sector`}
-          title="Install in this sector"
-          className="relative z-10 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-[background-color,color,scale] hover:bg-accent hover:text-foreground active:scale-[0.96] disabled:opacity-50"
+          onClick={() => setOpen(true)}
+          aria-label={blocked ? `Why ${name} can't be installed here` : `Install ${name} in this sector`}
+          title={blocked ? (row.incompatible_reason ?? undefined) : "Install in this sector"}
+          className={cn(
+            "relative z-10 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full transition-[background-color,color,scale] active:scale-[0.96]",
+            blocked ? "text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
         >
-          {install.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4.5" />}
+          {blocked ? <Ban className="size-4" /> : <Plus className="size-4.5" />}
         </button>
       )}
+      <InstallThreadDialog open={open} onOpenChange={setOpen} release={row.release} sectorId={sectorId} />
     </li>
   );
 }

@@ -1,18 +1,14 @@
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, ExternalLink, FileText, KeyRound, MoreHorizontal, ShieldAlert, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { BadgeCheck, ExternalLink, FileText, KeyRound, MoreHorizontal, ShieldAlert } from "lucide-react";
 
-import { getApiErrorDetail, getApiErrorMessage } from "@/api/client";
+import { getApiErrorDetail } from "@/api/client";
 import { useSectors } from "@/api/hooks/use-sectors";
 import {
   getDataThreadCredentialFields,
   isDataThreadWithCredentials,
-  useDeleteInstanceSecret,
-  useInstallSectorThread,
   useInstanceSecrets,
-  usePutInstanceSecret,
   useSectorThreads,
   useUninstallSectorThread,
 } from "@/api/hooks/use-thread-registry";
@@ -20,9 +16,9 @@ import { useDeclineThread, useRevokeThread, useThread, useThreadDocs, useThreads
 import { Button } from "@/components/atoms/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/atoms/dropdown-menu";
 import { Skeleton } from "@/components/atoms/skeleton";
-import { InstanceConsumersPanel } from "@/components/strategy-builder/wiring-inspector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { PAGE_CONTAINER } from "@/components/molecules/page-header";
+import { InstallThreadDialog } from "@/components/threads/install-thread-dialog";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { ThreadMarkdown } from "@/components/threads/thread-markdown";
 import { useParams } from "@/hooks/navigation";
@@ -118,7 +114,6 @@ function ThreadView({
   docsLoading: boolean;
 }) {
   const name = displayName(release);
-  const showCredentials = isDataThreadWithCredentials(release);
   const [tab, setTab] = React.useState("details");
   React.useEffect(() => setTab("details"), [release.hash]);
 
@@ -131,7 +126,6 @@ function ThreadView({
           <TabsList className="w-fit" aria-label="Thread">
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="can-do">What it can do</TabsTrigger>
-            {showCredentials ? <TabsTrigger value="credentials">Credentials</TabsTrigger> : null}
             <TabsTrigger value="releases">Releases</TabsTrigger>
             {changelog ? <TabsTrigger value="changelog">Changelog</TabsTrigger> : null}
           </TabsList>
@@ -159,11 +153,6 @@ function ThreadView({
           <TabsContent value="can-do" className="pt-4">
             <CanDo release={release} />
           </TabsContent>
-          {showCredentials ? (
-            <TabsContent value="credentials" className="pt-4">
-              <DataThreadCredentials release={release} />
-            </TabsContent>
-          ) : null}
           <TabsContent value="releases" className="pt-4">
             <Releases release={release} history={history} />
           </TabsContent>
@@ -218,11 +207,12 @@ function Header({ release, history }: { release: PublicRelease; history: PublicR
   );
   const storedSecrets = secretsQuery.data?.secrets ?? [];
   const declaredFields = getDataThreadCredentialFields(row?.release ?? release);
+  const requiredFields = declaredFields.filter((f) => !/\boptional\b/i.test(f.label));
   const credsConfigured =
-    declaredFields.length > 0
-      ? declaredFields.every((f) => storedSecrets.includes(f.name))
+    requiredFields.length > 0
+      ? requiredFields.every((f) => storedSecrets.includes(f.name))
       : storedSecrets.length > 0;
-  const install = useInstallSectorThread(sectorId);
+  const [installOpen, setInstallOpen] = React.useState(false);
   const uninstall = useUninstallSectorThread(sectorId);
   const trust = useTrustThread();
   const decline = useDeclineThread();
@@ -233,7 +223,7 @@ function Header({ release, history }: { release: PublicRelease; history: PublicR
   const installedNewer = history.some((r) => r.state === "installed" && versionOlder(release.version, r.version));
   const trustBlock = trustBlocked({ state: release.state, installedNewer });
   const revokeBlock = revokeBlocked(release);
-  const sectorError = install.error ?? uninstall.error;
+  const sectorError = uninstall.error;
 
   const run = (label: string, fn: () => Promise<unknown>) => {
     setMessage(null);
@@ -296,15 +286,30 @@ function Header({ release, history }: { release: PublicRelease; history: PublicR
             </>
           ) : sectorId !== null && row ? (
             row.installed ? (
-              <Button variant="outline" size="sm" disabled={uninstall.isPending} onClick={() => uninstall.mutate(release.name)}>
-                Uninstall
-              </Button>
-            ) : allowedInSector ? (
-              <Button size="sm" disabled={install.isPending} onClick={() => install.mutate(release.name)}>
-                Install
-              </Button>
+              <>
+                {row.kind !== "network" && row.instance_id !== null ? (
+                  <Button size="sm" asChild data-testid="thread-open">
+                    <Link to="/observatory/instances/$instanceId" params={{ instanceId: String(row.instance_id) }}>
+                      Open
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button variant="outline" size="sm" disabled={uninstall.isPending} onClick={() => uninstall.mutate(release.name)}>
+                  Uninstall
+                </Button>
+              </>
             ) : (
-              <Tag>{release.capabilities.simulated === true ? "Paper sectors only" : "Live sectors only"}</Tag>
+              <>
+                <Button
+                  size="sm"
+                  variant={row.incompatible_reason !== null ? "outline" : "default"}
+                  disabled={release.hash !== row.release.hash}
+                  onClick={() => setInstallOpen(true)}
+                >
+                  {row.incompatible_reason !== null ? "Can't install here" : "Install"}
+                </Button>
+                <InstallThreadDialog open={installOpen} onOpenChange={setInstallOpen} release={row.release} sectorId={sectorId} />
+              </>
             )
           ) : sectorId !== null && release.state === "installed" && !allowedInSector ? (
             <Tag>{release.capabilities.simulated === true ? "Paper sectors only" : "Live sectors only"}</Tag>
@@ -563,246 +568,5 @@ function Information({ release }: { release: PublicRelease }) {
         ))}
       </dl>
     </aside>
-  );
-}
-
-function DataThreadCredentials({ release }: { release: PublicRelease }) {
-  const sectorId = useSectorStore((s) => s.activeSectorId);
-  const rows = useSectorThreads(sectorId).data ?? [];
-  const row = rows.find((r) => r.name === release.name);
-  const install = useInstallSectorThread(sectorId);
-  const instanceId = row?.instance_id ?? null;
-  const isInstalledInSector = sectorId !== null && Boolean(row?.installed) && instanceId !== null;
-  // Always edit the instance's current installed release (never a historical release being viewed).
-  const activeRelease = row?.release ?? release;
-
-  const secretsQuery = useInstanceSecrets(instanceId, isInstalledInSector);
-  const putSecret = usePutInstanceSecret();
-  const deleteSecret = useDeleteInstanceSecret();
-
-  const declaredFields = getDataThreadCredentialFields(activeRelease);
-  const storedSecrets = secretsQuery.data?.secrets ?? [];
-
-  const [declaredValues, setDeclaredValues] = React.useState<Record<string, string>>({});
-  const [customKey, setCustomKey] = React.useState("");
-  const [customValue, setCustomValue] = React.useState("");
-
-  React.useEffect(() => {
-    setDeclaredValues({});
-    setCustomKey("");
-    setCustomValue("");
-  }, [sectorId, release.name]);
-
-  if (sectorId === null || !isInstalledInSector) {
-    return (
-      <div
-        className="space-y-3 rounded-xl border border-border/60 bg-card/50 p-5"
-        data-testid="data-thread-credentials-uninstalled"
-      >
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <KeyRound className="size-4 text-muted-foreground" />
-          Credentials are scoped per sector
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {sectorId === null
-            ? "Select an active sector first to configure credentials for this data thread."
-            : "Install this data thread in the active sector to store credentials for it."}
-        </p>
-        {sectorId !== null && row && !row.installed && release.state === "installed" ? (
-          <Button
-            size="sm"
-            disabled={install.isPending}
-            onClick={() =>
-              install.mutate(release.name, {
-                onError: (e) => toast.error(getApiErrorMessage(e, "Could not install thread.")),
-              })
-            }
-          >
-            Install in active sector
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  const handleSaveDeclared = () => {
-    const entries = declaredFields
-      .map((f) => [f.name, declaredValues[f.name]?.trim() ?? ""] as const)
-      .filter(([, v]) => v.length > 0);
-    if (entries.length === 0 || instanceId === null) return;
-    void Promise.all(
-      entries.map(([name, value]) =>
-        putSecret.mutateAsync({ instanceId, name, value }),
-      ),
-    )
-      .then(() => {
-        toast.success("Credentials saved");
-        setDeclaredValues({});
-      })
-      .catch((e) => toast.error(getApiErrorMessage(e, "Could not save credentials.")));
-  };
-
-  const handleSaveCustom = () => {
-    const name = customKey.trim();
-    const value = customValue.trim();
-    if (!name || !value || instanceId === null) return;
-    void putSecret
-      .mutateAsync({ instanceId, name, value })
-      .then(() => {
-        toast.success(`Saved ${name}`);
-        setCustomKey("");
-        setCustomValue("");
-      })
-      .catch((e) => toast.error(getApiErrorMessage(e, "Could not save credential.")));
-  };
-
-  const handleDelete = (name: string) => {
-    if (instanceId === null) return;
-    void deleteSecret
-      .mutateAsync({ instanceId, name })
-      .then(() => toast.success(`Removed ${name}`))
-      .catch((e) => toast.error(getApiErrorMessage(e, `Could not remove ${name}.`)));
-  };
-
-  return (
-    <div className="max-w-lg space-y-6" data-testid="data-thread-credentials">
-      <InstanceConsumersPanel instanceId={instanceId} />
-      {secretsQuery.isLoading ? (
-        <div className="space-y-3" data-testid="thread-credentials-skeleton">
-          <Skeleton className="h-3.5 w-32" />
-          <div className="space-y-2 rounded-lg border border-border/60 p-3">
-            <Skeleton className="h-4 w-36" />
-            <Skeleton className="h-9 w-full rounded-md" />
-            <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-9 w-full rounded-md" />
-          </div>
-        </div>
-      ) : secretsQuery.isError ? (
-        <p className="text-sm text-destructive">
-          {getApiErrorMessage(secretsQuery.error, "Could not load stored credentials.")}
-        </p>
-      ) : storedSecrets.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">
-            Stored credentials ({storedSecrets.length})
-          </p>
-          <ul className="divide-y divide-border/50 rounded-lg border border-border/60 bg-card/50">
-            {storedSecrets.map((name) => (
-              <li
-                key={name}
-                className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-mono text-foreground">{name}</p>
-                </div>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                  aria-label={`Delete ${name}`}
-                  disabled={deleteSecret.isPending}
-                  onClick={() => handleDelete(name)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">No credentials stored for this sector yet.</p>
-      )}
-
-      {declaredFields.length > 0 ? (
-        <div className="space-y-3.5" data-testid="data-thread-secret-form">
-          {declaredFields.map((field) => (
-            <div key={field.name} className="space-y-1.5">
-              <label
-                className="text-xs font-medium text-foreground"
-                htmlFor={`data-secret-${field.name}`}
-              >
-                {field.label}
-              </label>
-              <input
-                id={`data-secret-${field.name}`}
-                type="password"
-                autoComplete="new-password"
-                placeholder={field.placeholder ? undefined : field.label}
-                value={declaredValues[field.name] ?? ""}
-                onChange={(e) =>
-                  setDeclaredValues((prev) => ({
-                    ...prev,
-                    [field.name]: e.target.value,
-                  }))
-                }
-                className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
-              />
-              {field.placeholder ? (
-                <p className="text-xs text-muted-foreground break-words whitespace-pre-wrap">
-                  {field.placeholder}
-                </p>
-              ) : null}
-            </div>
-          ))}
-          <div className="pt-1">
-            <Button
-              size="sm"
-              disabled={
-                putSecret.isPending ||
-                !declaredFields.some((f) => Boolean(declaredValues[f.name]?.trim()))
-              }
-              className="active:scale-[0.96] transition-transform duration-150"
-              onClick={handleSaveDeclared}
-            >
-              Save credentials
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3.5" data-testid="data-thread-custom-secret-form">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground" htmlFor="data-secret-custom-key">
-              Secret name
-            </label>
-            <input
-              id="data-secret-custom-key"
-              type="text"
-              placeholder="e.g. api_key"
-              value={customKey}
-              onChange={(e) => setCustomKey(e.target.value)}
-              className="h-10 w-full rounded-lg border border-input bg-card px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              className="text-xs font-medium text-foreground"
-              htmlFor="data-secret-custom-value"
-            >
-              Secret value
-            </label>
-            <input
-              id="data-secret-custom-value"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Enter secret value"
-              value={customValue}
-              onChange={(e) => setCustomValue(e.target.value)}
-              className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
-            />
-          </div>
-          <div className="pt-1">
-            <Button
-              size="sm"
-              disabled={putSecret.isPending || !customKey.trim() || !customValue.trim()}
-              className="active:scale-[0.96] transition-transform duration-150"
-              onClick={handleSaveCustom}
-            >
-              Save credential
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
   );
 }

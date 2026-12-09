@@ -15,6 +15,7 @@ import { SidebarTrigger } from "@/components/atoms/sidebar";
 import { useMissionPanelsStore } from "@/stores/mission-panels-store";
 import { useMissionSurfacesStore } from "@/stores/mission-surfaces-store";
 import { useOrbSurfacesStore } from "@/stores/orb-surfaces-store";
+import { useInstanceSurfacesStore } from "@/stores/instance-surfaces-store";
 import { useStrategyPanelsStore } from "@/stores/strategy-panels-store";
 import { cn } from "@/utils";
 import { useRightPaneOpen } from "@/components/molecules/right-pane";
@@ -156,6 +157,7 @@ export function PaneToggles() {
     open: orbSurfacesOpen,
     setOpen: setOrbSurfacesOpen,
   } = useOrbSurfacesStore();
+  const { open: instancePaneOpen, setOpen: setInstancePaneOpen } = useInstanceSurfacesStore();
 
   const {
     bottomOpen: strategyBottomOpen,
@@ -167,6 +169,7 @@ export function PaneToggles() {
   const isMissionDetail = /^\/missions\/\d+(?:\/|$)/.test(pathname ?? "");
   const isStrategyDetail = /^\/observatory\/strategies\/[^/]+(?:\/|$)/.test(pathname ?? "");
   const isOrbDetail = /^\/observatory\/orbs\/\d+(?:\/|$)/.test(pathname ?? "");
+  const isInstanceDetail = /^\/observatory\/instances\/\d+(?:\/|$)/.test(pathname ?? "");
 
   return (
     <>
@@ -272,6 +275,27 @@ export function PaneToggles() {
             className={cn(
               "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
               orbSurfacesOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelRight className="size-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
+      {isInstanceDetail && (
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setInstancePaneOpen(!instancePaneOpen)}
+            aria-pressed={instancePaneOpen}
+            title={instancePaneOpen ? "Hide thread settings" : "Show thread settings"}
+            aria-label={instancePaneOpen ? "Hide thread settings" : "Show thread settings"}
+            data-testid="toggle-instance-pane"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              instancePaneOpen
                 ? "bg-accent/90 text-foreground"
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}

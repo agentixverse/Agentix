@@ -359,4 +359,21 @@ describe("publicRelease & sandbox fork-mode security guard", () => {
     expect(testnetInPaper.fork).toBe(false);
     expect(testnetInPaper.can.secrets).toBe(true);
   });
+
+  test("a real data thread keeps its service secrets in a paper sector; a real network thread does not", () => {
+    const data = Manifest.parse({
+      name: "paid-feed",
+      version: "1.0.0",
+      author: "test",
+      hosts: ["https://api.example.com"],
+      permissions: ["secrets"],
+      capabilities: { data: { topics: [{ name: "ticks", history_days: 1, body: { type: "object" } }] } },
+    });
+    const inPaper = resolveSandboxRuntime(data, "paper", { onPaperOrb: false });
+    expect(inPaper.fork).toBe(true);
+    expect(inPaper.can.secrets).toBe(true);
+    expect(resolveSandboxRuntime(makeRealNetwork("net-paper", { fork: true }), "paper", { onPaperOrb: true }).can.secrets).toBe(false);
+    const noPerm = Manifest.parse({ ...data, name: "free-feed", permissions: [] });
+    expect(resolveSandboxRuntime(noPerm, "paper", { onPaperOrb: false }).can.secrets).toBe(false);
+  });
 });

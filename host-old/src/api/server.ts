@@ -33,7 +33,7 @@ import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import { composerCheck, composerOrderSchema, thresholdCompiles } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
-import type { Tools } from "../infrastructure/tools";
+import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, createSystemSecrets, resolveMasterKey, type Secrets } from "../sandbox/secrets";
 import { createTreasuryService, type TreasuryService } from "../wallet/treasury-service";
@@ -446,7 +446,7 @@ export const publicRelease = (r: Release) => ({
   journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
 
-const sectorThreadView = (t: sectorThreads.SectorThread, icon: string | null = null) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, instance_id: t.instance_id, release: { ...publicRelease(t.release), icon }, used_by: t.used_by });
+const sectorThreadView = (t: sectorThreads.SectorThread, icon: string | null = null) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, instance_id: t.instance_id, release: { ...publicRelease(t.release), icon }, incompatible_reason: t.incompatible_reason, used_by: t.used_by });
 
 function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
@@ -1284,6 +1284,49 @@ export function serve(api: Api) {
         throw error;
       }
       return json({ instance_id: inst.id, thread: inst.thread, name, deleted: true });
+    },
+    // One of an instance's own tools (manifest.tools), for its panel's `init` and `data-ask="tool:…"`/`"download:…"`
+    // (docs/reference/threads/panels.mdx). Never a capability's tool: nothing here can move money.
+    "POST /instances/:id/tools/:sub": async ({ db, body, num, at, sub }) => {
+      const instanceId = num(at);
+      const inst = row(
+        z.object({ id: z.number(), sector_id: z.number(), thread: z.string(), release_hash: z.string(), state: z.string(), sector_state: z.string(), orb_id: z.number().nullable() }),
+        db
+          .query(
+            `SELECT i.id, i.sector_id, i.thread, i.release_hash, i.state, s.state AS sector_state, o.id AS orb_id
+             FROM instances i JOIN sectors s ON s.id = i.sector_id LEFT JOIN orbs o ON o.instance_id = i.id
+             WHERE i.id = ?`,
+          )
+          .get(instanceId),
+      );
+      if (!inst) throw new Refusal(404, `no instance ${instanceId}`);
+      if (inst.state !== "attached") throw new Refusal(409, `instance ${instanceId} is not active`);
+      if (inst.sector_state !== "active") throw new Refusal(409, `sector ${inst.sector_id} is archived`);
+      const name = decodeURIComponent(sub);
+      const manifest = byHash(db, inst.release_hash)?.manifest;
+      if (!manifest?.tools || !Object.hasOwn(manifest.tools, name)) throw new Refusal(404, `${inst.thread} has no tool of its own called ${name}`);
+      const tools = api.tools?.();
+      if (!tools) throw new Refusal(503, "tools are not available");
+      const input = (await body(z.unknown())) ?? {};
+      try {
+        const output = await tools.call(
+          `${inst.thread}.${name}`,
+          input,
+          {
+            host: true,
+            target: { kind: "instance", instanceId: inst.id, sectorId: inst.sector_id, thread: inst.thread, releaseHash: inst.release_hash, orbId: inst.orb_id },
+          },
+          { deadlineMs: 45_000, urgent: true },
+        );
+        return json({ output });
+      } catch (error) {
+        if (error instanceof CallRefused) throw new Refusal(404, error.message);
+        if (error instanceof CallFailed) {
+          const status = error.error.kind === "invalid" || error.error.kind === "refused" ? 400 : 503;
+          throw new Refusal(status, error.message, { error: error.error });
+        }
+        throw error;
+      }
     },
     "GET /instances/:id/secrets": async ({ db, num, at }) => {
       const instanceId = num(at);

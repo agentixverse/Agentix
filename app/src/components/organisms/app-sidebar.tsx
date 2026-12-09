@@ -1,6 +1,7 @@
 import {
   Archive,
   BookOpen,
+  ChevronRight,
   CircleMinus,
   History,
   LayoutDashboard,
@@ -64,6 +65,9 @@ import {
   useSectorSpaceStore,
 } from "@/stores/sector-space-store";
 import { useSectorStore } from "@/stores/sector-store";
+import { getDataThreadCredentialFields, isDataThreadWithCredentials, useInstanceSecrets, useSectorThreads, type SectorThreadRow } from "@/api/hooks/use-thread-registry";
+import { ThreadIcon } from "@/components/threads/thread-icon";
+import { displayName } from "@/threads/catalog";
 import type { Sector } from "@/types/sector";
 import { cn } from "@/utils";
 import type { RgbTuple } from "@/utils/space-scroll";
@@ -119,10 +123,71 @@ const SectorPane = React.memo(function SectorPane({
 }) {
   return (
     <>
+      <SectorDataThreads sectorId={sectorId} />
       <MissionList sectorId={sectorId} issues={<PinnedIssues sectorId={sectorId} />} />
     </>
   );
 });
+
+/** The sector's installed data threads: each opens its own page, its bundled UI (observatory/instances/$instanceId). */
+function SectorDataThreads({ sectorId }: { sectorId: number }) {
+  const rows = (useSectorThreads(sectorId).data ?? []).filter((r) => r.installed && r.release.kind === "data" && r.instance_id !== null);
+  const [open, setOpen] = React.useState(true);
+  if (rows.length === 0) return null;
+  return (
+    <section className="border-b border-sidebar-border/60 px-2 py-2 group-data-[collapsible=icon]:hidden" data-testid="sector-data-threads">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-7 w-full items-center justify-between px-2 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase hover:text-foreground"
+      >
+        <span>Threads</span>
+        <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
+      </button>
+      {open ? (
+        <ul className="flex flex-col gap-0.5">
+          {rows.map((row) => (
+            <SectorDataThreadRow key={row.name} row={row} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function SectorDataThreadRow({ row }: { row: SectorThreadRow }) {
+  const pathname = usePathname();
+  const needsCreds = isDataThreadWithCredentials(row.release);
+  const secrets = useInstanceSecrets(row.instance_id, needsCreds);
+  const stored = secrets.data?.secrets ?? [];
+  const fields = getDataThreadCredentialFields(row.release);
+  const requiredFields = fields.filter((f) => !/\boptional\b/i.test(f.label));
+  const missing =
+    needsCreds &&
+    secrets.isSuccess &&
+    (requiredFields.length > 0 ? !requiredFields.every((f) => stored.includes(f.name)) : stored.length === 0);
+  const name = displayName(row.release);
+  const active = pathname === `/observatory/instances/${row.instance_id}`;
+  return (
+    <li>
+      <Link
+        to="/observatory/instances/$instanceId"
+        params={{ instanceId: String(row.instance_id) }}
+        data-testid="sector-data-thread"
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex h-8 items-center gap-2 rounded-md px-2 text-[13px] transition-colors",
+          active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground/90 hover:bg-sidebar-accent/60",
+        )}
+      >
+        <ThreadIcon name={row.name} label={name} icon={row.release.icon} size={18} />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {missing ? <span className="size-1.5 shrink-0 rounded-full bg-amber-500" title="Credentials needed" aria-label="Credentials needed" /> : null}
+      </Link>
+    </li>
+  );
+}
 
 /** One sector's pinned, then open missions, for the collapsed hover flyout (it shares MissionList's cache). */
 const FlyoutMissions = React.memo(function FlyoutMissions({
@@ -391,7 +456,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     () => (sectorsState.status === "ready" ? sectorsState.data : []),
     [sectorsState],
   );
-  const { activeSectorId, setActiveSector } = useSectorStore();
+  const { activeSectorId, setActiveSector, clearActiveSector } = useSectorStore();
   const createSector = useCreateSector();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [newSectorName, setNewSectorName] = React.useState("");
@@ -409,7 +474,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Auto-select first sector when settled and none selected
   React.useEffect(() => {
     if (sectorsState.status !== "ready" || sectorsState.isFetching) return;
-    if (sectors.length === 0) return;
+    if (sectors.length === 0) {
+      // No sectors at all: a persisted id is stale (another account, a reset host), so drop it.
+      if (activeSectorId !== null) clearActiveSector();
+      return;
+    }
     if (
       activeSectorId === null ||
       !sectors.some((s) => s.id === activeSectorId)
@@ -422,6 +491,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     sectors,
     activeSectorId,
     setActiveSector,
+    clearActiveSector,
   ]);
 
   const activeIndex = React.useMemo(() => {

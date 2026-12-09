@@ -1,0 +1,308 @@
+{
+  "name": "concordium",
+  "version": "1.0.0",
+  "author": "agentix",
+  "display_name": "Concordium Signals",
+  "description": "Verifies a signal provider's Concordium badge before buying its trading signals over x402.",
+  "icon": "icon.svg",
+  "categories": ["market-data"],
+  "license": "MIT",
+  "offline": false,
+  "hosts": [
+    "https://agent-registry-mcp.concordium.com",
+    "https://kelvinpraises--agentix-concordium-x402-signal-server.us-east.modal.run"
+  ],
+  "account": "Verifies the signal provider's Concordium badge, then buys x402 trading signals with a small CCD balance in its own platform wallet; it never touches your trading orb wallet.",
+  "permissions": ["secrets", "store"],
+  "capabilities": {
+    "credentials": {
+      "kinds": ["api_key"],
+      "fields": [
+        { "name": "buyer_account", "label": "x402 Spending Account (Concordium)", "placeholder": "3... or 4..." },
+        { "name": "buyer_private_key", "label": "x402 Spending Key (Ed25519 hex)", "placeholder": "64-char hex" },
+        { "name": "signal_asset", "label": "Signal Asset (optional)", "placeholder": "ETH" },
+        { "name": "provider_badge", "label": "Signal Provider Badge (optional override)", "placeholder": "Auto-discovered from signal server" },
+        { "name": "buyer_badge", "label": "Buyer CIS-8004 Badge (optional)", "placeholder": "Base58 badge token address" }
+      ]
+    },
+    "data": {
+      "topics": [
+        {
+          "name": "signal",
+          "history_days": 30,
+          "body": {
+            "type": "object",
+            "properties": {
+              "asset": { "type": "string" },
+              "bias": { "type": "string", "enum": ["long", "short", "flat"] },
+              "confidence": { "type": "number" },
+              "price": { "type": "number" },
+              "badge": { "type": "string" },
+              "badge_verified": { "type": "boolean" },
+              "payment_tx_hash": { "type": "string" },
+              "explorer_url": { "type": "string" },
+              "reason": { "type": "string" }
+            },
+            "required": [
+              "asset",
+              "bias",
+              "confidence",
+              "price",
+              "badge",
+              "badge_verified",
+              "payment_tx_hash",
+              "explorer_url",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  },
+  "tools": {
+    "check_badge": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "badge": { "type": "string" },
+          "network": { "type": "string" }
+        },
+        "required": ["badge"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "badge": { "type": "string" },
+          "badge_valid": { "type": "boolean" },
+          "network": { "type": "string" },
+          "owner_account": { "type": "string" },
+          "agent_uri": { "type": "string" },
+          "issues": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["badge", "badge_valid", "network"]
+      },
+      "pure": true
+    },
+    "verify_key": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "namespace": { "type": "string" },
+          "key_type": { "type": "string" },
+          "public_key_hex": { "type": "string" },
+          "network": { "type": "string" }
+        },
+        "required": ["namespace", "key_type", "public_key_hex"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "registered": { "type": "boolean" },
+          "owner_account": { "type": "string" },
+          "network": { "type": "string" }
+        },
+        "required": ["registered", "network"]
+      },
+      "pure": true
+    },
+    "verify_agent_card": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "token_id": { "type": "string" },
+          "network": { "type": "string" }
+        },
+        "required": ["token_id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "verified": { "type": "boolean" },
+          "token_id": { "type": "string" },
+          "network": { "type": "string" },
+          "detail": { "type": "string" }
+        },
+        "required": ["verified", "token_id", "network"]
+      },
+      "pure": true
+    },
+    "latest_signal": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "asset": { "type": "string" }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "found": { "type": "boolean" },
+          "time": { "type": "number" },
+          "signal": { "type": "object" }
+        },
+        "required": ["found"]
+      },
+      "pure": false
+    },
+    "signal_status": {
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": {
+        "type": "object",
+        "properties": {
+          "provider_badge": { "type": "string" },
+          "badge_state": { "type": "string", "enum": ["verified", "rejected", "unknown"] },
+          "badge_label": { "type": "string" },
+          "owner_account": { "type": "string" },
+          "wallet_state": { "type": "string", "enum": ["connected", "disconnected"] },
+          "wallet_label": { "type": "string" },
+          "buyer_account": { "type": "string" },
+          "signal_asset": { "type": "string" },
+          "signal_count": { "type": "number" },
+          "latest_asset": { "type": "string" },
+          "latest_bias": { "type": "string", "enum": ["", "long", "short", "flat"] },
+          "latest_price": { "type": "string" },
+          "latest_confidence": { "type": "string" },
+          "latest_tx": { "type": "string" },
+          "latest_explorer": { "type": "string" },
+          "latest_reason": { "type": "string" },
+          "status_note": { "type": "string" },
+          "has_signal": { "type": "boolean" }
+        },
+        "required": [
+          "provider_badge",
+          "badge_state",
+          "badge_label",
+          "owner_account",
+          "wallet_state",
+          "wallet_label",
+          "buyer_account",
+          "signal_asset",
+          "signal_count",
+          "latest_asset",
+          "latest_bias",
+          "latest_price",
+          "latest_confidence",
+          "latest_tx",
+          "latest_explorer",
+          "latest_reason",
+          "status_note",
+          "has_signal"
+        ]
+      },
+      "pure": false
+    },
+    "verify_provider": {
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": {
+        "type": "object",
+        "properties": {
+          "provider_badge": { "type": "string" },
+          "badge_state": { "type": "string", "enum": ["verified", "rejected", "unknown"] },
+          "badge_label": { "type": "string" },
+          "owner_account": { "type": "string" },
+          "wallet_state": { "type": "string", "enum": ["connected", "disconnected"] },
+          "wallet_label": { "type": "string" },
+          "buyer_account": { "type": "string" },
+          "signal_asset": { "type": "string" },
+          "signal_count": { "type": "number" },
+          "latest_asset": { "type": "string" },
+          "latest_bias": { "type": "string", "enum": ["", "long", "short", "flat"] },
+          "latest_price": { "type": "string" },
+          "latest_confidence": { "type": "string" },
+          "latest_tx": { "type": "string" },
+          "latest_explorer": { "type": "string" },
+          "latest_reason": { "type": "string" },
+          "status_note": { "type": "string" },
+          "has_signal": { "type": "boolean" }
+        },
+        "required": [
+          "provider_badge",
+          "badge_state",
+          "badge_label",
+          "owner_account",
+          "wallet_state",
+          "wallet_label",
+          "buyer_account",
+          "signal_asset",
+          "signal_count",
+          "latest_asset",
+          "latest_bias",
+          "latest_price",
+          "latest_confidence",
+          "latest_tx",
+          "latest_explorer",
+          "latest_reason",
+          "status_note",
+          "has_signal"
+        ]
+      },
+      "pure": false
+    },
+    "buy_signal": {
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": {
+        "type": "object",
+        "properties": {
+          "provider_badge": { "type": "string" },
+          "badge_state": { "type": "string", "enum": ["verified", "rejected", "unknown"] },
+          "badge_label": { "type": "string" },
+          "owner_account": { "type": "string" },
+          "wallet_state": { "type": "string", "enum": ["connected", "disconnected"] },
+          "wallet_label": { "type": "string" },
+          "buyer_account": { "type": "string" },
+          "signal_asset": { "type": "string" },
+          "signal_count": { "type": "number" },
+          "latest_asset": { "type": "string" },
+          "latest_bias": { "type": "string", "enum": ["", "long", "short", "flat"] },
+          "latest_price": { "type": "string" },
+          "latest_confidence": { "type": "string" },
+          "latest_tx": { "type": "string" },
+          "latest_explorer": { "type": "string" },
+          "latest_reason": { "type": "string" },
+          "status_note": { "type": "string" },
+          "has_signal": { "type": "boolean" }
+        },
+        "required": [
+          "provider_badge",
+          "badge_state",
+          "badge_label",
+          "owner_account",
+          "wallet_state",
+          "wallet_label",
+          "buyer_account",
+          "signal_asset",
+          "signal_count",
+          "latest_asset",
+          "latest_bias",
+          "latest_price",
+          "latest_confidence",
+          "latest_tx",
+          "latest_explorer",
+          "latest_reason",
+          "status_note",
+          "has_signal"
+        ]
+      },
+      "pure": false
+    },
+    "export_audit": {
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": {
+        "type": "object",
+        "properties": {
+          "filename": { "type": "string" },
+          "mime": { "type": "string" },
+          "content": { "type": "string" }
+        },
+        "required": ["filename", "mime", "content"]
+      },
+      "pure": false
+    }
+  },
+  "ui": {
+    "main": { "html": "ui/main.html", "title": "Concordium Signals", "init": "signal_status" },
+    "connect": { "html": "ui/connect.html", "title": "Connect Concordium Platform Wallet" }
+  },
+  "listens": [{ "room": "clock.1m", "last": 1 }]
+}

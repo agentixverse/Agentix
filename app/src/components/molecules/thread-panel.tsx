@@ -1,7 +1,8 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import api from "@/api/client";
+import { toast } from "sonner";
+import api, { getApiErrorMessage } from "@/api/client";
 
 export interface ThreadPanelPayload {
   title: string;
@@ -9,11 +10,17 @@ export interface ThreadPanelPayload {
   srcdoc: string;
   hash: string;
   help_url?: string;
+  /** One of the thread's own tools the app calls once on open, to fill the panel (panels.mdx, "Init"). */
+  init?: string;
 }
+
+export type PanelSlot = "main" | "orb" | "card" | "connect";
 
 export interface ThreadPanelProps {
   hash: string | undefined;
-  panel: "connect" | "card" | "orb";
+  panel: PanelSlot;
+  /** The instance the panel belongs to (an orb's or a data thread's). Without it, `init` and tool asks are off. */
+  instanceId?: number;
   data?: Record<string, unknown>;
   onAsk?: (action: "connect") => void;
   /** Called once when the host serves no panel for `panel` (undeclared slot). */
@@ -44,6 +51,40 @@ function readPanelTheme(preference: string | undefined, resolved: string | undef
   return { mode, preference: preference === "light" || preference === "dark" ? preference : "system", tokens };
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A panel ask, read once: `connect`, `tool:<name>` or `download:<name>` (panels.mdx, "Asks"). Anything else is dropped. */
+export function parseAsk(action: unknown): { kind: "connect" } | { kind: "tool" | "download"; tool: string } | null {
+  if (action === "connect") return { kind: "connect" };
+  if (typeof action !== "string") return null;
+  const m = /^(tool|download):([a-zA-Z0-9_-]+)$/.exec(action);
+  if (!m) return null;
+  return { kind: m[1] === "tool" ? "tool" : "download", tool: m[2]! };
+}
+
+/** One of an instance's own tools (`POST /instances/:id/tools/:tool`): its output. */
+export async function callInstanceTool(instanceId: number, tool: string, input: Record<string, unknown> = {}): Promise<unknown> {
+  const { data } = await api.post<{ output?: unknown }>(`/instances/${instanceId}/tools/${encodeURIComponent(tool)}`, input);
+  return data?.output;
+}
+
+/** A tool's output as a file, if it is `{ filename, content, mime? }`: saved by the app, never by the panel. */
+export function downloadFromOutput(output: unknown): boolean {
+  if (!isRecord(output) || typeof output.filename !== "string" || typeof output.content !== "string") return false;
+  const filename = output.filename.replace(/[\\/\0]/g, "_").slice(0, 200) || "download";
+  const mime = typeof output.mime === "string" && /^[\w.+-]+\/[\w.+-]+$/.test(output.mime) ? output.mime : "text/plain";
+  const url = URL.createObjectURL(new Blob([output.content], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  return true;
+}
+
 function safeHttpsUrl(raw: string | undefined): string | null {
   if (!raw) return null;
   try {
@@ -61,22 +102,32 @@ function safeHttpsUrl(raw: string | undefined): string | null {
  * - Transfers one `MessagePort` on first load
  * - Immediately unmounts & marks panel unwell if a second `load` ever fires
  * - Gates `postMessage` on serialized bound data so unrelated re-renders (e.g. password keystrokes) never leak timing
- * - Enforces strict `data-ask` slot authorization (`connect` only in `slot === "connect"`)
+ * - Reads `data-ask` through one grammar (`connect`, `tool:<name>`, `download:<name>`); the rest is dropped
  * - Renders `help_url` (`https:` only, no userinfo) outside the iframe as a host-owned link
  */
-/** A thread's own surface content: its `orb` panel, else its `card`, else the
- *  quiet line. When the host declares the slots (`ui`), the choice is read
- *  directly; only with no declaration is a missing slot probed (remounting
- *  per slot so each probed slot fetches on its own). */
-export function ThreadSurface({ hash, data, ui, fill }: { hash: string; data?: Record<string, unknown>; ui?: string[]; fill?: boolean }) {
-  const [panel, setPanel] = React.useState<"orb" | "card" | "none">(() =>
-    ui == null
-      ? "orb" // host hasn't said yet: probe
-      : ui.includes("orb")
-        ? "orb"
-        : ui.includes("card")
-          ? "card"
-          : "none",
+/** A thread's own surface content: its `main` panel, else `orb`, else `card`, else the quiet line. When the host
+ *  declares the slots (`ui`), the choice is read directly; only with no declaration is a missing slot probed
+ *  (remounting per slot so each probed slot fetches on its own). Orbs and data threads share it. */
+const SURFACE_ORDER = ["main", "orb", "card"] as const;
+type SurfaceSlot = (typeof SURFACE_ORDER)[number];
+
+export function ThreadSurface({
+  hash,
+  data,
+  ui,
+  fill,
+  instanceId,
+  onAsk,
+}: {
+  hash: string;
+  data?: Record<string, unknown>;
+  ui?: string[];
+  fill?: boolean;
+  instanceId?: number;
+  onAsk?: (action: "connect") => void;
+}) {
+  const [panel, setPanel] = React.useState<SurfaceSlot | "none">(() =>
+    ui == null ? "main" : (SURFACE_ORDER.find((slot) => ui.includes(slot)) ?? "none"),
   );
   if (panel === "none") {
     return (
@@ -85,6 +136,10 @@ export function ThreadSurface({ hash, data, ui, fill }: { hash: string; data?: R
       </p>
     );
   }
+  const next = (): SurfaceSlot | "none" => {
+    const later = SURFACE_ORDER.slice(SURFACE_ORDER.indexOf(panel) + 1);
+    return (ui == null ? later[0] : later.find((slot) => ui.includes(slot))) ?? "none";
+  };
   const inner = (
     <ThreadPanel
       key={panel}
@@ -92,13 +147,21 @@ export function ThreadSurface({ hash, data, ui, fill }: { hash: string; data?: R
       panel={panel}
       data={data}
       fill={fill}
-      onMissing={() => setPanel(panel === "orb" ? "card" : "none")}
+      {...(instanceId !== undefined ? { instanceId } : {})}
+      {...(onAsk ? { onAsk } : {})}
+      onMissing={() => setPanel(next())}
     />
   );
   return fill ? inner : <div className="p-4">{inner}</div>;
 }
 
-export function ThreadPanel({ hash, panel, data, onAsk, onMissing, className, fill }: ThreadPanelProps) {
+export function ThreadPanel({ hash, panel, instanceId, data: given, onAsk, onMissing, className, fill }: ThreadPanelProps) {
+  // What the panel shows: what the page passes, with each tool output merged over it.
+  const [fromTools, setFromTools] = React.useState<Record<string, unknown>>({});
+  const data = React.useMemo(() => (Object.keys(fromTools).length ? { ...given, ...fromTools } : given), [given, fromTools]);
+  const busyRef = React.useRef(false);
+  const instanceRef = React.useRef(instanceId);
+  instanceRef.current = instanceId;
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const portRef = React.useRef<MessagePort | null>(null);
   const readyRef = React.useRef(false);
@@ -150,6 +213,32 @@ export function ThreadPanel({ hash, panel, data, onAsk, onMissing, className, fi
     };
   }, [hash, panel, query.data?.srcdoc]);
 
+  React.useEffect(() => setFromTools({}), [hash, panel, instanceId]);
+
+  const runTool = React.useCallback(async (kind: "tool" | "download" | "init", tool: string) => {
+    const id = instanceRef.current;
+    if (id === undefined || busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const output = await callInstanceTool(id, tool);
+      if (kind === "download") {
+        if (!downloadFromOutput(output)) toast.error(`${tool} gave nothing to download`);
+      } else if (isRecord(output)) {
+        setFromTools((prev) => ({ ...prev, ...output }));
+      }
+    } catch (e) {
+      if (kind === "init") console.warn(`panel init ${tool} failed`, e);
+      else toast.error(getApiErrorMessage(e, `${tool} failed`));
+    } finally {
+      busyRef.current = false;
+    }
+  }, []);
+
+  const init = query.data?.init;
+  React.useEffect(() => {
+    if (init && instanceId !== undefined) void runTool("init", init);
+  }, [init, instanceId, runTool]);
+
   React.useEffect(() => {
     if (readyRef.current && portRef.current && dataRef.current) {
       portRef.current.postMessage({ type: "data", data: dataRef.current });
@@ -185,14 +274,15 @@ export function ThreadPanel({ hash, panel, data, onAsk, onMissing, className, fi
         sendTheme();
         if (dataRef.current) channel.port1.postMessage({ type: "data", data: dataRef.current });
       } else if (msg.type === "ask") {
-        // Strict slot authorization: `connect` only in `slot === "connect"`; drop unknown actions.
-        if (panel === "connect" && msg.action === "connect") {
-          onAskRef.current?.("connect");
-        }
+        // One place for every ask, orbs and data threads alike; anything not in the grammar is dropped.
+        const ask = parseAsk(msg.action);
+        if (!ask) return;
+        if (ask.kind === "connect") onAskRef.current?.("connect");
+        else void runTool(ask.kind, ask.tool);
       }
     };
     win.postMessage({ type: "init" }, "*", [channel.port2]);
-  }, [panel, sendTheme]);
+  }, [sendTheme, runTool]);
 
   if (!hash || query.isError || !query.data) return null;
 

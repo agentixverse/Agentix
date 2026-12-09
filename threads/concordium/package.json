@@ -1,0 +1,8 @@
+{
+  "name": "@agentix-thread/concordium",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@noble/ed25519": "^3.0.0"
+  }
+}

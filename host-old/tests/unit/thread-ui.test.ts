@@ -74,6 +74,23 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
     expect(ok.help_url).toBe("https://testnet.binance.vision/");
   });
 
+  test("data-ask allows connect, tool:<name> and download:<name>, nothing else with a colon", () => {
+    expect(() => checkPanelHtml(`<button type="button" data-ask="connect">c</button>`)).not.toThrow();
+    expect(() => checkPanelHtml(`<button type="button" data-ask="tool:refresh_signal">r</button>`)).not.toThrow();
+    expect(() => checkPanelHtml(`<button type="button" data-ask="download:export_csv">d</button>`)).not.toThrow();
+    expect(() => checkPanelHtml(`<button type="button" data-ask="trade:buy">x</button>`)).toThrow();
+    expect(() => checkPanelHtml(`<button type="button" data-ask="tool:a.b">x</button>`)).toThrow();
+    expect(() => checkPanelHtml(`<button type="button" data-ask="tool:__proto__">x</button>`)).toThrow();
+    expect(() => checkPanelHtml(`<span data-bind="a:b">x</span>`)).toThrow();
+  });
+
+  test("init names one of the thread's own tools", () => {
+    expect(parsePanelSpec({ html: "ui/main.html", title: "T", init: "summary" }, "main", [], ["summary"]).init).toBe("summary");
+    expect(() => parsePanelSpec({ html: "ui/main.html", title: "T", init: "trade" }, "main", [], ["summary"])).toThrow();
+    expect(() => parsePanelSpec({ html: "ui/main.html", title: "T", init: "bad name" }, "main")).toThrow();
+    expect(parsePanelSpec({ html: "ui/main.html", title: "T" }, "main").init).toBeUndefined();
+  });
+
   test("validates binance-testnet and paper-net panels end-to-end and builds CSP-hashed srcdoc", () => {
     for (const threadName of ["binance-testnet", "paper-net"]) {
       const dir = resolve(THREADS_DIR, threadName);

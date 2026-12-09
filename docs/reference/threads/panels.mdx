@@ -28,11 +28,32 @@ The structure is fixed at release. Only data changes. A panel that only shows da
 
 ### Slots
 
+The same slots serve a network thread's orb and an installed data thread. Neither kind has a slot of its own.
+
 | Slot | Where it shows |
 |---|---|
-| `orb` | on the orb's page, e.g. an order book |
-| `dashboard` | a card on the dashboard, sized `sm`, `md` or `lg` |
+| `main` | the thread's own page: for a data thread, what opens when it is picked in its sector; for an orb, its page, before `orb` |
+| `orb` | on the orb's page, e.g. an order book. The app falls back `main` → `orb` → `card` |
+| `card` | a card on the dashboard, sized `sm`, `md` or `lg` |
 | `connect` | during setup: whatever the thread needs from the user, such as an API key or a login. How it connects is the thread's business |
+
+Each slot is `{ "html": "ui/<file>.html", "title": "…", "help_url"?: "https://…", "init"?: "<tool>" }`. `help_url` must be an `https://` address on one of the manifest's `hosts`.
+
+### Init
+
+`init` names one of the thread's own tools, from `manifest.tools`, which the app calls once when the panel opens, with `{}`. Its output object is the panel's first data. A release whose `init` names anything else, such as `trade`, is refused. `GET /threads/:hash/ui/:slot` returns `init` with the panel.
+
+### Asks
+
+A button's `data-ask` says what a real click asks for. There are three:
+
+| `data-ask` | What the app does |
+|---|---|
+| `connect` | opens the app's own credentials form, outside the panel (rule 8) |
+| `tool:<name>` | calls `POST /instances/:id/tools/<name>`, and merges the output object into the panel's data |
+| `download:<name>` | calls the same route; an output `{ filename, content, mime? }` is saved as a file by the app |
+
+`<name>` matches `^[a-zA-Z0-9_-]+$`. Any other action with a `:` is refused at release. `data-bind`, `data-state` and `data-if` keep the plain key form `^[a-zA-Z0-9_.-]+$`.
 
 ### Logic
 
@@ -79,6 +100,8 @@ The host checks each panel against an allow-list at release, and refuses a relea
 8. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
 9. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout turns the click into a one-trade deployment, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
 10. The bridge has one route per ask, and each takes the attachment's id and nothing else: `POST /attachments/:id/panel/call`, `POST /attachments/:id/panel/subscribe`, `POST /attachments/:id/panel/connect` and `POST /attachments/:id/panel/trade`. The host rebuilds the orb and the thread from the attachment, never from the panel.
+11. `POST /instances/:id/tools/:tool` calls one of an instance's own tools, for an orb's instance or a data thread's alike. The body is the tool's input (`{}` when empty), checked against the tool's declared `input` schema; the answer is `{ "output": … }`. The host refuses with 404 a tool that isn't in `manifest.tools`, so no capability tool (`trade`, `transfer`, `cancel`) can be called this way, and with 409 an instance that isn't attached or whose sector is archived. A thread's error comes back as a refusal carrying it under `details.error`.
+12. A data thread with the `secrets` permission gets its service credentials in a paper sector too: they buy its data, not trades. A real network thread in a paper sector runs in fork mode and never gets its secrets.
 
 ## Theme
 

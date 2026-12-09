@@ -17,7 +17,7 @@ import { canonicalHash, isOneOf, MoneyWire, row, rows, sha256 } from "@agentix/k
 import type { Part } from "../composition/readiness";
 import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { byHash, loadRelease } from "../threads/releases";
-import { isSimulated, type Manifest } from "../threads/manifest";
+import { isSimulated, kindOf, type Manifest } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
@@ -56,7 +56,8 @@ export type SandboxMode = "fork" | "live";
 
 /**
  * Resolves sandbox runtime mode and host-side capability gates for a thread.
- * Security guard: a real thread running in a paper sector runs in `fork` mode and NEVER receives live secrets.
+ * Security guard: a real network thread running in a paper sector runs in `fork` mode and NEVER receives live secrets;
+ * a data thread keeps its own service credentials there.
  * A public worker NEVER receives secrets, private storage, wallet, fills, or paper account.
  */
 export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { onPaperOrb: boolean; isPublic?: boolean }) {
@@ -79,7 +80,9 @@ export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | n
   const mode: SandboxMode = fork ? "fork" : "live";
   const can = {
     storage: manifest.permissions.includes("storage::isolated"),
-    secrets: !fork && manifest.permissions.includes("secrets"),
+    // A data thread's service credentials (an API key for the data it sells) aren't venue keys: it keeps them in a paper sector too.
+    // A network thread in fork mode never gets its live keys.
+    secrets: (kindOf(manifest) === "data" || !fork) && manifest.permissions.includes("secrets"),
     fills: manifest.permissions.includes("journal:fills"),
     account: opts.onPaperOrb,
     store: manifest.permissions.includes("store"),
