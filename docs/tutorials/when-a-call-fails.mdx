@@ -1,0 +1,56 @@
+---
+title: "When a call fails"
+description: "What happens when an order is refused or a tool errors, why a mission holding money is flattened, and how to handle a failure yourself."
+---
+
+## Why you need it
+
+Every `call` in a strategy can fail. The Door can refuse an order, a venue can reject one, a tool can error, and anything can time out. What happens next is yours to say, and if you say nothing, Agentix decides for you in the safest way it knows. Knowing which is which keeps a mistake in your strategy from becoming a surprise in your account.
+
+## What happens if you don't handle it
+
+A `call` without `"try": true` is **fail-fast**. If it fails, the mission is aborted: its tree stops running, exits included ([call](/reference/composer/blocks/call) rule 3).
+
+- **If the mission holds nothing yet** (it is still `exploring`, such as an entry the Door refused), it simply ends. Nothing was spent.
+- **If the mission holds money** (it is `live`), it is **flattened**: its resting orders are cancelled and its position is closed at market. The kill `mission_aborted` is raised on that mission, the failed block and its reason go on the record, and an issue tells you ([missions](/reference/composer/missions) rule 6).
+
+Why flatten: once a strategy has hit a failure it didn't plan for, nothing knows what state it is in any more. Its stop may not exist, its exit may never run. A position nobody manages is the one that quietly loses money, so the only safe state is flat.
+
+### An example
+
+Say ETH is at 2,000. A strategy buys 0.1 ETH, then places its protective stop, but writes the trigger wrong:
+
+```json
+{ "id": "stop", "kind": "call", "tool": "main.trade",
+  "input": { "spot": { "assets": { "cel": "pair" }, "side": "sell", "type": "stop_loss",
+                       "qty": { "cel": "entry.qty" }, "trigger_price": { "cel": "bars.body[0].close * 100.0" } } },
+  "as": "stop_ord" }
+```
+
+A sell stop says "sell once the price is at or below this". At 200,000 that is already true at 2,000, so the stop would fire the moment it was placed. The Door refuses it: *it would fire at once*. The call has no `try`, so the mission is aborted, and since it holds 0.1 ETH, it is flattened: the ETH is sold at the next price, and you are told why.
+
+## Handle it yourself
+
+Put `"try": true` on the `call`. It never aborts: its result binds as `{ ok, value, error }`, and your strategy decides what to do.
+
+```json
+{ "id": "stop", "kind": "call", "tool": "main.trade", "try": true,
+  "input": { "spot": { "assets": { "cel": "pair" }, "side": "sell", "type": "stop_loss",
+                       "qty": { "cel": "entry.qty" }, "trigger_price": { "cel": "bars.body[0].close * 0.98" } } },
+  "as": "stop_ord" }
+```
+
+Then branch on `ok`:
+
+- `stop_ord.ok` is `false` when the order was refused, rejected or timed out. `stop_ord.error` says why. Sell now, retry with a different price, or ask the Scout.
+- `stop_ord.ok` is `true` when it was placed. The order is still live: `stop_ord.value.state` updates as it rests, fills or is cancelled, and a `wait` reading it wakes on each change.
+
+```json
+{ "id": "stop_filled", "kind": "wait", "if": "stop_ord.ok && stop_ord.value.state == 'filled'" }
+```
+
+Use `try` where a failure is something your strategy has a plan for. Leave it off where it isn't: a failure you didn't plan for is safer flattened than guessed at.
+
+## In a test
+
+A test does exactly what live does. A refused stop without `try` aborts the mission and flattens it at the next bar's open, and the report shows the kill `mission_aborted`. With `try`, the strategy goes on and its own branch runs. So a test tells you how your strategy behaves when things fail, not only when they work.

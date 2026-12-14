@@ -1,0 +1,221 @@
+{
+  "name": "coingecko",
+  "version": "1.0.0",
+  "author": "agentix",
+  "display_name": "CoinGecko Solana",
+  "description": "Real Solana DEX prices, OHLCV bars, and SOL benchmarks via CoinGecko / GeckoTerminal.",
+  "icon": "icon.svg",
+  "categories": [
+    "exchange",
+    "market-data"
+  ],
+  "license": "MIT",
+  "offline": false,
+  "network": {
+    "id": "solana-coingecko",
+    "custody": "thread"
+  },
+  "hosts": [
+    "https://api.geckoterminal.com",
+    "https://api.coingecko.com",
+    "https://pro-api.coingecko.com"
+  ],
+  "permissions": [
+    "store"
+  ],
+  "account": "Provides real Solana DEX pool prices, historical OHLCV bars, and SOL benchmarks via CoinGecko Onchain / GeckoTerminal, with paper-venue execution.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "intervals": [
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "history_days": 90,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "spot": {
+        "order_types": [
+          "market",
+          "limit",
+          "stop_loss"
+        ]
+      }
+    }
+  },
+  "tools": {
+    "resolve_pool": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              7,
+              30,
+              90
+            ],
+            "default": 30
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "display": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "pool_address": {
+            "type": "string"
+          },
+          "dex": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "price_usd": {
+            "type": "number"
+          },
+          "reserve_usd": {
+            "type": "number"
+          },
+          "volume_24h_usd": {
+            "type": "number"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "asset_id",
+          "assets",
+          "display",
+          "symbol",
+          "pool_address",
+          "dex",
+          "source",
+          "warnings"
+        ]
+      }
+    },
+    "benchmark": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "enum": [
+              7,
+              30,
+              90
+            ],
+            "default": 30
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "integer"
+                },
+                "price": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "price"
+              ]
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "points",
+          "source",
+          "warnings"
+        ]
+      }
+    }
+  },
+  "listens": [
+    {
+      "room": "clock.15s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    },
+    {
+      "room": "clock.5m",
+      "last": 1
+    },
+    {
+      "room": "clock.15m",
+      "last": 1
+    },
+    {
+      "room": "clock.1h",
+      "last": 1
+    },
+    {
+      "room": "clock.4h",
+      "last": 1
+    },
+    {
+      "room": "clock.1d",
+      "last": 1
+    }
+  ]
+}

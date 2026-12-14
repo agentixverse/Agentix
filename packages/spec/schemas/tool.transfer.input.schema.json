@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.transfer.input.schema.json",
+  "type": "object",
+  "properties": {
+    "action_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Its id. Asking again with the same id never acts twice. 32 characters or fewer."
+    },
+    "amount": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^-?\\d+$",
+          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+          "description": "The asset, named `type:address`, such as `binance:SOL`."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36,
+          "description": "How many decimal places the asset has."
+        }
+      },
+      "required": [
+        "amount",
+        "asset",
+        "decimals"
+      ],
+      "additionalProperties": false,
+      "title": "An amount",
+      "description": "What to move, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets`."
+    },
+    "to": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name",
+        "address"
+      ],
+      "additionalProperties": false,
+      "description": "A destination the user has allowed, by its name, with the address the door looked up. Whoever asks the door gives only the name."
+    }
+  },
+  "required": [
+    "action_id",
+    "amount",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "transfer, input"
+}

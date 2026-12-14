@@ -1,0 +1,83 @@
+---
+title: "CEL"
+description: "How formulas work in agentix: 2 — the 3 strict syntax laws, `sys.now` clock, Cap'n Web pure thread tool calls, and lexical scope."
+---
+
+Every decision, computation, and dynamic payload field in an `agentix: 2` strategy is a **CEL** (Common Expression Language) expression. CEL expressions are pure, terminating, statically type-checked at `check()`, and evaluated deterministically against the current cycle snapshot.
+
+## The 3 Strict Syntax Laws
+
+1. **One condition key:** Condition expressions always use `"if"` — on [`wait`](/reference/composer/blocks/wait), [`if`](/reference/composer/groups/if), and [`watch`](/reference/composer/groups/watch).
+2. **One expression rule:** Formula-only slots (`if`, `let.values`, `set.values`, and combinator `state` initializers) are **always bare CEL strings**. The wrapper `{ "cel": "..." }` exists **exclusively inside JSON data payloads (`call.input`)** where static JSON literals and dynamic formulas mix.
+3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `sys.now` referenced in its `"if"` expression.
+
+```jsonc
+// Bare CEL strings in formula slots:
+{ "id": "bump_hw", "kind": "set", "values": { "high_water": "max(state.high_water, bars.body[0].close)" } }
+
+// { "cel": "..." } ONLY inside call.input:
+{
+  "id": "amend_stop",
+  "kind": "call",
+  "tool": "main.amend",
+  "try": true,
+  "input": {
+    "handle": { "cel": "stop_ord.handle" },
+    "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+  }
+}
+```
+
+## What Is in Scope
+
+CEL expressions resolve names lexically from innermost to outermost scope:
+
+| Scope | Source | Example |
+|---|---|---|
+| **The system** | `sys.*`: `sys.now` (UTC epoch ms for the cycle, deterministic in replay), `sys.mode`, `sys.mission`, … ([System](/reference/composer/system)) | `(sys.now - entry.at) >= max_hold_ms` |
+| **Mutable state** | `state.<name>` declared on an enclosing combinator's `state` map | `max(state.high_water, bars.body[0].close)` |
+| **Lexical bindings** | Variables bound by preceding `let` leaves or `call.as` outputs in enclosing `line` scopes | `entry.price`, `stop_ord.state`, `verdict.qty`, `atr` |
+| **Rooms** | Room names declared in top-level `rooms`, each with `{ body, as_of, age }` | `bars.body[0].close`, `quotes.body[0].bid`, `bars.age` |
+| **Inputs** | Read-only parameters declared in top-level `inputs` | `pair`, `risk_atr`, `tp_r`, `max_hold_ms` |
+| **Pure tools** | `<uses-key>.<tool>(input)` for any `pure: true` tool on a capability in `uses` | `indicators.atr({'high': ..., 'low': ..., 'close': ..., 'time_period': 14})[0]` |
+
+There is no ambient `elapsed` variable — compute elapsed time explicitly using `sys.now` (for example, `sys.now - entry.at >= max_hold_ms`).
+
+## Calling Pure Thread Tools in CEL (Cap'n Web)
+
+Any tool declared with `"pure": true` in its thread's `agx.json` (such as `indicators.ema`, `indicators.atr`, `indicators.min`, or any third-party pure quant thread) can be called directly inside CEL expressions:
+
+```cel
+bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period': 9})[2]
+  && bars.body[0].close > bars.body[0].open
+```
+
+- **Raw return values:** Pure tools return their JSON output directly (no `{ body, as_of, age }` room envelope).
+- **Pipelining and deduplication:** During Phase 1 of every cycle, Composer compiles pure tool calls into a content-addressed Cap'n Web Gather Plan with `$ref` pipelining, automatic CSE deduplication, and `.map()` vectorization. See [The Runtime](/reference/composer/runtime).
+- **Static safety refusal:** Calling any `effect` or `money` tool (`pure !== true`) inside CEL is refused at `check()`.
+
+## Wait Wakeup Extraction
+
+A `wait` leaf does not declare a separate trigger list. At `check()` time, Composer statically extracts every dependency referenced in `wait.if`:
+
+- Any `rooms` handle (`bars`, `quotes`) → wakes whenever that room delivers a new message (subject to its `wake` rule).
+- Any live `OrderHandle` binding (`stop_ord.state`) → wakes whenever the Door updates that handle from `orders.<thread>.report` or `<orb>.amend`.
+- Any `state.<name>` key → wakes when updated.
+- `sys.now` → wakes on the runtime clock.
+
+If `wait.if` references none of these, `check()` refuses the strategy because the `wait` could never wake up.
+
+## Formula Errors ("Can't Say")
+
+If a formula cannot produce a value at runtime — for example, indexing `bars.body[14]` before 15 bars have arrived, or dividing by zero — the evaluation yields **"can't say"**:
+
+- A `wait` or `watch` condition that can't say does not fire (holds).
+- An entry cannot pass while its condition or sizing formula can't say.
+- The runtime journals `block.cant_say` once per distinct reason until the formula succeeds again, avoiding log spam on every tick.
+
+## See Also
+
+- [Types](/reference/composer/types)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [The Runtime](/reference/composer/runtime)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)

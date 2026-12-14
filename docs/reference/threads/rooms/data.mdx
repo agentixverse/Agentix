@@ -1,0 +1,40 @@
+---
+title: "data room"
+description: "The room data.<thread>.<topic> carries the newest message of one topic of a data thread."
+---
+
+<Note>**Settled, not built.** Build plan 6.2a. Decided 2026-11-14 and not built yet: the room holds the newest message, and its past is the [`items`](/reference/threads/tools/items) tool. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+
+The data room carries the newest message of one topic a thread declares.
+
+## Schema
+
+Room: `data.<thread>.<topic>`
+
+Body: a shape the thread defines and documents.
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `time` | as in the [envelope](/reference/threads/rooms/overview#the-envelope) |
+| `visible_at` | the time the message became known |
+| `body` | a shape the thread defines and documents |
+
+## Rules
+
+1. Each message carries the time it became known.
+2. The thread publishes its newest message in the room.
+3. History is served by [`items`](/reference/threads/tools/items).
+
+## Example
+
+`data.cryptonews.news-eth`
+
+## A thread declares
+
+`data.topics`. See [data](/reference/threads/capabilities/data).
+
+## See also
+
+- [`items`](/reference/threads/tools/items)

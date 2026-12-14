@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kill.entry.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "tradespace"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "sector",
+                "orb",
+                "strategy",
+                "mission"
+              ]
+            },
+            "id": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "release"
+            },
+            "hash": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "hash"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "reduce",
+        "flatten",
+        "freeze"
+      ]
+    },
+    "why": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "reason",
+    "scope",
+    "level",
+    "why"
+  ],
+  "additionalProperties": false
+}

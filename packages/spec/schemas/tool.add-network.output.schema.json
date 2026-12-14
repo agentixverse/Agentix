@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.add-network.output.schema.json",
+  "title": "add_network, output",
+  "type": "object",
+  "properties": {
+    "network": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+      "description": "CAIP-2 network identifier that was checked or proposed."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "approved",
+        "proposed"
+      ],
+      "description": "`approved` when the network is already active on this orb; `proposed` when the thread called `wallet_addEthereumChain` and opened a pending owner approval."
+    }
+  },
+  "required": [
+    "network",
+    "status"
+  ],
+  "additionalProperties": false
+}

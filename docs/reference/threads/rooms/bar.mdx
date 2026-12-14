@@ -1,0 +1,68 @@
+---
+title: "bar room"
+description: "The room market.<thread>.<assets>.bar.<interval> carries the closed bars of one list at one interval."
+---
+
+import Body from "/snippets/schema/room.bar.mdx";
+
+<Note>**Settled, partly built.** Published on the kit by the shipped threads, every bar kept in the thread's store: `paper-net` on its clock rooms, `binance-testnet` as Binance pushes (build plan 6.2c). The message as a list of bars, newest first, each with its `time`, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
+
+The bar room carries the closed bars of one [list of assets](/reference/threads/assets) at one interval.
+
+## Schema
+
+Room: `market.<thread>.<assets>.bar.<interval>`
+
+Body: a list of closed bars, newest first. One item:
+
+{/* schema: room.bar.json */}
+```json One bar
+{ "time": 1793102400000, "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 }
+```
+
+## Fields
+
+One item of the body, made from `room.bar.schema.json`. Prices are plain numbers.
+
+<Body />
+
+The envelope's fields, in this room:
+
+| Field | In this room |
+|---|---|
+| `time` | the time the newest bar, index 0, opened |
+| `visible_at` | the time the newest bar closed |
+
+A bar is one candle over one interval, such as one minute.
+
+## Rules
+
+1. Only a bar that has closed is published. A bar still forming is not history.
+2. A thread publishes when a bar closes: when the venue pushes it, or when the host's [`clock.<interval>`](/reference/threads/rooms/clock) arrives and the thread reads it.
+3. The message is the list of recent closed bars, newest first: `body[0]` is the bar that just closed. It is as long as the room's longest listener's `last`, or as many as the thread has, if fewer. A new bar replaces the list whole.
+4. A thread keeps its history in [its store](/reference/threads/bindings/store), every bar it publishes included, and serves [`bars`](/reference/threads/tools/bars) from it, filling gaps from the venue.
+5. Bars from a simulated thread are made up. Its manifest says so with `simulated: true`, and the bar carries nothing more: a listener knows from the room's thread.
+6. Agentix doesn't keep a thread's bars. A decision keeps a fingerprint of what it read: a short hash, so the same bars can be checked later.
+
+## Example
+
+{/* schema: message.json */}
+```json An hourly bar room's message, as the 15:00 bar closes
+{ "room": "market.binance.binance:SOL-binance:USDT.bar.1h", "source": "binance@1.2.0", "sent": 1793106000412,
+  "time": 1793102400000, "visible_at": 1793106000000,
+  "body": [
+    { "time": 1793102400000, "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 },
+    { "time": 1793098800000, "open": 143.8, "high": 144.6, "low": 143.5, "close": 144.2, "volume": 7310 }
+  ] }
+```
+
+A formula reads `sol.body[0].close` for the bar that just closed, 145.1, and `sol.body[1].close` for the one before, 144.2.
+
+## A thread declares
+
+`market_data.intervals`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [`bars`](/reference/threads/tools/bars)

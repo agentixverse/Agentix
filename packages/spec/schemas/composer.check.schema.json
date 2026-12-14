@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.check.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "const": true,
+          "description": "The file passed every check."
+        },
+        "names": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "description": "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name))."
+        },
+        "file": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1)."
+        },
+        "warnings": {
+          "type": "array",
+          "description": "Non-blocking warnings or informational notices from check.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The block’s or group’s number, or null for the file’s top."
+              },
+              "pointer": {
+                "type": "string",
+                "description": "A JSON Pointer to the part warned on."
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                "description": "A stable code for the warning, listed on /reference/composer/codes."
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning"
+                ],
+                "description": "Severity of the notice: `info` or `warning`."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why, in plain words."
+              }
+            },
+            "required": [
+              "block",
+              "pointer",
+              "code",
+              "severity",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "protection": {
+          "type": "array",
+          "description": "First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "entry_block": {
+                "type": "string",
+                "minLength": 1
+              },
+              "via": {
+                "type": "string"
+              },
+              "posture": {
+                "type": "string",
+                "enum": [
+                  "venue",
+                  "venue_and_harness",
+                  "harness_only",
+                  "none"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "venue_unsupported",
+                  "strategy_choice"
+                ]
+              },
+              "venue_stop_block": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "venue_stop_updates_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "harness_exit_blocks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "survives_offline": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "entry_block",
+              "via",
+              "posture",
+              "venue_stop_block",
+              "venue_stop_updates_on",
+              "harness_exit_blocks",
+              "survives_offline"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "names",
+        "file"
+      ],
+      "additionalProperties": false,
+      "title": "passed"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Refused."
+        },
+        "refusals": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."
+              },
+              "pointer": {
+                "type": "string",
+                "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                "description": "A stable code for the cause, listed on /reference/composer/codes."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why, in plain words."
+              }
+            },
+            "required": [
+              "block",
+              "pointer",
+              "code",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Every refusal, each with its block's number and the reason."
+        },
+        "warnings": {
+          "type": "array",
+          "description": "Non-blocking warnings or informational notices from check.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The block’s or group’s number, or null for the file’s top."
+              },
+              "pointer": {
+                "type": "string",
+                "description": "A JSON Pointer to the part warned on."
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                "description": "A stable code for the warning, listed on /reference/composer/codes."
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning"
+                ],
+                "description": "Severity of the notice: `info` or `warning`."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why, in plain words."
+              }
+            },
+            "required": [
+              "block",
+              "pointer",
+              "code",
+              "severity",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "protection": {
+          "type": "array",
+          "description": "First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "entry_block": {
+                "type": "string",
+                "minLength": 1
+              },
+              "via": {
+                "type": "string"
+              },
+              "posture": {
+                "type": "string",
+                "enum": [
+                  "venue",
+                  "venue_and_harness",
+                  "harness_only",
+                  "none"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "venue_unsupported",
+                  "strategy_choice"
+                ]
+              },
+              "venue_stop_block": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "venue_stop_updates_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "harness_exit_blocks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "survives_offline": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "entry_block",
+              "via",
+              "posture",
+              "venue_stop_block",
+              "venue_stop_updates_on",
+              "harness_exit_blocks",
+              "survives_offline"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "refusals"
+      ],
+      "additionalProperties": false,
+      "title": "refused"
+    }
+  ],
+  "title": "What check gives back",
+  "description": "Passed, or every refusal with its block's number and the reason."
+}

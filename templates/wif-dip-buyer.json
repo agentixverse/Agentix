@@ -1,0 +1,218 @@
+{
+  "agentix": 2,
+  "name": "wif-dip-buyer",
+  "directions": "Buy 1h WIF/USDC pullbacks below the 24h rolling high on CoinGecko Solana. Protect with a venue stop-loss and exit on recovery take-profit or max hold timeout.",
+  "explore": {
+    "every": "1h"
+  },
+  "uses": {
+    "main": {
+      "orb": "coingecko"
+    },
+    "indicators": {
+      "thread": "indicators"
+    }
+  },
+  "inputs": {
+    "pair": {
+      "schema": {
+        "type": "assets",
+        "mode": "spot"
+      },
+      "by": "fixed",
+      "default": [
+        "spl:wif",
+        "spl:usdc"
+      ]
+    },
+    "dip_pct": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 0.5
+      },
+      "by": "fixed",
+      "default": 0.08
+    },
+    "tp_pct": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 1.0
+      },
+      "by": "fixed",
+      "default": 0.12
+    },
+    "stop_pct": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 0.5
+      },
+      "by": "fixed",
+      "default": 0.06
+    },
+    "qty": {
+      "schema": {
+        "type": "number",
+        "minimum": 0.1
+      },
+      "by": "deploy",
+      "default": 100.0
+    },
+    "max_hold_ms": {
+      "schema": {
+        "type": "integer",
+        "minimum": 3600000
+      },
+      "by": "deploy",
+      "default": 259200000
+    }
+  },
+  "rooms": {
+    "bars": {
+      "from": "main",
+      "room": "market.{assets}.bar.1h",
+      "assets": [
+        "pair"
+      ],
+      "last": 60,
+      "wake": "each"
+    }
+  },
+  "tree": {
+    "id": "root",
+    "kind": "line",
+    "title": "WIF Dip Buyer",
+    "children": [
+      {
+        "id": "dip_trigger",
+        "kind": "wait",
+        "title": "1h WIF dip from 24h high",
+        "if": "bars.body[0].close <= indicators.max({'real': bars.body.map(b, b.high), 'time_period': 24})[0] * (1.0 - dip_pct)"
+      },
+      {
+        "id": "entry_buy",
+        "kind": "call",
+        "title": "Buy WIF",
+        "tags": [
+          "entry"
+        ],
+        "tool": "main.trade",
+        "deadline": "30s",
+        "retries": 3,
+        "input": {
+          "spot": {
+            "assets": {
+              "cel": "pair"
+            },
+            "side": "buy",
+            "type": "market",
+            "qty": {
+              "cel": "qty"
+            }
+          }
+        },
+        "as": "entry"
+      },
+      {
+        "id": "levels",
+        "kind": "let",
+        "title": "Compute stop and target",
+        "values": {
+          "stop": "entry.price * (1.0 - stop_pct)",
+          "target": "entry.price * (1.0 + tp_pct)"
+        }
+      },
+      {
+        "id": "place_stop",
+        "kind": "call",
+        "title": "Place venue stop-loss",
+        "tags": [
+          "stop"
+        ],
+        "tool": "main.trade",
+        "deadline": "30s",
+        "retries": 3,
+        "input": {
+          "spot": {
+            "assets": {
+              "cel": "pair"
+            },
+            "side": "sell",
+            "type": "stop_loss",
+            "qty": {
+              "cel": "entry.qty"
+            },
+            "trigger_price": {
+              "cel": "stop"
+            }
+          }
+        },
+        "as": "stop_ord"
+      },
+      {
+        "id": "exits",
+        "kind": "race",
+        "title": "Protection & exits",
+        "children": [
+          {
+            "id": "stop_filled",
+            "kind": "wait",
+            "title": "Venue stop filled",
+            "if": "stop_ord.state == 'filled'"
+          },
+          {
+            "id": "target_hit",
+            "kind": "wait",
+            "title": "Recovery take-profit",
+            "if": "bars.body[0].close >= target"
+          },
+          {
+            "id": "hold_timeout",
+            "kind": "wait",
+            "title": "Max hold timeout",
+            "if": "(sys.now - entry.at) >= max_hold_ms"
+          }
+        ]
+      },
+      {
+        "id": "exit_cleanup",
+        "kind": "if",
+        "if": "stop_ord.state != 'filled'",
+        "then": [
+          {
+            "id": "cancel_stop",
+            "kind": "call",
+            "tool": "main.cancel",
+            "try": true,
+            "input": {
+              "handle": {
+                "cel": "stop_ord.handle"
+              }
+            }
+          },
+          {
+            "id": "close_pos",
+            "kind": "call",
+            "title": "Close WIF position",
+            "tags": [
+              "exit"
+            ],
+            "tool": "main.close",
+            "deadline": "30s",
+            "retries": 3,
+            "input": {
+              "spot": {
+                "assets": {
+                  "cel": "pair"
+                },
+                "fraction": 1.0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

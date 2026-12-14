@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "tool.assets.input". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="network" type={"string"}>
+  Optional CAIP-2 network filter (e.g. `eip155:8453`).
+</ResponseField>
+<ResponseField name="assets" type={"string[]"}>
+  Optional list of exact asset IDs to look up.
+</ResponseField>
+<ResponseField name="query" type={"string"}>
+  Optional case-insensitive substring match on symbol, name, or asset ID.
+</ResponseField>
+<ResponseField name="after" type={"string"}>
+  Opaque pagination cursor returned as `next` by a previous call.
+</ResponseField>
+<ResponseField name="limit" type={"integer"}>
+  Maximum number of items to return in one page.
+</ResponseField>

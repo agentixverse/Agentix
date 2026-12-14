@@ -1,0 +1,225 @@
+import type {
+  AgentixStrategyFile,
+  AuthorResponse,
+  BacktestFill,
+  BacktestResponse,
+  BootstrapResponse,
+  Deployment,
+  JournalEntry,
+  KillSwitch,
+  PaperOrb,
+  PatchResponse,
+  SavedStrategyRecord,
+  StrategyTemplate,
+  TradeExplanation,
+} from "./types";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const errBody = (await res.json()) as { error?: string; message?: string; reason?: string };
+      message = errBody.error ?? errBody.message ?? errBody.reason ?? message;
+    } catch {
+      const text = await res.text().catch(() => "");
+      if (text) message = text.slice(0, 200);
+    }
+    throw new Error(message);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const api = {
+  bootstrap(): Promise<BootstrapResponse> {
+    return request<BootstrapResponse>("/api/bootstrap");
+  },
+
+  templates(): Promise<{ templates: StrategyTemplate[] }> {
+    return request<{ templates: StrategyTemplate[] }>("/api/templates");
+  },
+
+  strategies(): Promise<{ strategies: SavedStrategyRecord[] }> {
+    return request<{ strategies: SavedStrategyRecord[] }>("/api/strategies");
+  },
+
+  saveStrategy(body: {
+    id?: string | number;
+    name?: string;
+    strategy: AgentixStrategyFile;
+    commandId?: string;
+  }): Promise<{ strategy: SavedStrategyRecord; created: boolean }> {
+    return request<{ strategy: SavedStrategyRecord; created: boolean }>("/api/strategies", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteStrategy(id: string | number): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(`/api/strategies/${encodeURIComponent(String(id))}`, {
+      method: "DELETE",
+    });
+  },
+
+  reconcileOrb(orbId: string): Promise<{ ok: boolean; orb?: PaperOrb }> {
+    return request<{ ok: boolean; orb?: PaperOrb }>(`/api/orbs/${encodeURIComponent(orbId)}/reconcile`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+
+  author(body: {
+    prompt: string;
+    previousStrategy?: AgentixStrategyFile;
+    days?: number;
+    poolQuery?: string;
+  }): Promise<AuthorResponse> {
+    return request<AuthorResponse>("/api/studio/author", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  patch(body: {
+    strategy: AgentixStrategyFile;
+    inputKey: string;
+    value: number | string;
+    meta?: { latestPrice?: number; priceChangePct?: number };
+  }): Promise<PatchResponse> {
+    return request<PatchResponse>("/api/studio/patch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  backtest(body: {
+    strategy: AgentixStrategyFile;
+    days?: number;
+    capitalUsdc?: number;
+    feeBps?: number;
+    slippageBps?: number;
+    delayMs?: number;
+    volumeShareBps?: number;
+    poolAddress?: string;
+    sweep?: boolean;
+  }): Promise<BacktestResponse> {
+    return request<BacktestResponse>("/api/studio/backtest", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  explain(body: {
+    strategy: AgentixStrategyFile;
+    fill: BacktestFill;
+    context?: Record<string, unknown>;
+  }): Promise<TradeExplanation> {
+    return request<TradeExplanation>("/api/studio/explain", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  deploy(body: {
+    strategy: AgentixStrategyFile;
+    orbId?: string;
+    name?: string;
+    review?: boolean;
+  }): Promise<{ deployment: Deployment; orb: PaperOrb }> {
+    return request<{ deployment: Deployment; orb: PaperOrb }>("/api/deployments/deploy", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  approve(id: string, valuesHash: string) {
+    return request<{ deployment: Deployment }>(`/api/deployments/${encodeURIComponent(id)}/approve`, {
+      method: "POST", body: JSON.stringify({ valuesHash }),
+    });
+  },
+
+  pauseDeployment(id: string): Promise<{ deployment: Deployment }> {
+    return request<{ deployment: Deployment }>(`/api/deployments/${encodeURIComponent(id)}/pause`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+
+  resumeDeployment(id: string): Promise<{ deployment: Deployment }> {
+    return request<{ deployment: Deployment }>(`/api/deployments/${encodeURIComponent(id)}/resume`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+
+  undeploy(id: string, close = false): Promise<{ deployment: Deployment }> {
+    return request<{ deployment: Deployment }>(`/api/deployments/${encodeURIComponent(id)}/undeploy`, {
+      method: "POST",
+      body: JSON.stringify({ close }),
+    });
+  },
+
+  createOrb(body?: {
+    name?: string;
+    thread?: string;
+    startingUsdc?: number;
+    fresh?: boolean;
+  }): Promise<{ orb: PaperOrb }> {
+    return request<{ orb: PaperOrb }>("/api/orbs", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
+  tradeOrb(
+    orbId: string,
+    body: {
+      assets: [string, string];
+      side: "buy" | "sell";
+      quoteUsd?: number;
+      missionId?: number;
+      commandId?: string;
+      stopLossPct?: number;
+    },
+  ) {
+    return request<{ action: { missionId: number; state?: string; protection?: string }; fill?: { price: string }; orb: PaperOrb; journalEntry?: JournalEntry }>(
+      `/api/orbs/${encodeURIComponent(orbId)}/trade`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+  },
+
+  createKill(body: {
+    level: "reduce" | "flatten";
+    reason: string;
+    scope?: "sector" | "orb";
+    orbId?: string;
+  }): Promise<{ kill: KillSwitch }> {
+    return request<{ kill: KillSwitch }>("/api/kills", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  liftKill(id: string): Promise<{ lifted: boolean }> {
+    return request<{ lifted: boolean }>(`/api/kills/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  journal(limit = 100, before?: number) {
+    return request<{ entries: JournalEntry[]; hasMore?: boolean; nextBefore?: number }>(
+      `/api/journal?limit=${limit}${before ? `&before=${before}` : ""}`,
+    );
+  },
+};

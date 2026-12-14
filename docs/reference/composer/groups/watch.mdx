@@ -1,0 +1,104 @@
+---
+title: "watch"
+description: "Reactive loop that runs children on every message arriving on a room, optionally gated by a CEL condition."
+---
+
+A `watch` combinator is a reactive loop bound to a single declared room (`on`). On every new message arriving on that room, if the optional `"if"` CEL condition is `true` (or omitted), `watch` executes `children` as an implicit [`line`](/reference/composer/groups/line).
+
+A `watch` never completes on its own — it runs until cancelled by an enclosing [`race`](/reference/composer/groups/race) or mission end.
+
+## Shape
+
+### Trailing a venue stop via `<orb>.amend`
+
+```json
+{
+  "id": "trail_stop",
+  "kind": "watch",
+  "title": "Trail stop after +1R",
+  "on": "bars",
+  "if": "bars.body[0].close >= entry.price + risk",
+  "children": [
+    {
+      "id": "bump_hw",
+      "kind": "set",
+      "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+    },
+    {
+      "id": "amend_stop",
+      "kind": "call",
+      "tool": "main.amend",
+      "try": true,
+      "input": {
+        "handle": { "cel": "stop_ord.handle" },
+        "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+      }
+    }
+  ]
+}
+```
+
+### Periodic alerts or DCA / grid steps
+
+```json
+{
+  "id": "dca_watcher",
+  "kind": "watch",
+  "title": "Add on every -3% pullback",
+  "on": "bars",
+  "if": "state.tranches < 3 && bars.body[0].close <= state.last_fill * 0.97",
+  "children": [
+    {
+      "id": "add_tranche",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "buy",
+          "type": "market",
+          "qty": 0.5
+        }
+      },
+      "as": "fill"
+    },
+    {
+      "id": "record_tranche",
+      "kind": "set",
+      "values": {
+        "tranches": "state.tranches + 1",
+        "last_fill": "fill.price"
+      }
+    }
+  ]
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"watch"` | Yes | Combinator kind. |
+| `on` | `string` | Yes | Name of a declared room in `rooms`. Triggers the loop whenever a new message arrives on this room. |
+| `children` | `Node[]` | Yes | Child nodes run sequentially as an implicit `line` on each qualifying message. |
+| `if` | `string` | No | Optional bare CEL boolean guard. When present, `children` only run on messages where `"if"` evaluates to `true`. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to run one isolated loop per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators scoped to this `watch` loop. |
+
+## Rules
+
+1. **`on` belongs exclusively to `watch`:** Only `watch` declares `"on": "<room-name>"`. [`wait`](/reference/composer/blocks/wait) derives its wakeup subscriptions automatically from its `"if"` expression.
+2. **Flat condition syntax:** Always use `"if"` (optional) and `"children"`. Never wrap children in a branch object.
+3. **Never completes on its own:** Because `watch` loops indefinitely on room updates, place it inside a [`race`](/reference/composer/groups/race) alongside at least one terminal exit branch (such as `stop_ord.state == 'filled'` or a timeout `wait`), unless the strategy intentionally runs a continuous loop until mission stop.
+4. **Protection posture integration:** When a `watch` calls `<orb>.amend` on a venue-resting stop's `OrderHandle`, static `check()` records `venue_stop_updates_on = watch.on` in the [`ProtectionSummary`](/reference/composer/protection).
+5. **Use `try: true` for best-effort calls:** Inside a trailing `watch`, mark `<orb>.amend` or alert calls with `"try": true` so a transient rate limit or rejected amend never aborts the enclosing position-management `race`.
+
+## See also
+
+- [`race`](/reference/composer/groups/race)
+- [`set`](/reference/composer/blocks/set)
+- [`call`](/reference/composer/blocks/call)
+- [Protection postures](/reference/composer/protection)

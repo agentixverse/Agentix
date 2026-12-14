@@ -1,0 +1,39 @@
+---
+title: "The door"
+description: "The only place an action is created, and why it is built that way."
+---
+
+<Note>**Built,** for trades on one orb. Several trades on a coin, and telling an entry from a close by its fills, are build plan 6.8a. [How to read the spec](/reference/conventions).</Note>
+
+**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, you, or policy itself. The checks, in order, and the states an action moves through are in [the door](/reference/laws/door).
+
+## Why the checks are in this order
+
+- **Scope is rebuilt from the database,** never trusted from the caller, so a caller can't claim a sector or an orb that isn't its own.
+- **A close skips the check of what kind of trade the thread declared,** because a close must always be able to go.
+- **Policy is checked inside the door,** so two entries can't both spend the same money. Prices can't be read inside the transaction, so they are read just before it, and the quantities they are multiplied by are read inside it.
+- **The action is written as `requested` before anything leaves the box,** and `sent` is written before it goes to the thread. A crash can then never hide something that already left.
+- **In a paper sector the action goes to the paper venue,** through these same steps, so a paper order has been checked as a live one is.
+
+**The door is the only caller of a tool that moves money.** Everyone else's tools [only read](/reference/threads/tools/overview#rules). So there is one place to check, and nothing around it.
+
+**The checks are one function, `decide`.** The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).
+
+## Why a close sends what it sends
+
+**A sell sized to a position that's gone could open a short.** So a close never sends more than its own trade holds, and never more than the venue holds, and it reads the venue's position first. A list of assets can carry several trades, and each close is sized to its own. What is smaller than a lot can't be sold, so it stays in the account and the trade ends without it.
+
+## Why the action states are what they are
+
+- **They record what Agentix knows, not what happened.** A venue can fill an order while the action still says `sent`.
+- **`requested` found at boot becomes `failed`,** because `sent` is written before sending, so this one never left.
+- **`unknown` is resolved only by asking about the same action id,** never by sending a new trade, because a new trade could double the risk. Until then it counts as spent.
+- **A "not found" answer burns the id,** so a slow message can't fill an action already marked `failed`.
+- **`resting` counts as spent,** since the order can fill at any moment.
+- **A fill for a final action isn't applied, and the orb gets a `reduce` kill,** because money may have moved.
+- **You can write off an `unknown` action by hand,** because a thread that never answers again would otherwise hold it forever.
+- **On-chain, a thread needs an admitted live action to request a signature.** The Door sets the trade limits and the thread encodes them in the transaction.
+
+## What simulation checks
+
+The wallet checks authorization and simulates the transaction before signing. The installed thread chooses the instructions. Two instructions on the same allowed program can both succeed and have different effects. After execution, Agentix compares the venue statement with its books. The [wallet binding](/reference/threads/bindings/wallet) lists the checks supported on each chain.

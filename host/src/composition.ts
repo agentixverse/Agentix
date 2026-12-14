@@ -1,0 +1,2367 @@
+import type { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import {
+  Amounts,
+  canonicalHash,
+  createRooms,
+  decimalText,
+  hostMachine,
+  intervalMs,
+  Money,
+  move,
+  Refusal,
+  Refused,
+  scaled,
+  startClockRooms,
+  type HostState,
+  type MoneyWire,
+  type Rooms,
+} from "@agentix/kernel";
+import {
+  authorStrategy,
+  buildAgentixStrategy,
+  explainTrade,
+  extractSpecFromStrategy,
+  parsePromptToSpec,
+  patchStrategyFromNodeEdit,
+  strategyToVisualGraph,
+  type AgentixStrategyFile,
+  type ModelConfig as HarnessModelConfig,
+  type ResolvedPoolHint,
+  type StrategySpec,
+  type TradeExplainContext,
+  type TradeFill,
+  type VisualGraph,
+} from "@agentix/harness";
+import {
+  autoInstallBundledThreads,
+  createBus,
+  createGates,
+  createSandboxes,
+  createTools,
+  declaredRooms,
+  declaredTool,
+  deliverTool,
+  installedRelease as sandboxInstalledRelease,
+  installedReleases as sandboxInstalledReleases,
+  isOffline,
+  isSimulated,
+  killComposerProcs,
+  spawnComposer as rawSpawnComposer,
+  supportsFork,
+  sweepComposerProcs,
+  type CallTarget,
+  type ComposerHandle as SandboxComposerHandle,
+  type Sandboxes,
+  type Scope,
+  type Tools,
+} from "@agentix/sandbox";
+import type { Instrument, Statement } from "@agentix/spec";
+import {
+  actionsOf,
+  activeStop,
+  addTemplateVersion,
+  append,
+  approveDeployment,
+  balancesOf,
+  composerCheck,
+  connectOrb,
+  createComposerManager,
+  createDeployment,
+  createOrb,
+  createTemplateFile,
+  createTrading,
+  createValuation,
+  deleteTemplate,
+  ensureDefaultOrb,
+  ensureDefaultPaperSector,
+  ensureOpeningPosted,
+  evaluateThreshold,
+  fillsOf,
+  followJournal,
+  getMission,
+  getOrb,
+  installedSurface,
+  installSectorThread,
+  isEntry,
+  journalRooms,
+  liftKill,
+  listDeployments,
+  listOrbs,
+  listReleases,
+  listTemplates,
+  listTemplateVersions,
+  onAppended,
+  pauseDeployment,
+  positionOf,
+  postedSeq,
+  raiseKill,
+  readDeployment,
+  readJournal,
+  readJournalDesc,
+  relayJournal,
+  renameTemplate,
+  replayBatch,
+  resetOrb,
+  resumeDeployment,
+  standingKills,
+  stopTriggerOf,
+  tradeOf,
+  tradesOf,
+  undeployDeployment,
+  type Bar,
+  type Batch,
+  type ComposerAnswer,
+  type ComposerHandle,
+  type Costs,
+  type Orb,
+  type ReplayReport,
+  type SandboxPort,
+  type SandboxScope,
+  type ToolsPort,
+  type Trading,
+} from "@agentix/tradespace";
+import type { Config } from "./infrastructure/config";
+import { assertChecksMatch, migrate, openDatabase } from "./infrastructure/database/connection";
+import { acquireLock } from "./infrastructure/lock";
+import { loadToken } from "./infrastructure/token";
+import { createPureIndicatorInvoker } from "./indicators-wasm";
+
+export type SseEvent = {
+  type: "journal" | "orb" | "deployment" | "kill" | "ping";
+  data: unknown;
+};
+
+type PoolResolution = {
+  asset_id: string;
+  assets: [string, string];
+  display: string;
+  symbol: string;
+  pool_address: string;
+  dex: string;
+  source: string;
+  price_usd?: number;
+  reserve_usd?: number;
+  volume_24h_usd?: number;
+  warnings: string[];
+};
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+const defaultLog = (event: string, detail: Record<string, unknown> = {}) => {
+  if (process.env.AGENTIX_QUIET_LOG === "1") return;
+  console.log(JSON.stringify({ at: Date.now(), event, ...detail }));
+};
+
+function wrapComposerHandle(raw: SandboxComposerHandle): ComposerHandle {
+  let queuedAnswer: ComposerAnswer | null = null;
+  const normalize = (ans: unknown): ComposerAnswer => {
+    const a = ans as Record<string, unknown>;
+    if (a.answer === "idle") return { answer: "idle" };
+    if (a.answer === "refused") {
+      return {
+        answer: "refused",
+        error: String(a.error ?? "refused"),
+        reason: String(a.reason ?? "refused"),
+        bytes: Number(a.bytes ?? 0),
+        limit: Number(a.limit ?? 0),
+      };
+    }
+    if (a.answer === "gather") {
+      return {
+        answer: "gather",
+        plan: a.plan,
+        calls: Array.isArray(a.calls)
+          ? (a.calls as { id?: string; connection: string; tool: string; input: unknown; deadline_ms: number }[]).map(
+              (c, idx) => ({ ...c, id: c.id ?? `c${idx}` }),
+            )
+          : [],
+      };
+    }
+    const rawTrace = a.trace as { lines?: unknown[] } | unknown[] | undefined;
+    const trace = Array.isArray(rawTrace) ? rawTrace : Array.isArray(rawTrace?.lines) ? rawTrace.lines : [];
+    const save = typeof a.save === "string" ? a.save : JSON.stringify(a.save ?? {});
+    return {
+      answer: "commit",
+      save,
+      outbox: Array.isArray(a.outbox) ? a.outbox : [],
+      trace,
+    };
+  };
+
+  return {
+    sockets: raw.sockets,
+    async load(file, saved, surface, context) {
+      const r = await raw.load(file, saved, surface, context);
+      if (r.refused?.length) {
+        throw new Error(`composer load refused: ${r.refused.join("; ")}`);
+      }
+      return {
+        rooms: r.rooms.map((rm) => ({
+          room: rm.room,
+          last: rm.last,
+          ...(rm.from ? { from: rm.from } : {}),
+        })),
+      };
+    },
+    async take(event) {
+      await raw.take(event);
+    },
+    async next() {
+      if (queuedAnswer) {
+        const out = queuedAnswer;
+        queuedAnswer = null;
+        return out;
+      }
+      return normalize(await raw.next());
+    },
+    async answer(answers) {
+      queuedAnswer = normalize(await raw.answer(answers));
+    },
+    stop: () => raw.stop(),
+  };
+}
+
+function moneyToNumber(m: { amount: string; decimals: number } | undefined | null): number {
+  if (!m) return 0;
+  const n = Number(m.amount);
+  if (!Number.isFinite(n)) return 0;
+  return n / 10 ** m.decimals;
+}
+
+function assetSymbol(asset: string): string {
+  const parts = asset.split(":");
+  return (parts[parts.length - 1] ?? asset).toUpperCase();
+}
+
+function parseStrategyPairAndInterval(strategy: AgentixStrategyFile): {
+  pair: [string, string];
+  interval: string;
+  orbThread: string;
+  baseSymbol: string;
+  quoteSymbol: string;
+} {
+  const defaultPair = strategy.inputs?.pair?.default;
+  const pair: [string, string] =
+    Array.isArray(defaultPair) && defaultPair.length === 2 && typeof defaultPair[0] === "string" && typeof defaultPair[1] === "string"
+      ? [defaultPair[0], defaultPair[1]]
+      : ["spl:bonk", "spl:usdc"];
+
+  let interval = "1h";
+  const rooms = strategy.rooms ?? {};
+  for (const r of Object.values(rooms)) {
+    const m = /\.bar\.([1-9][0-9]*[smhdw])$/.exec(r.room);
+    if (m) {
+      interval = m[1]!;
+      break;
+    }
+  }
+
+  let orbThread = "coingecko";
+  for (const u of Object.values(strategy.uses ?? {})) {
+    if ("orb" in u && typeof u.orb === "string") {
+      orbThread = u.orb;
+      break;
+    }
+  }
+
+  return {
+    pair,
+    interval,
+    orbThread,
+    baseSymbol: assetSymbol(pair[0]),
+    quoteSymbol: assetSymbol(pair[1]),
+  };
+}
+
+function extractQueryFromPrompt(prompt: string): string | null {
+  // Direct Solana base58 pool/mint address (32–44 chars)
+  const addrMatch = /\b([1-9A-HJ-NP-Za-km-z]{32,44})\b/.exec(prompt);
+  if (addrMatch) return addrMatch[1]!;
+
+  // Explicit pair like BONK/USDC or SOL / USDC
+  const pairMatch = /\b(\$?[A-Za-z][A-Za-z0-9._-]{1,10})\s*\/\s*\$?(?:USDC|USDT|SOL|USD)\b/i.exec(prompt);
+  if (pairMatch) return pairMatch[1]!.replace(/^\$/, "").toUpperCase();
+
+  // Known tickers or $-prefixed token symbols
+  const dollarMatch = /\$([A-Za-z][A-Za-z0-9._-]{1,10})\b/.exec(prompt);
+  if (dollarMatch) return dollarMatch[1]!.toUpperCase();
+
+  const known = ["BONK", "WIF", "SOL", "JUP", "RAY", "POPCAT", "JTO", "PYTH", "ORCA", "PENGU", "FARTCOIN", "BOME", "MEW", "TRUMP", "RENDER", "HNT", "MNDE"];
+  const upper = prompt.toUpperCase();
+  for (const sym of known) {
+    if (new RegExp(`\\b${sym}\\b`).test(upper)) return sym;
+  }
+  return null;
+}
+
+function buildSweepCandidates(spec: StrategySpec): { paramKey: string; values: number[] } {
+  switch (spec.archetype) {
+    case "rsi":
+      return { paramKey: "rsi_period", values: [7, 10, 14, 21, 28] };
+    case "ema_pullback":
+      return { paramKey: "ema_period", values: [20, 34, 50, 75, 100] };
+    case "cross": {
+      const slow = spec.slowMaPeriod;
+      const raw = [5, 9, 12, 18, 24].filter((v) => v < slow);
+      return { paramKey: "fast_period", values: raw.length >= 2 ? raw : [Math.max(2, Math.floor(slow / 4)), Math.max(3, Math.floor(slow / 2))] };
+    }
+    case "dip":
+      return { paramKey: "dip_pct", values: [3, 5, 8, 10, 15] };
+  }
+}
+
+export function createHost(config: Config, deps: { log?: (event: string, detail?: Record<string, unknown>) => void } = {}) {
+  const log = deps.log ?? defaultLog;
+  let state: HostState = "down";
+  let db: Database | null = null;
+  let unlock: (() => void) | null = null;
+  let bootId: number | null = null;
+  let sectorId = 1;
+  let defaultOrbId = 1;
+  let token = "";
+
+  let rooms: Rooms | null = null;
+  let sandboxes: Sandboxes | null = null;
+  let tools: Tools | null = null;
+  let trading: Trading | null = null;
+  let composer: ReturnType<typeof createComposerManager> | null = null;
+  let valuationRef: ReturnType<typeof createValuation> | null = null;
+  let composerTimer: ReturnType<typeof setInterval> | null = null;
+  let composerTicking: Promise<void> | null = null;
+  let composerTickAgain = false;
+  let stopClock: (() => void) | null = null;
+  let unsubJournalRelay: (() => void) | null = null;
+  let unsubJournalAppended: (() => void) | null = null;
+  let unsubOrdersWatch: (() => void) | null = null;
+  let unsubStatementWatch: (() => void) | null = null;
+
+  type OrbReconciliation = {
+    status: "matched" | "mismatch" | "unavailable";
+    at?: number;
+    differences: string[];
+  };
+
+  let sandboxPort: SandboxPort | null = null;
+  const orbStatements = new Map<number, Statement>();
+  const orbReconciliations = new Map<number, OrbReconciliation>();
+  const orbMarkPrices = new Map<string, number>();
+  const lastMismatchSig = new Map<number, string>();
+  const sseListeners = new Set<(event: SseEvent) => void>();
+  const pureInvoker = createPureIndicatorInvoker();
+
+  function runComposerTick(): Promise<void> {
+    const cm = composer;
+    if (!cm) return Promise.resolve();
+    if (composerTicking) {
+      composerTickAgain = true;
+      return composerTicking;
+    }
+    composerTicking = (async () => {
+      try {
+        do {
+          composerTickAgain = false;
+          await cm.tick();
+        } while (composerTickAgain && composer === cm && state !== "down");
+      } catch (err) {
+        log("composer.tick_failed", { reason: err instanceof Error ? err.message : String(err) });
+      } finally {
+        composerTicking = null;
+      }
+    })();
+    return composerTicking;
+  }
+  const harnessModelConfig: HarnessModelConfig | null =
+    config.model && config.model.apiKey
+      ? {
+          providerName: config.model.id.split("/")[0] || "openai",
+          modelId: config.model.id.split("/").slice(1).join("/") || config.model.id,
+          baseURL: config.model.url || "https://api.openai.com/v1",
+          apiKey: config.model.apiKey,
+        }
+      : null;
+
+  function toSandboxScope(s: Scope): SandboxScope {
+    if (s.kind === "public") {
+      return { kind: "public", release_hash: s.release_hash, thread: s.thread };
+    }
+    return {
+      kind: "instance",
+      instance_id: s.instance_id,
+      release_hash: s.release_hash,
+      thread: s.thread,
+      orb_id: s.orb_id,
+      sector_id: s.sector_id,
+    };
+  }
+
+  function emitSse(event: SseEvent) {
+    for (const fn of sseListeners) {
+      try {
+        fn(event);
+      } catch {
+        // ignore listener failure
+      }
+    }
+  }
+
+  function requireDb(): Database {
+    if (!db) throw new Refusal(503, "Agentix host database is not ready");
+    return db;
+  }
+
+  function requireSandboxes(): Sandboxes {
+    if (!sandboxes) throw new Refusal(503, "Agentix workerd sandbox runtime is not ready");
+    return sandboxes;
+  }
+
+  function requireTrading(): Trading {
+    if (!trading) throw new Refusal(503, "Agentix Door / trading runtime is not ready");
+    return trading;
+  }
+
+  function buildSandboxPort(sb: Sandboxes, _d: Database): SandboxPort {
+    return {
+      call: (scope, tool, input, timeoutMs) => sb.call(scope, tool, input, timeoutMs),
+      ask: (scope, tool, input, opts) => sb.ask(scope, tool, input, opts),
+      instrument: (scope, assets, opts) => sb.instrument(scope, assets, opts),
+      statementOf: (orbId, cursor, opts) => sb.statementOf(orbId, cursor, opts),
+      balancesOf: async (orbId) => {
+        const stmt = await sb.statementOf(orbId, null);
+        return stmt.balances.map((b) => ({
+          asset: b.asset,
+          amount: b.amount,
+          decimals: b.decimals,
+        }));
+      },
+      gateOf: (target) => sb.gateOf({ thread: target.thread, orb_id: target.orb_id }),
+      stopFor: (orbId) => sb.stopFor(orbId),
+      stopRelease: (hash) => sb.stopRelease(hash),
+      spawnComposer: async (opts) => {
+        const handle = await rawSpawnComposer({
+          owner: opts.owner,
+          deploymentId: opts.deploymentId,
+          dataDir: opts.dataDir,
+          handlers: {
+            bus: async () => null,
+            trade: async () => null,
+            storage: async () => null,
+            agent: async () => null,
+          },
+        });
+        return wrapComposerHandle(handle);
+      },
+      sweepComposerProcs: (owner) => sweepComposerProcs(owner),
+    };
+  }
+
+  function buildToolsPort(t: Tools, d: Database): ToolsPort {
+    return {
+      call: (tool, input, ctx, opts) => {
+        let target: CallTarget;
+        if (ctx.target) {
+          target = {
+            kind: "instance",
+            instanceId: ctx.target.instanceId,
+            sectorId: ctx.target.sectorId,
+            thread: ctx.target.thread,
+            releaseHash: ctx.target.releaseHash,
+            orbId: ctx.target.orbId,
+          };
+        } else {
+          const threadName = tool.split(".")[0] ?? "";
+          const rel = sandboxInstalledRelease(d, threadName);
+          if (!rel) throw new Refusal(400, `thread ${threadName} is not installed`);
+          target = { kind: "public", thread: rel.name, releaseHash: rel.hash };
+        }
+        const caller = ctx.host ? ({ host: true as const, target }) : ({ agent: true as const, target });
+        return t.call(tool, input, caller, opts);
+      },
+    };
+  }
+
+  function reconcileOrbStatement(d: Database, orbId: number, stmt: Statement): OrbReconciliation {
+    const orb = getOrb(d, orbId);
+    const inFlight = d
+      .query<{ id: string }, [number]>(
+        "SELECT id FROM actions WHERE orb_id = ? AND state IN ('requested', 'sent', 'unknown') LIMIT 1",
+      )
+      .get(orbId);
+    if (inFlight) {
+      return orbReconciliations.get(orbId) ?? { status: "matched", at: stmt.as_of, differences: [] };
+    }
+
+    const differences: string[] = [];
+    const diffRecords: { asset: string; expected: string; reported: string }[] = [];
+    try {
+      const books = balancesOf(d, orbId);
+      const venue = new Amounts().addAll(stmt.balances.map((b) => Money.from(b)));
+      const diffs = books.differences(venue);
+      for (const diff of diffs) {
+        const expected = String(diff.want);
+        const reported = String(diff.got);
+        differences.push(`${diff.asset}: books ${expected} vs venue ${reported}`);
+        diffRecords.push({
+          asset: diff.asset,
+          expected,
+          reported,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      differences.push(`reconciliation check failed: ${msg}`);
+    }
+
+    const result: OrbReconciliation = {
+      status: differences.length === 0 ? "matched" : "mismatch",
+      at: stmt.as_of,
+      differences,
+    };
+    orbReconciliations.set(orbId, result);
+
+    const HOST = { kind: "host" as const };
+    const killId = `unexplained_money:orb-${orbId}`;
+    if (differences.length > 0) {
+      const sig = differences.join("|");
+      if (lastMismatchSig.get(orbId) !== sig) {
+        lastMismatchSig.set(orbId, sig);
+        d.transaction(() => {
+          for (const rec of diffRecords) {
+            append(d, {
+              sector_id: orb.sector_id,
+              mission_id: null,
+              type: "reconcile.unexplained",
+              by: HOST,
+              content: {
+                orb_id: orbId,
+                asset: rec.asset,
+                expected: rec.expected,
+                reported: rec.reported,
+                as_of: stmt.as_of,
+              },
+            });
+          }
+          raiseKill(
+            d,
+            orb.sector_id,
+            {
+              reason: "unexplained_money",
+              scope: { kind: "orb", id: orbId },
+              why: differences.join("; "),
+            },
+            HOST,
+          );
+        }).immediate();
+      }
+    } else if (lastMismatchSig.has(orbId) || standingKills(d, orb.sector_id).some((k) => k.id === killId)) {
+      lastMismatchSig.delete(orbId);
+      d.transaction(() => {
+        liftKill(d, orb.sector_id, killId, "venue statement matches books", HOST, "conditionMet");
+      }).immediate();
+    }
+    return result;
+  }
+
+  function formatOrb(d: Database, orb: Orb) {
+    const stmt = orbStatements.get(orb.id);
+    const orbMeta = d
+      .query<{ paper: string | null; created_at: number }, [number]>("SELECT paper, created_at FROM orbs WHERE id = ?")
+      .get(orb.id);
+    const paperRaw = orbMeta?.paper;
+    let startingUsdc = Number(config.defaultStartingUsdc);
+    if (paperRaw) {
+      try {
+        const parsed = JSON.parse(paperRaw) as { starting?: MoneyWire[] };
+        const usdc = parsed.starting?.find((s) => s.asset.toLowerCase().includes("usd"));
+        if (usdc) startingUsdc = moneyToNumber(usdc);
+      } catch {}
+    }
+
+    const positions = (stmt?.positions ?? []).map((p, idx) => {
+      const assets = p.assets as [string, string];
+      const baseAsset = String(assets[0] ?? "");
+      const qty = moneyToNumber(p.qty);
+      const entryPrice = p.entry_price ? Number(p.entry_price) : undefined;
+      const markKey = `${orb.id}:${JSON.stringify(assets)}`;
+      const cachedMark = orbMarkPrices.get(markKey);
+      const valKnown = valuationRef?.lastKnownPriceOf(baseAsset, { orbId: orb.id });
+      const markPrice = cachedMark ?? (valKnown !== undefined && valKnown !== null ? Number(valKnown) : undefined);
+      const unrealizedPnlUsd =
+        p.unrealized_pnl
+          ? moneyToNumber(p.unrealized_pnl)
+          : markPrice !== undefined && entryPrice !== undefined
+            ? (markPrice - entryPrice) * qty
+            : undefined;
+      const unrealizedPnlPct =
+        markPrice !== undefined && entryPrice !== undefined && entryPrice > 0
+          ? ((markPrice - entryPrice) / entryPrice) * 100
+          : undefined;
+      return {
+        id: p.position_id ?? `pos-${orb.id}-${idx}`,
+        assets,
+        symbol: assetSymbol(baseAsset),
+        side: p.side,
+        qty,
+        entryPrice,
+        markPrice,
+        unrealizedPnlUsd,
+        unrealizedPnlPct,
+      };
+    });
+
+    const priceByAsset = new Map<string, number>();
+    for (const p of positions) {
+      const unit = p.markPrice ?? p.entryPrice;
+      if (unit !== undefined && Number.isFinite(unit)) priceByAsset.set(p.assets[0], unit);
+    }
+
+    const balances = stmt
+      ? stmt.balances.map((b) => {
+          const total = moneyToNumber({ amount: b.amount, decimals: b.decimals });
+          const sym = assetSymbol(b.asset);
+          const isUsd = sym === "USDC" || sym === "USD";
+          const unitPrice = priceByAsset.get(b.asset);
+          return {
+            asset: b.asset,
+            symbol: sym,
+            free: total,
+            locked: 0,
+            total,
+            usdValue: isUsd ? total : unitPrice !== undefined ? total * unitPrice : undefined,
+          };
+        })
+      : [
+          {
+            asset: orb.network === "paper-net" ? "paper:usdc" : "spl:usdc",
+            symbol: "USDC",
+            free: startingUsdc,
+            locked: 0,
+            total: startingUsdc,
+            usdValue: startingUsdc,
+          },
+        ];
+
+    const cashUsdc = balances
+      .filter((b) => b.symbol === "USDC" || b.symbol === "USD")
+      .reduce((acc, b) => acc + b.total, 0);
+
+    const openOrders = (stmt?.open_orders ?? []).map((o) => {
+      const assets = Array.isArray(o.assets) ? (o.assets as [string, string]) : (["", ""] as [string, string]);
+      const qtyObj = o.qty && typeof o.qty === "object" ? (o.qty as { amount: string; decimals: number }) : null;
+      return {
+        id: o.client_id,
+        assets,
+        symbol: assetSymbol(String(assets[0] ?? "")),
+        triggerPrice: typeof o.trigger_price === "string" || typeof o.trigger_price === "number" ? Number(o.trigger_price) : undefined,
+        price: typeof o.price === "string" || typeof o.price === "number" ? Number(o.price) : undefined,
+        qty: qtyObj ? moneyToNumber(qtyObj) : 0,
+        state: typeof o.status === "string" ? o.status : "resting",
+        type: typeof o.order_type === "string" ? o.order_type : typeof o.type === "string" ? o.type : "order",
+      };
+    });
+
+    const stops = openOrders.filter(
+      (o) => o.type === "stop_loss" || o.type === "stop" || o.type === "stop_loss_limit" || o.triggerPrice !== undefined,
+    );
+
+    const equityUsd =
+      cashUsdc +
+      positions.reduce((acc, p) => acc + p.qty * (p.markPrice ?? p.entryPrice ?? 0), 0);
+
+    // Open manual missions held on this orb (for exact orb+mission sell selection in UI)
+    const manualPositions: { missionId: number; assets: string[]; qty: number; entryPrice?: number }[] = [];
+    const liveManual = d
+      .query<{ id: number }, [number]>(
+        "SELECT id FROM missions WHERE sector_id = ? AND deployment_id IS NULL AND state IN ('live', 'closing') ORDER BY id DESC",
+      )
+      .all(orb.sector_id);
+    for (const m of liveManual) {
+      const entry = tradesOf(d, m.id).find((a) => a.orb_id === orb.id && isEntry(a));
+      if (!entry) continue;
+      const ticket = tradeOf(entry);
+      const baseAsset = String(ticket.ticket.assets[0] ?? "");
+      const posUnits = positionOf(d, m.id, baseAsset, orb.id);
+      if (posUnits <= 0n) continue;
+      const entryFill = fillsOf(d, entry.id).at(-1);
+      const baseDec = entryFill?.qty?.decimals ?? 9;
+      manualPositions.push({
+        missionId: m.id,
+        assets: ticket.ticket.assets.map(String),
+        qty: moneyToNumber({ amount: String(posUnits), decimals: baseDec }),
+        ...(entryFill?.price ? { entryPrice: Number(entryFill.price) } : {}),
+      });
+    }
+
+    return {
+      id: String(orb.id),
+      name: orb.name,
+      thread: orb.threads[0]?.name ?? orb.network,
+      status: orb.state,
+      startingUsdc,
+      createdAt: orbMeta?.created_at,
+      policy: (orb.policy && typeof orb.policy === "object" ? orb.policy : {}) as Record<string, unknown>,
+      reconciliation: orbReconciliations.get(orb.id) ?? { status: "unavailable" as const, differences: [] },
+      manualPositions,
+      statement: {
+        asOf: stmt?.as_of,
+        equityUsd,
+        cashUsdc,
+        balances,
+        positions,
+        openOrders,
+        stops,
+      },
+    };
+  }
+
+  async function refreshOrbStatement(orbId: number): Promise<Statement | null> {
+    const sb = sandboxes;
+    const d = db;
+    if (!sb || !d) return null;
+    try {
+      const stmt = await sb.statementOf(orbId, null);
+      orbStatements.set(orbId, stmt);
+      const orb = getOrb(d, orbId);
+      // Opportunistically refresh mark prices for open spot positions
+      if (stmt.positions?.length && orb.instance_id) {
+        const instRow = d
+          .query<{ id: number; release_hash: string; thread: string }, [number]>(
+            "SELECT id, release_hash, thread FROM instances WHERE id = ?",
+          )
+          .get(orb.instance_id);
+        if (instRow) {
+          const scope = {
+            kind: "instance" as const,
+            instance_id: instRow.id,
+            release_hash: instRow.release_hash,
+            thread: instRow.thread,
+            orb_id: orb.id,
+            sector_id: orb.sector_id,
+          };
+          await Promise.allSettled(
+            stmt.positions.map(async (p) => {
+              try {
+                const q = (await sb.ask(scope, "quote", { assets: p.assets }, { timeoutMs: 8_000 })) as {
+                  bid?: string;
+                  ask?: string;
+                };
+                const bid = q?.bid ? Number(q.bid) : NaN;
+                const ask = q?.ask ? Number(q.ask) : NaN;
+                const mid = Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : Number.isFinite(bid) ? bid : ask;
+                if (Number.isFinite(mid) && mid > 0) {
+                  orbMarkPrices.set(`${orbId}:${JSON.stringify(p.assets)}`, mid);
+                }
+              } catch {}
+            }),
+          );
+        }
+      }
+      reconcileOrbStatement(d, orbId, stmt);
+      emitSse({ type: "orb", data: formatOrb(d, orb) });
+      return stmt;
+    } catch (err) {
+      orbReconciliations.set(orbId, {
+        status: "unavailable",
+        at: Date.now(),
+        differences: [err instanceof Error ? err.message : String(err)],
+      });
+      try {
+        emitSse({ type: "orb", data: formatOrb(d, getOrb(d, orbId)) });
+      } catch {}
+      return null;
+    }
+  }
+
+  function formatDeployment(d: Database, depId: number) {
+    const dep = readDeployment(d, depId);
+    const rawFile = dep.file ? (JSON.parse(dep.file) as AgentixStrategyFile) : undefined;
+    const binding = d
+      .query<{ orb_id: number | null }, [number]>(
+        `SELECT o.id AS orb_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = ? LIMIT 1`,
+      )
+      .get(depId);
+    const fillsCount =
+      (
+        d
+          .query<{ n: number }, [number]>(
+            `SELECT COUNT(*) AS n FROM journal WHERE deployment_id = ? AND type = 'fill'`,
+          )
+          .get(depId) ?? { n: 0 }
+      ).n;
+    const rt = composer?.statusOf(dep.id) ?? { runtime: "stopped" as const };
+    const status =
+      dep.state === "deployed"
+        ? rt.runtime === "running"
+          ? "live"
+          : rt.runtime === "failed"
+            ? "failed"
+            : "starting"
+        : dep.state;
+    return {
+      id: String(dep.id),
+      name: rawFile?.name ?? `deployment-${dep.id}`,
+      orbId: binding?.orb_id ? String(binding.orb_id) : String(defaultOrbId),
+      strategyName: rawFile?.name ?? `deployment-${dep.id}`,
+      status,
+      runtime: rt.runtime,
+      ...(rt.error ? { error: rt.error } : {}),
+      valuesHash: dep.values_hash,
+      createdAt: dep.created_at,
+      strategy: rawFile,
+      visualGraph: rawFile ? strategyToVisualGraph(rawFile) : undefined,
+      versionId: dep.version_id,
+      fillsCount,
+      lastEvalAt: dep.last_bar ?? undefined,
+    };
+  }
+
+  function formatKills(d: Database) {
+    const killTimes = new Map<string, number>();
+    const rows = d
+      .query<{ at: number; content: string }, [number]>(
+        "SELECT at, content FROM journal WHERE sector_id = ? AND type = 'kill' ORDER BY id ASC",
+      )
+      .all(sectorId);
+    for (const r of rows) {
+      try {
+        const parsed = JSON.parse(r.content) as { id?: string };
+        if (parsed.id) killTimes.set(parsed.id, r.at);
+      } catch {}
+    }
+    return standingKills(d, sectorId).map((k) => ({
+      id: k.id,
+      level: k.level,
+      reason: k.why || k.reason,
+      scope: k.scope.kind === "orb" ? ("orb" as const) : ("sector" as const),
+      ...(k.scope.kind === "orb" ? { orbId: String(k.scope.id) } : {}),
+      active: true,
+      createdAt: killTimes.get(k.id) ?? Date.now(),
+    }));
+  }
+
+  function formatJournalEntry(e: ReturnType<typeof readJournal>[number]) {
+    const content = (e.content && typeof e.content === "object" ? e.content : {}) as Record<string, unknown>;
+    let summary = e.type;
+    if (e.type === "fill") {
+      const tradeObj = content.trade as Record<string, { side?: string }> | undefined;
+      const nestedSide = tradeObj?.spot?.side ?? Object.values(tradeObj ?? {})[0]?.side;
+      const side = String(nestedSide ?? content.side ?? "").toUpperCase();
+      const price = content.price ? `@ $${content.price}` : "";
+      summary = `${side || "ORDER"} filled ${price}`.trim();
+    } else if (e.type === "order.refused" || e.type === "blocked") {
+      summary = `Door refused: ${String(content.reason ?? content.step ?? "policy")}`;
+    } else if (e.type === "kill") {
+      summary = `Kill switch (${String(content.level ?? "reduce")}): ${String(content.why ?? content.reason ?? "")}`;
+    } else if (e.type === "kill.lifted") {
+      summary = `Kill switch lifted`;
+    } else if (e.type === "reconcile.baseline") {
+      summary = `Ledger opening baseline anchored for Orb #${String(content.orb_id ?? "?")}`;
+    } else if (e.type === "reconcile.unexplained") {
+      summary = `Ledger mismatch on ${String(content.asset ?? "asset")} (Orb #${String(content.orb_id ?? "?")})`;
+    } else if (e.type === "mission.started") {
+      summary = `Mission #${e.mission_id ?? "?"} started`;
+    } else if (e.type === "mission.closed") {
+      summary = `Mission #${e.mission_id ?? "?"} closed`;
+    } else if (e.type === "block.moved") {
+      summary = `Composer block ${String(content.id ?? content.block ?? "")}: ${String(content.from ?? "")} → ${String(content.to ?? "")}`;
+    }
+    return {
+      seq: e.seq,
+      id: `j-${e.seq}`,
+      type: e.type,
+      by_kind: e.by.kind,
+      by: e.by.id ?? e.by.kind,
+      at: e.at,
+      ...(e.mission_id !== null ? { missionId: String(e.mission_id) } : {}),
+      summary,
+      detail: content,
+    };
+  }
+
+  function formatJournalEntries(d: Database, limit = 60, beforeSeq?: number) {
+    return readJournalDesc(d, sectorId, { beforeSeq, limit, excludeAgentRead: true }).map(formatJournalEntry);
+  }
+
+  function publicScopeFor(d: Database, threadName: string) {
+    const rel = sandboxInstalledRelease(d, threadName);
+    if (!rel) throw new Refusal(400, `thread ${threadName} is not installed`);
+    return { kind: "public" as const, release_hash: rel.hash, thread: rel.name };
+  }
+
+  function checkStrategyFile(d: Database, strategy: AgentixStrategyFile) {
+    const { surface } = installedSurface(d);
+    const raw = composerCheck(JSON.stringify(strategy), surface) as {
+      passed?: boolean;
+      refusals?: { block?: string | null; pointer?: string; code?: string; reason?: string }[];
+      warnings?: { block?: string | null; pointer?: string; code?: string; severity?: string; reason?: string }[];
+      protection?: unknown[];
+    };
+    return {
+      passed: raw.passed === true,
+      refusals: (raw.refusals ?? []).map((r) => ({
+        block: r.block ?? null,
+        pointer: r.pointer ?? "",
+        code: r.code ?? "refused",
+        reason: r.reason ?? "strategy check refused",
+      })),
+      warnings: (raw.warnings ?? []).map((w) => ({
+        block: w.block ?? null,
+        pointer: w.pointer,
+        code: w.code ?? "warning",
+        severity: w.severity,
+        reason: w.reason ?? "",
+      })),
+      protection: raw.protection ?? [],
+    };
+  }
+
+  async function resolvePoolViaWorkerd(query: string, days: 7 | 30 | 90 = 30): Promise<PoolResolution> {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    const scope = publicScopeFor(d, "coingecko");
+    const res = (await sb.call(scope, "resolve_pool", { query, days }, 25_000)) as PoolResolution;
+    return res;
+  }
+
+  async function fetchBarsViaWorkerd(
+    threadName: string,
+    assets: [string, string],
+    interval: string,
+    days: number,
+  ): Promise<{ bars: Bar[]; instrument: Instrument }> {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    const scope = publicScopeFor(d, threadName);
+    const ivMs = intervalMs(interval);
+    const to = Math.floor(Date.now() / ivMs) * ivMs;
+    const from = to - days * DAY_MS;
+
+    const [barsRaw, instRaw] = await Promise.all([
+      sb.call(scope, "bars", { assets, interval, from, to }, 30_000) as Promise<{
+        items?: { time: number; body: { open: number; high: number; low: number; close: number; volume: number | null } }[];
+      }>,
+      sb.instrument(scope, assets, { timeoutMs: 15_000 }) as Promise<Instrument>,
+    ]);
+
+    const items = Array.isArray(barsRaw?.items) ? barsRaw.items : [];
+    const bars: Bar[] = items
+      .map((it): Bar => [
+        it.time,
+        it.body.open,
+        it.body.high,
+        it.body.low,
+        it.body.close,
+        it.body.volume ?? null,
+      ])
+      .filter((bar) => Number.isFinite(bar[0]) && bar[0] >= from && bar[0] < to && bar.slice(1, 5).every(price => price !== null && Number.isFinite(price) && price > 0))
+      .sort((a, b) => a[0] - b[0]);
+
+    return { bars, instrument: instRaw };
+  }
+
+  async function fetchBenchmarkViaWorkerd(days: 7 | 30 | 90): Promise<{ time: number; price: number }[]> {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    try {
+      const scope = publicScopeFor(d, "coingecko");
+      const res = (await sb.call(scope, "benchmark", { days }, 20_000)) as {
+        points?: { time: number; price: number }[];
+      };
+      return Array.isArray(res?.points) ? res.points : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function makeReplayBatch(opts: {
+    d: Database;
+    strategy: AgentixStrategyFile;
+    threadName: string;
+    assets: [string, string];
+    interval: string;
+    bars: Bar[];
+    instrument: Instrument;
+    capitalUsdc: number;
+    costs: Costs[];
+  }): Batch {
+    const { d, strategy, threadName, assets, interval, bars, instrument, capitalUsdc, costs } = opts;
+    const ivMs = intervalMs(interval);
+    const from = bars.length > 0 ? bars[0]![0] : Date.now() - 30 * DAY_MS;
+    const to = bars.length > 0 ? bars[bars.length - 1]![0] + ivMs : Date.now();
+    const { surface } = installedSurface(d);
+    const startUnits = scaled(decimalText(capitalUsdc), instrument.quote_decimals);
+
+    return {
+      assets,
+      thread: threadName,
+      trade: {
+        spot: {
+          assets,
+          side: "buy",
+          type: "market",
+          qty: { asset: instrument.qty_asset, amount: String(scaled(instrument.min_qty, instrument.qty_decimals)), decimals: instrument.qty_decimals },
+        },
+      },
+      bars,
+      ms: ivMs,
+      first: from,
+      others: {},
+      data: {},
+      fingerprint: canonicalHash({ thread: threadName, assets, interval, bars }),
+      rules: { orb: {}, sector: {} },
+      allowed: {
+        modes: ["spot"],
+        stop: true,
+        oco: false,
+        orderTypes: { spot: ["market", "limit", "stop_loss"] },
+        kinds: ["spot"],
+      },
+      instrument,
+      starting: [{ asset: instrument.quote, amount: String(startUnits), decimals: instrument.quote_decimals }],
+      thresholds: [],
+      usd: null,
+      hasUsdLimit: false,
+      recorded: [],
+      disarmed: [],
+      gaps: [],
+      costs,
+      feeIn: "quote",
+      values: {},
+      sweep: [],
+      cost_sources: {
+        fee_bps: "studio",
+        slippage_bps: "studio",
+        delay_ms: "studio",
+        volume_share_bps: "studio",
+      },
+      file: JSON.stringify(strategy),
+      surface,
+      interval,
+      from,
+      to,
+      missions: [],
+      toolAnswered: {},
+      scoutAnswered: {},
+      scout_pass: true,
+    };
+  }
+
+  function summarizeReplayReport(
+    report: ReplayReport,
+    capitalUsdc: number,
+    instrument: Instrument,
+    bars: Bar[],
+  ) {
+    const eq = report.equityCurve ?? [];
+    const endingEquityUsd = eq.length > 0 ? eq[eq.length - 1]!.equity : capitalUsdc;
+    const totalReturnPct = capitalUsdc > 0 ? ((endingEquityUsd - capitalUsdc) / capitalUsdc) * 100 : 0;
+    const maxDrawdownPct = eq.reduce((max, pt) => Math.max(max, pt.drawdownPct ?? 0), 0);
+
+    let feesUsd = 0;
+    const closePnls: number[] = [];
+    for (const f of report.fills) {
+      if (f.fee.asset === instrument.quote) {
+        feesUsd += moneyToNumber(f.fee);
+      } else {
+        feesUsd += moneyToNumber(f.fee) * Number(f.price);
+      }
+      if (f.side === "sell" && f.pnl) {
+        closePnls.push(moneyToNumber(f.pnl));
+      }
+    }
+    const wins = closePnls.filter((p) => p > 0).length;
+    const winRatePct = closePnls.length > 0 ? (wins / closePnls.length) * 100 : 0;
+    const trades = report.fills.filter((f) => f.side === "buy").length;
+
+    const grossProfit = closePnls.filter((p) => p > 0).reduce((a, b) => a + b, 0);
+    const grossLoss = Math.abs(closePnls.filter((p) => p < 0).reduce((a, b) => a + b, 0));
+    const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 99 : undefined;
+
+    return {
+      totalReturnPct,
+      maxDrawdownPct,
+      winRatePct,
+      trades,
+      roundTrips: closePnls.length,
+      feesUsd,
+      endingEquityUsd,
+      startingCapitalUsd: capitalUsdc,
+      profitFactor,
+      barsCount: bars.length,
+    };
+  }
+
+  async function start() {
+    mkdirSync(config.dataDir, { recursive: true });
+    unlock = acquireLock(join(config.dataDir, "host.lock"));
+    token = loadToken(join(config.dataDir, "api.token"));
+
+    const d = openDatabase(join(config.dataDir, "agentix.db"));
+    db = d;
+    const ran = migrate(d);
+    assertChecksMatch(d);
+    log("schema", { ran });
+
+    // Close unfinished previous boots cleanly
+    const openBoots = d.query<{ id: number; state: HostState }, []>("SELECT id, state FROM boots WHERE state != 'down'").all();
+    for (const b of openBoots) {
+      move(d, hostMachine, "boots", b.id, b.state, "down", {
+        down_at: Date.now(),
+        ended: "crash",
+        reason: `the process died while ${b.state}`,
+      });
+    }
+    const bootRow = d
+      .query<{ id: number }, [number, number]>("INSERT INTO boots (state, pid, started_at) VALUES ('recovering', ?, ?) RETURNING id")
+      .get(process.pid, Date.now())!;
+    bootId = bootRow.id;
+    state = "recovering";
+
+    // 1. Single built-in Paper sector
+    const ensuredSector = ensureDefaultPaperSector(d);
+    sectorId = ensuredSector.sectorId;
+
+    // 2. Discover, trust, and install the 3 fixed bundled threads (coingecko, indicators, paper-net)
+    autoInstallBundledThreads(d, sectorId, config.threadsDir, config.dataDir, log);
+
+    // 3. Wire bus, gates, rooms, sandboxes, tools, trading, composer
+    createBus({ log });
+    const gates = createGates({ log, onPaper: () => true });
+    const rm = createRooms({
+      declared: () => [...declaredRooms(d), ...journalRooms()],
+      log,
+      onWanted: (instanceId, wanted) => {
+        if (instanceId !== null) sandboxes?.roomsChanged(instanceId, wanted);
+      },
+    });
+    rooms = rm;
+
+    const sb = createSandboxes({
+      devMode: config.devMode,
+      dataDir: config.dataDir,
+      db: () => db,
+      log,
+      gates,
+      kit: {
+        rooms: rm,
+        tools: () => tools,
+        declared: () => declaredRooms(d),
+      },
+      onHealth: (s, bad) => trading?.healthChanged(toSandboxScope(s), bad),
+      onThreadSaid: (s, kind, standing) => trading?.threadSaid(toSandboxScope(s), kind, standing),
+    });
+    sandboxes = sb;
+    await sb.reapOrphans();
+
+    const tl = createTools({
+      tool: (name, target) => declaredTool(d, name, target),
+      deliver: (t, target, input, deadline) => deliverTool(d, sb, t, target, input, deadline),
+      gates,
+      log,
+    });
+    tools = tl;
+
+    const sbPort = buildSandboxPort(sb, d);
+    sandboxPort = sbPort;
+    const toolsPort = buildToolsPort(tl, d);
+    const valuation = createValuation({ db: () => db, sandboxes: sbPort });
+    valuationRef = valuation;
+
+    const tr = createTrading({
+      db: () => db,
+      sandboxes: sbPort,
+      log,
+      drainMs: config.drainMs,
+      valuation,
+      evaluate: evaluateThreshold,
+    });
+    trading = tr;
+
+    const cm = createComposerManager({
+      db: () => db,
+      trading: () => trading,
+      rooms: () => rooms,
+      sandboxes: sbPort,
+      tools: () => toolsPort,
+      dataDir: config.dataDir,
+      log,
+      onStatusChange: (depId) => {
+        try {
+          if (db) emitSse({ type: "deployment", data: formatDeployment(db, depId) });
+        } catch {}
+      },
+    });
+    composer = cm;
+
+    // Relay journal entries into rooms + SSE stream (including normalized kill SSE)
+    unsubJournalRelay = relayJournal(d, rm, log);
+    const tail = followJournal(d);
+    unsubJournalAppended = onAppended(d, () => {
+      for (let entry = tail.next(sectorId); entry !== null; entry = tail.next(sectorId)) {
+        if (entry.type === "agent.read") continue;
+        emitSse({
+          type: "journal",
+          data: formatJournalEntry(entry),
+        });
+        if (entry.type === "kill" || entry.type === "kill.lifted") {
+          const content = (entry.content && typeof entry.content === "object" ? entry.content : {}) as { id?: string };
+          const currentKills = formatKills(d);
+          const id = String(content.id ?? "");
+          if (entry.type === "kill") {
+            const kill = currentKills.find((k) => k.id === id);
+            emitSse({
+              type: "kill",
+              data: { action: "raised", id, ...(kill ? { kill } : {}), kills: currentKills },
+            });
+          } else {
+            emitSse({
+              type: "kill",
+              data: { action: "lifted", id, kills: currentKills },
+            });
+          }
+        }
+      }
+    });
+
+    // Listen to paper venue reports & statements published on the bus
+    unsubOrdersWatch = rm.watch("orders.{thread}.report", { name: "host:orders" }, async (msg, instanceId) => {
+      if (!("body" in msg) || instanceId === null) return;
+      const orbRow = d.query<{ id: number }, [number]>("SELECT id FROM orbs WHERE instance_id = ?").get(instanceId);
+      if (!orbRow) return;
+      for (const item of msg.body) {
+        try {
+          tr.reported(orbRow.id, item);
+        } catch (err) {
+          log("order-report-error", { orbId: orbRow.id, reason: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      await refreshOrbStatement(orbRow.id);
+    });
+
+    unsubStatementWatch = rm.watch("statement.{thread}", { name: "host:statement" }, (msg, instanceId) => {
+      if (!("body" in msg) || instanceId === null || !msg.body.length) return;
+      const orbRow = d.query<{ id: number }, [number]>("SELECT id FROM orbs WHERE instance_id = ?").get(instanceId);
+      if (!orbRow) return;
+      const stmt = msg.body[0] as Statement;
+      if (stmt && Array.isArray(stmt.balances)) {
+        orbStatements.set(orbRow.id, stmt);
+        reconcileOrbStatement(d, orbRow.id, stmt);
+        emitSse({ type: "orb", data: formatOrb(d, getOrb(d, orbRow.id)) });
+      }
+    });
+
+    // 4. Install all bundled threads into the Paper sector so strategies & orbs can use them
+    for (const rel of sandboxInstalledReleases(d)) {
+      try {
+        installSectorThread(d, sectorId, rel.name);
+      } catch (err) {
+        log("sector-thread-install-skip", { thread: rel.name, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    // 5. Ensure default Paper Orb (coingecko, $10,000 paper USDC) and connect its workerd paper venue
+    const defaultThread = sandboxInstalledRelease(d, "coingecko") ? "coingecko" : "paper-net";
+    const usdcAsset = defaultThread === "coingecko" ? "spl:usdc" : "paper:usdc";
+    const startingAmount = String(scaled(config.defaultStartingUsdc, 6));
+    const { orb: defOrb } = ensureDefaultOrb(d, sectorId, {
+      name: "Solana Paper Orb",
+      thread: defaultThread,
+      startingUsdc: Number(config.defaultStartingUsdc),
+      starting: [{ asset: usdcAsset, amount: startingAmount, decimals: 6 }],
+    });
+    defaultOrbId = defOrb.id;
+
+    // Connect any unconnected paper orbs right at boot (and backfill opening capital for legacy connected orbs)
+    for (const orb of listOrbs(d, sectorId)) {
+      if (orb.state === "created") {
+        await connectOrb(d, orb.id, sbPort);
+        await refreshOrbStatement(orb.id);
+      } else if (orb.state === "connected") {
+        if (postedSeq(d, `opening:${orb.id}`, orb.id) === null) {
+          const paperRow = d.query<{ paper: string | null }, [number]>("SELECT paper FROM orbs WHERE id = ?").get(orb.id);
+          try {
+            const parsed = paperRow?.paper ? (JSON.parse(paperRow.paper) as { starting?: MoneyWire[] }) : null;
+            if (parsed?.starting?.length) {
+              d.transaction(() => {
+                ensureOpeningPosted(d, { id: orb.id, sector_id: orb.sector_id }, parsed.starting!, Date.now());
+              }).immediate();
+            }
+          } catch {}
+        }
+        await refreshOrbStatement(orb.id);
+      }
+    }
+
+    await tr.recover();
+    tr.startSweep(5_000);
+    const clock = startClockRooms({ rooms: rm, tickMs: 1_000 });
+    stopClock = clock.stop;
+    await runComposerTick();
+    composerTimer = setInterval(() => {
+      void runComposerTick();
+    }, 1_000);
+
+    move(d, hostMachine, "boots", bootId, "recovering", "open", { opened_at: Date.now() });
+    state = "open";
+    log("host", { state, sectorId, defaultOrbId });
+  }
+
+  async function stop(reason = "shutdown") {
+    if (state === "down") return;
+    const d = db;
+    if (d && bootId !== null && state === "open") {
+      try {
+        move(d, hostMachine, "boots", bootId, "open", "draining", { reason });
+        state = "draining";
+      } catch {}
+    }
+    if (composerTimer) {
+      clearInterval(composerTimer);
+      composerTimer = null;
+    }
+    stopClock?.();
+    stopClock = null;
+    unsubJournalRelay?.();
+    unsubJournalAppended?.();
+    unsubOrdersWatch?.();
+    unsubStatementWatch?.();
+
+    trading?.closeDoor();
+    await composerTicking?.catch(() => {});
+    await composer?.stopAll().catch(() => {});
+    await trading?.stop().catch(() => {});
+    await sandboxes?.stopAll().catch(() => {});
+    killComposerProcs();
+
+    if (d && bootId !== null) {
+      try {
+        move(d, hostMachine, "boots", bootId, state, "down", { down_at: Date.now(), ended: "clean", reason });
+      } catch {}
+    }
+    state = "down";
+    try {
+      db?.close();
+    } catch {}
+    db = null;
+    unlock?.();
+    unlock = null;
+  }
+
+  function listSavedStrategies() {
+    const d = requireDb();
+    return listTemplates(d).flatMap((t) => {
+      if (!t.file || t.version_id === null || t.hash === null) return [];
+      try {
+        const strategy = JSON.parse(t.file) as AgentixStrategyFile;
+        const graph = strategyToVisualGraph(strategy);
+        const pairLabel =
+          graph.nodes[0]?.data && "pairLabel" in graph.nodes[0].data
+            ? (graph.nodes[0].data as { pairLabel?: string }).pairLabel
+            : undefined;
+        return [
+          {
+            id: t.id,
+            versionId: t.version_id,
+            versionCount: t.version_count,
+            name: t.name,
+            hash: t.hash,
+            createdAt: t.created_at,
+            updatedAt: t.updated_at,
+            pairLabel,
+            strategy,
+            visualGraph: graph,
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  function getSavedStrategy(id: number) {
+    const d = requireDb();
+    const list = listSavedStrategies();
+    const entry = list.find((s) => s.id === id);
+    if (!entry) throw new Refusal(404, `no strategy ${id}`);
+    const versions = listTemplateVersions(d, id).flatMap((v) => {
+      if (!v.file) return [];
+      try {
+        const strategy = JSON.parse(v.file) as AgentixStrategyFile;
+        return [
+          {
+            versionId: v.id,
+            hash: v.hash,
+            createdAt: v.created_at,
+            strategy,
+            visualGraph: strategyToVisualGraph(strategy),
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
+    return { strategy: entry, versions };
+  }
+
+  function saveStrategyRevision(input: {
+    id?: string | number;
+    name?: string;
+    strategy: AgentixStrategyFile;
+    commandId?: string;
+  }) {
+    const d = requireDb();
+    if (!input.strategy || typeof input.strategy !== "object" || !input.strategy.tree) {
+      throw new Refusal(400, "strategy object with a valid tree is required");
+    }
+    const file = JSON.stringify(input.strategy);
+    const check = checkStrategyFile(d, input.strategy);
+    let templateId: number;
+    let created = false;
+    if (input.id !== undefined && input.id !== null && String(input.id).trim() !== "") {
+      templateId = Number(input.id);
+      if (!Number.isInteger(templateId) || templateId <= 0) throw new Refusal(400, "invalid strategy id");
+      addTemplateVersion(d, templateId, file);
+      if (input.name?.trim()) renameTemplate(d, templateId, input.name.trim().slice(0, 64));
+    } else {
+      const cmdId = input.commandId?.trim() ? `strategy:${input.commandId.trim()}` : `strategy:${randomUUID()}`;
+      const name = (input.name?.trim() || input.strategy.name || "Untitled Strategy").slice(0, 64);
+      const res = createTemplateFile(d, { command_id: cmdId, name, file });
+      templateId = res.template.id;
+      created = res.created;
+    }
+    const saved = listSavedStrategies().find((s) => s.id === templateId)!;
+    return { strategy: saved, check, created };
+  }
+
+  function deleteSavedStrategy(id: number) {
+    const d = requireDb();
+    deleteTemplate(d, id);
+    return { deleted: true, id: String(id) };
+  }
+
+  function listStarterTemplates() {
+    if (!existsSync(config.templatesDir)) return [];
+    const files = readdirSync(config.templatesDir).filter((f) => f.endsWith(".json")).sort();
+    return files.flatMap((file) => {
+      try {
+        const raw = JSON.parse(readFileSync(join(config.templatesDir, file), "utf8")) as AgentixStrategyFile;
+        const graph = strategyToVisualGraph(raw);
+        return [
+          {
+            name: raw.name,
+            displayName: graph.nodes[0]?.data && "pairLabel" in graph.nodes[0].data ? `${raw.name} (${graph.nodes[0].data.pairLabel})` : raw.name,
+            description: raw.directions ?? "",
+            strategy: raw,
+            visualGraph: graph,
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  const starter = buildAgentixStrategy(parsePromptToSpec("Buy SOL when RSI falls below 35 and sell above 65 with 8% stop loss"));
+  const starterGraph = strategyToVisualGraph(starter);
+
+  function bootstrap() {
+    const d = requireDb();
+    const sector = d.query<{ id: number; name: string; mode: string; policy: string }, [number]>("SELECT id, name, mode, policy FROM sectors WHERE id = ?").get(sectorId)!;
+    const orbs = listOrbs(d, sectorId)
+      .filter((o) => o.state !== "archived")
+      .map((o) => formatOrb(d, o));
+    const releases = sandboxInstalledReleases(d);
+    const threads = releases.map((r) => ({
+      id: r.hash.slice(0, 12),
+      name: r.name,
+      version: r.manifest.version,
+      kind: r.manifest.network ? "network" : r.manifest.tools ? "tool" : "data",
+      runtime: "workerd",
+      network: r.manifest.network?.id,
+      status: "installed",
+      description: r.manifest.description,
+      offline: isOffline(r.manifest),
+      fork: supportsFork(r.manifest),
+      simulated: isSimulated(r.manifest),
+      hosts: r.manifest.hosts ?? [],
+      tools: Object.keys(r.manifest.tools ?? {}),
+    }));
+    const deployments = listDeployments(d, { sectorId })
+      .filter((dep) => dep.state !== "stopped")
+      .map((dep) => formatDeployment(d, dep.id));
+    let sectorPolicy: Record<string, unknown> = {};
+    try {
+      sectorPolicy = sector.policy ? (JSON.parse(sector.policy) as Record<string, unknown>) : {};
+    } catch {}
+
+    return {
+      status: { ok: state === "open", version: "2.0.0", mode: "paper" },
+      assistant: {
+        configured: harnessModelConfig !== null,
+        provider: harnessModelConfig?.providerName,
+        model: harnessModelConfig?.modelId,
+      },
+      sector: {
+        id: String(sector.id),
+        name: sector.name,
+        mode: sector.mode,
+        policy: sectorPolicy,
+      },
+      orbs,
+      starter: { strategy: starter, visualGraph: starterGraph },
+      defaultOrbId: String(defaultOrbId),
+      threads,
+      templates: listStarterTemplates(),
+      strategies: listSavedStrategies(),
+      deployments,
+      kills: formatKills(d),
+    };
+  }
+
+  async function authorStudioStrategy(input: {
+    prompt: string;
+    previousStrategy?: AgentixStrategyFile;
+    days?: number;
+    poolQuery?: string;
+  }) {
+    const d = requireDb();
+    const days = ([7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30) as 7 | 30 | 90;
+    const explicitQuery = input.poolQuery?.trim() || extractQueryFromPrompt(input.prompt);
+    const prevBase = input.previousStrategy ? parseStrategyPairAndInterval(input.previousStrategy).baseSymbol : null;
+    const queryToResolve = explicitQuery || prevBase || "BONK";
+
+    let pool: PoolResolution | null = null;
+    let resolvedHint: ResolvedPoolHint | undefined;
+    try {
+      pool = await resolvePoolViaWorkerd(queryToResolve, days);
+      resolvedHint = {
+        baseSymbol: pool.symbol,
+        quoteSymbol: "USDC",
+        pair: pool.assets,
+        orb: "coingecko",
+        ...(pool.price_usd !== undefined ? { latestPrice: pool.price_usd } : {}),
+      };
+    } catch (err) {
+      log("coingecko.resolve_pool.fallback", { query: queryToResolve, reason: err instanceof Error ? err.message : String(err) });
+    }
+
+    const result = await authorStrategy({
+      prompt: input.prompt,
+      previousStrategy: input.previousStrategy,
+      resolvedPool: resolvedHint,
+      modelConfig: harnessModelConfig,
+      checkStrategy: (file) => checkStrategyFile(d, file),
+    });
+
+    const visualGraph = strategyToVisualGraph(result.strategy, {
+      latestPrice: pool?.price_usd,
+    });
+
+    return {
+      strategy: result.strategy,
+      spec: result.spec,
+      visualGraph,
+      pool: pool
+        ? {
+            address: pool.pool_address,
+            poolAddress: pool.pool_address,
+            name: pool.display,
+            baseSymbol: pool.symbol,
+            quoteSymbol: "USDC",
+            dex: pool.dex,
+            network: "solana",
+            priceUsd: pool.price_usd,
+            latestPrice: pool.price_usd,
+            liquidityUsd: pool.reserve_usd,
+            volume24hUsd: pool.volume_24h_usd,
+            source: pool.source,
+          }
+        : undefined,
+      check: result.check ?? checkStrategyFile(d, result.strategy),
+      summary: result.summary,
+      steps: result.steps,
+      assistant: result.assistant,
+    };
+  }
+
+  function patchStudioStrategy(input: {
+    strategy: AgentixStrategyFile;
+    inputKey: string;
+    value: number | string;
+    meta?: { latestPrice?: number; priceChangePct?: number };
+  }) {
+    const d = requireDb();
+    const { strategy, visualGraph } = patchStrategyFromNodeEdit(
+      input.strategy,
+      { inputKey: input.inputKey, value: input.value },
+      input.meta,
+    );
+    const check = checkStrategyFile(d, strategy);
+    return { strategy, visualGraph, check };
+  }
+
+  async function runStudioBacktest(input: {
+    strategy: AgentixStrategyFile;
+    days?: number;
+    capitalUsdc?: number;
+    feeBps?: number;
+    slippageBps?: number;
+    delayMs?: number;
+    volumeShareBps?: number;
+    poolAddress?: string;
+    sweep?: boolean;
+  }) {
+    const d = requireDb();
+    const days = ([7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30) as 7 | 30 | 90;
+    const capitalUsdc = Math.max(100, Number(input.capitalUsdc ?? 10_000));
+    const feeBps = Math.max(0, Math.min(500, Math.round(Number(input.feeBps ?? 30))));
+    const slippageBps = Math.max(0, Math.min(500, Math.round(Number(input.slippageBps ?? 10))));
+    const delayMs = Math.max(0, Math.round(Number(input.delayMs ?? 0)));
+    const volumeShareBps = Math.max(10, Math.min(10_000, Math.round(Number(input.volumeShareBps ?? 100))));
+
+    const { pair, interval, orbThread, baseSymbol } = parseStrategyPairAndInterval(input.strategy);
+    const warnings: string[] = [];
+    let poolInfo: PoolResolution | null = null;
+
+    if (orbThread === "coingecko") {
+      try {
+        poolInfo = await resolvePoolViaWorkerd(input.poolAddress?.trim() || baseSymbol, days);
+        if (poolInfo.warnings.length) warnings.push(...poolInfo.warnings);
+      } catch (err) {
+        warnings.push(`Pool lookup warning: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (poolInfo && poolInfo.assets.some((asset, index) => asset !== pair[index])) {
+      throw new Refusal(409, "The pool and strategy assets differ. Rebuild this idea before replaying it.");
+    }
+    const { bars, instrument } = await fetchBarsViaWorkerd(orbThread, pair, interval, days);
+    if (!instrument || !bars.length) throw new Refusal(422, `No closed ${interval} bars for ${baseSymbol}. Try another window.`);
+    if (bars.length * intervalMs(interval) < days * DAY_MS * 0.98) warnings.push(`Partial history: ${bars.length} closed ${interval} bars in the ${days}-day window.`);
+    if (orbThread === "paper-net") warnings.push("Synthetic prices from paper-net. Not historical market data.");
+    const strategyForReplay = input.strategy;
+
+    const baseCosts: Costs = {
+      fee_bps: feeBps,
+      slippage_bps: slippageBps,
+      delay_ms: delayMs,
+      volume_share_bps: volumeShareBps,
+    };
+    const doubleSlipCosts: Costs = { ...baseCosts, slippage_bps: Math.min(1000, Math.max(20, slippageBps * 2)) };
+    const highCostStress: Costs = { ...baseCosts, fee_bps: feeBps + 30, slippage_bps: Math.min(1000, Math.max(40, slippageBps * 3)) };
+
+    const batch = makeReplayBatch({
+      d,
+      strategy: strategyForReplay,
+      threadName: orbThread,
+      assets: pair,
+      interval,
+      bars,
+      instrument,
+      capitalUsdc,
+      costs: [baseCosts, doubleSlipCosts, highCostStress],
+    });
+
+    const [reports, benchmarkPts] = await Promise.all([
+      replayBatch(batch, { pureInvoke: pureInvoker }),
+      baseSymbol === "SOL" ? bars.map(bar => ({ time: bar[0] + intervalMs(interval), price: bar[4] })) : fetchBenchmarkViaWorkerd(days),
+    ]);
+
+    const mainReport = reports[0]!;
+    const mainStats = summarizeReplayReport(mainReport, capitalUsdc, instrument, bars);
+
+    // Align SOL/USD benchmark to equity curve timestamps
+    const startTime = bars[0]?.[0] ?? 0;
+    const alignedBench = benchmarkPts.filter(point => point.time >= startTime && point.time <= bars.at(-1)![0] + intervalMs(interval));
+    const firstBench = alignedBench[0]?.price ?? null;
+    const lastBench = alignedBench[alignedBench.length - 1]?.price ?? null;
+    const benchmarkReturnPct =
+      firstBench && lastBench && firstBench > 0 ? ((lastBench - firstBench) / firstBench) * 100 : undefined;
+
+    let bIdx = 0;
+    const equityCurve = mainReport.equityCurve.map((pt) => {
+      while (bIdx + 1 < alignedBench.length && alignedBench[bIdx + 1]!.time <= pt.time) bIdx++;
+      const bPrice = (alignedBench[bIdx]?.time ?? Infinity) <= pt.time ? alignedBench[bIdx]?.price : undefined;
+      const bRet = firstBench && bPrice ? ((bPrice - firstBench) / firstBench) * 100 : undefined;
+      const bEq = bRet !== undefined ? capitalUsdc * (1 + bRet / 100) : undefined;
+      return {
+        at: pt.time,
+        equityUsd: pt.equity,
+        returnPct: capitalUsdc > 0 ? ((pt.equity - capitalUsdc) / capitalUsdc) * 100 : 0,
+        ...(bRet !== undefined ? { benchmarkReturnPct: bRet, benchmarkEquityUsd: bEq } : {}),
+        drawdownPct: pt.drawdownPct,
+        price: pt.price,
+      };
+    });
+
+    const graph: VisualGraph = strategyToVisualGraph(input.strategy);
+
+    let lastEntryPrice: number | undefined;
+    let lastEntryAt: number | undefined;
+    const fills = mainReport.fills.map((f, idx) => {
+      const price = Number(f.price);
+      const qty = moneyToNumber(f.qty);
+      const quoteUsd = qty * price;
+      const feeUsd = f.fee.asset === instrument.quote ? moneyToNumber(f.fee) : moneyToNumber(f.fee) * price;
+      const pnlUsd = f.pnl ? moneyToNumber(f.pnl) : undefined;
+      let pnlPct: number | undefined;
+      let holdMs: number | undefined;
+      if (f.side === "buy") {
+        lastEntryPrice = price;
+        lastEntryAt = f.at;
+      } else if (lastEntryPrice && lastEntryPrice > 0) {
+        pnlPct = ((price - lastEntryPrice) / lastEntryPrice) * 100;
+        if (lastEntryAt) holdMs = Math.max(0, f.at - lastEntryAt);
+      }
+
+      const linkedSet = new Set<string>();
+      if (f.block_id && graph.blockToNodeId[f.block_id]) linkedSet.add(graph.blockToNodeId[f.block_id]!);
+
+      return {
+        id: `fill-${idx + 1}`,
+        side: (f.side === "sell" ? "sell" : "buy") as "buy" | "sell",
+        price,
+        qty,
+        quoteUsd,
+        at: f.at,
+        blockId: f.block_id ?? undefined,
+        linkedNodeIds: [...linkedSet],
+        reason: f.reason || f.block_title || f.basis,
+        exitCause: f.side === "sell" ? f.reason || f.block_title || f.basis : undefined,
+        feeUsd,
+        slippageBps,
+        ...(pnlUsd !== undefined ? { pnlUsd } : {}),
+        ...(pnlPct !== undefined ? { pnlPct } : {}),
+        ...(f.side === "sell" && lastEntryPrice !== undefined ? { entryPrice: lastEntryPrice } : {}),
+        ...(holdMs !== undefined ? { holdMs } : {}),
+      };
+    });
+
+    // Cost stress rows
+    const stressLabels = [
+      { label: `Base (${feeBps}bps fee · ${slippageBps}bps slip)`, costs: baseCosts, report: reports[0]! },
+      { label: `2× Slippage (${feeBps}bps fee · ${doubleSlipCosts.slippage_bps}bps slip)`, costs: doubleSlipCosts, report: reports[1]! },
+      { label: `High Stress (${highCostStress.fee_bps}bps fee · ${highCostStress.slippage_bps}bps slip)`, costs: highCostStress, report: reports[2]! },
+    ];
+    const stress = stressLabels.map((s) => {
+      const st = summarizeReplayReport(s.report, capitalUsdc, instrument, bars);
+      return {
+        label: s.label,
+        slippageBps: s.costs.slippage_bps,
+        feeBps: s.costs.fee_bps,
+        totalReturnPct: st.totalReturnPct,
+        maxDrawdownPct: st.maxDrawdownPct,
+        feesUsd: st.feesUsd,
+        deltaReturnPct: st.totalReturnPct - mainStats.totalReturnPct,
+      };
+    });
+
+    // Parameter sweep (fast parallel replay over adjacent valid parameter values)
+    const sweepRows: {
+      label: string;
+      paramKey: string;
+      paramValue: number;
+      totalReturnPct: number;
+      maxDrawdownPct: number;
+      winRatePct: number;
+      trades: number;
+      isCurrent: boolean;
+    }[] = [];
+
+    if (input.sweep !== false && bars.length >= 20) {
+      const spec = extractSpecFromStrategy(strategyForReplay);
+      const { paramKey, values } = buildSweepCandidates(spec);
+      const currentVal = Number(strategyForReplay.inputs?.[paramKey]?.default);
+      if (Number.isFinite(currentVal) && !values.includes(currentVal)) values.push(currentVal);
+      const sweepResults = await Promise.all(
+        values.filter(val => Number.isFinite(currentVal) && (paramKey !== "fast_period" || val < spec.slowMaPeriod)).sort((left, right) => left - right).map(async (val) => {
+          const patched = patchStrategyFromNodeEdit(strategyForReplay, { inputKey: paramKey, value: val }).strategy;
+          const b = makeReplayBatch({
+            d,
+            strategy: patched,
+            threadName: orbThread,
+            assets: pair,
+            interval,
+            bars,
+            instrument,
+            capitalUsdc,
+            costs: [baseCosts],
+          });
+          const [rep] = await replayBatch(b, { pureInvoke: pureInvoker });
+          const st = summarizeReplayReport(rep!, capitalUsdc, instrument, bars);
+          return {
+            label: `${paramKey} = ${val}`,
+            paramKey,
+            paramValue: val,
+            totalReturnPct: st.totalReturnPct,
+            maxDrawdownPct: st.maxDrawdownPct,
+            winRatePct: st.winRatePct,
+            trades: st.trades,
+            isCurrent: val === currentVal,
+          };
+        }),
+      );
+      sweepRows.push(...sweepResults);
+    }
+
+    const firstPrice = bars[0]?.[4];
+    const lastPrice = bars[bars.length - 1]?.[4];
+    const priceChangePct = firstPrice && lastPrice && firstPrice > 0 ? ((lastPrice - firstPrice) / firstPrice) * 100 : undefined;
+
+    return {
+      hash: mainReport.hash,
+      pool: {
+        address: poolInfo?.pool_address,
+        poolAddress: poolInfo?.pool_address,
+        name: poolInfo?.display ?? instrument.display,
+        baseSymbol,
+        quoteSymbol: "USDC",
+        dex: poolInfo?.dex ?? orbThread,
+        network: orbThread === "paper-net" ? "paper" : "solana",
+        priceUsd: lastPrice ?? poolInfo?.price_usd,
+        latestPrice: lastPrice ?? poolInfo?.price_usd,
+        priceChangePct,
+        liquidityUsd: poolInfo?.reserve_usd,
+        volume24hUsd: poolInfo?.volume_24h_usd,
+        source: poolInfo?.source ?? orbThread,
+      },
+      bars: bars.map((b) => ({
+        at: b[0],
+        open: b[1],
+        high: b[2],
+        low: b[3],
+        close: b[4],
+        volume: b[5] ?? 0,
+      })),
+      benchmark: {
+        symbol: "SOL",
+        totalReturnPct: benchmarkReturnPct,
+        bars: alignedBench.map((p) => ({ at: p.time, open: p.price, high: p.price, low: p.price, close: p.price })),
+      },
+      summary: {
+        totalReturnPct: mainStats.totalReturnPct,
+        benchmarkReturnPct,
+        alphaPct: benchmarkReturnPct !== undefined ? mainStats.totalReturnPct - benchmarkReturnPct : undefined,
+        maxDrawdownPct: mainStats.maxDrawdownPct,
+        winRatePct: mainStats.winRatePct,
+        trades: mainStats.trades,
+        roundTrips: mainStats.roundTrips,
+        feesUsd: mainStats.feesUsd,
+        endingEquityUsd: mainStats.endingEquityUsd,
+        startingCapitalUsd: capitalUsdc,
+        profitFactor: mainStats.profitFactor,
+      },
+      equityCurve,
+      fills,
+      refusals: mainReport.refused.map((r) => ({ code: r.step, reason: r.reason })),
+      sweep: sweepRows,
+      stress,
+      fidelityGaps: mainReport.fidelity_gaps,
+      warnings,
+    };
+  }
+
+  async function explainStudioTrade(input: {
+    strategy: AgentixStrategyFile;
+    fill: TradeFill;
+    context?: TradeExplainContext;
+  }) {
+    return explainTrade({
+      strategy: input.strategy,
+      fill: input.fill,
+      context: input.context,
+      modelConfig: harnessModelConfig,
+    });
+  }
+
+  async function deployStrategyToPaperOrb(input: {
+    strategy: AgentixStrategyFile;
+    orbId?: string;
+    name?: string;
+    review?: boolean;
+  }) {
+    const d = requireDb();
+    const targetOrbId = input.orbId ? Number(input.orbId) : defaultOrbId;
+    const orb = getOrb(d, targetOrbId);
+    if (orb.state !== "connected") throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
+
+    const check = checkStrategyFile(d, input.strategy);
+    if (!check.passed) {
+      throw new Refusal(400, check.refusals?.[0]?.reason ?? "strategy failed composer_check");
+    }
+
+    const fileText = JSON.stringify(input.strategy);
+    const tplName = (input.name?.trim() || input.strategy.name || "strategy").slice(0, 64);
+    const createdTpl = createTemplateFile(d, {
+      command_id: `tpl:${randomUUID()}`,
+      name: tplName,
+      file: fileText,
+    });
+    const versionId = createdTpl.template.version_id;
+    const { interval } = parseStrategyPairAndInterval(input.strategy);
+
+    const { deployment: awaiting } = createDeployment(d, {
+      command_id: `dep:${randomUUID()}`,
+      version_id: versionId,
+      sector_id: sectorId,
+      orb_id: orb.id,
+      interval,
+      file: fileText,
+      ...(input.strategy.explore ? { explore: input.strategy.explore } : {}),
+    });
+
+    if (input.review === true) {
+      const stagedDep = formatDeployment(d, awaiting.id);
+      const formattedOrb = formatOrb(d, getOrb(d, orb.id));
+      emitSse({ type: "deployment", data: stagedDep });
+      return { deployment: stagedDep, orb: formattedOrb };
+    }
+
+    const approved = approveDeployment(d, awaiting.id, awaiting.values_hash);
+    await runComposerTick();
+
+    const rt = composer?.statusOf(approved.id);
+    if (rt?.runtime === "failed") {
+      try {
+        pauseDeployment(d, approved.id);
+      } catch {}
+      const failedDep = formatDeployment(d, approved.id);
+      emitSse({ type: "deployment", data: failedDep });
+      throw new Refusal(503, `Composer worker failed to start: ${rt.error ?? "unknown error"}`);
+    }
+
+    const formattedDep = formatDeployment(d, approved.id);
+    const formattedOrb = formatOrb(d, getOrb(d, orb.id));
+    emitSse({ type: "deployment", data: formattedDep });
+    return { deployment: formattedDep, orb: formattedOrb };
+  }
+
+  async function approvePaperDeployment(id: number, valuesHash: string) {
+    const d = requireDb();
+    if (!valuesHash || typeof valuesHash !== "string") {
+      throw new Refusal(400, "valuesHash is required to approve a deployment");
+    }
+    approveDeployment(d, id, valuesHash);
+    await runComposerTick();
+    const rt = composer?.statusOf(id);
+    if (rt?.runtime === "failed") {
+      try {
+        pauseDeployment(d, id);
+      } catch {}
+      const failedDep = formatDeployment(d, id);
+      emitSse({ type: "deployment", data: failedDep });
+      throw new Refusal(503, `Composer worker failed to start: ${rt.error ?? "unknown error"}`);
+    }
+    const dep = formatDeployment(d, id);
+    emitSse({ type: "deployment", data: dep });
+    return { deployment: dep };
+  }
+
+  async function pausePaperDeployment(id: number) {
+    const d = requireDb();
+    pauseDeployment(d, id);
+    await runComposerTick();
+    const dep = formatDeployment(d, id);
+    emitSse({ type: "deployment", data: dep });
+    return { deployment: dep };
+  }
+
+  async function resumePaperDeployment(id: number) {
+    const d = requireDb();
+    resumeDeployment(d, id);
+    await runComposerTick();
+    const rt = composer?.statusOf(id);
+    if (rt?.runtime === "failed") {
+      try {
+        pauseDeployment(d, id);
+      } catch {}
+      const failedDep = formatDeployment(d, id);
+      emitSse({ type: "deployment", data: failedDep });
+      throw new Refusal(503, `Composer worker failed to resume: ${rt.error ?? "unknown error"}`);
+    }
+    const dep = formatDeployment(d, id);
+    emitSse({ type: "deployment", data: dep });
+    return { deployment: dep };
+  }
+
+  async function undeployPaperDeployment(id: number, close = false) {
+    const d = requireDb();
+    undeployDeployment(d, id, close);
+    await runComposerTick();
+    const dep = formatDeployment(d, id);
+    emitSse({ type: "deployment", data: dep });
+    return { deployment: dep };
+  }
+
+  async function createFreshPaperOrb(input: { name?: string; thread?: string; startingUsdc?: number; fresh?: boolean }) {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    if (!sandboxPort) throw new Refusal(503, "Agentix sandbox port is not ready");
+    const startingNum = Math.max(100, Number(input.startingUsdc ?? config.defaultStartingUsdc));
+    const desiredThread = input.thread?.trim() || "coingecko";
+    const usdcAsset = desiredThread === "paper-net" ? "paper:usdc" : "spl:usdc";
+    const starting: MoneyWire[] = [{ asset: usdcAsset, amount: String(scaled(decimalText(startingNum), 6)), decimals: 6 }];
+
+    let newOrb: Orb;
+    const current = listOrbs(d, sectorId).find((o) => o.id === defaultOrbId && o.state !== "archived");
+    if (!input.fresh && current && current.threads[0]?.name === desiredThread) {
+      try {
+        const res = resetOrb(d, current.id, {
+          name: input.name?.trim() || current.name,
+          starting,
+        });
+        await sb.stopFor(current.id).catch(() => {});
+        newOrb = res.fresh;
+      } catch {
+        const { orb } = createOrb(d, {
+          command_id: `orb:${randomUUID()}`,
+          sector_id: sectorId,
+          name: input.name?.trim() || `Paper Orb #${listOrbs(d, sectorId).length + 1}`,
+          network: desiredThread,
+          starting,
+        });
+        newOrb = orb;
+      }
+    } else {
+      const { orb } = createOrb(d, {
+        command_id: `orb:${randomUUID()}`,
+        sector_id: sectorId,
+        name: input.name?.trim() || `Paper Orb #${listOrbs(d, sectorId).length + 1}`,
+        network: desiredThread,
+        starting,
+      });
+      newOrb = orb;
+    }
+
+    await connectOrb(d, newOrb.id, sandboxPort);
+    await refreshOrbStatement(newOrb.id);
+    defaultOrbId = newOrb.id;
+    const formatted = formatOrb(d, getOrb(d, newOrb.id));
+    emitSse({ type: "orb", data: formatted });
+    return { orb: formatted };
+  }
+
+  function latestMissionJournalEntry(d: Database, missionId: number) {
+    const raw = d
+      .query<
+        {
+          id: number;
+          sector_id: number;
+          mission_id: number | null;
+          deployment_id: number | null;
+          seq: number;
+          type: string;
+          at: number;
+          visible_at: number;
+          by_kind: string;
+          by_id: string | null;
+          cause: string | null;
+          content: string;
+        },
+        [number, number]
+      >(
+        "SELECT * FROM journal WHERE sector_id = ? AND mission_id = ? AND type != 'agent.read' ORDER BY seq DESC LIMIT 1",
+      )
+      .get(sectorId, missionId);
+    if (!raw) return undefined;
+    return formatJournalEntry({
+      id: raw.id,
+      sector_id: raw.sector_id,
+      mission_id: raw.mission_id,
+      deployment_id: raw.deployment_id,
+      seq: raw.seq,
+      type: raw.type,
+      at: raw.at,
+      visible_at: raw.visible_at,
+      by: { kind: raw.by_kind as "user", ...(raw.by_id ? { id: raw.by_id } : {}) },
+      cause: raw.cause,
+      content: JSON.parse(raw.content),
+    });
+  }
+
+  async function executePaperOrder(
+    orbId: number,
+    input: {
+      assets: [string, string];
+      side: "buy" | "sell";
+      quoteUsd?: number;
+      qty?: number;
+      stopLossPct?: number;
+      missionId?: number;
+      commandId?: string;
+    },
+  ) {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    const tr = requireTrading();
+    if (input.side !== "buy" && input.side !== "sell") {
+      throw new Refusal(400, "side must be 'buy' or 'sell'");
+    }
+    if (!Array.isArray(input.assets) || input.assets.length !== 2 || !input.assets[0] || !input.assets[1]) {
+      throw new Refusal(400, "assets must be a [base, quote] pair");
+    }
+    if (input.stopLossPct !== undefined) {
+      if (!Number.isFinite(input.stopLossPct) || input.stopLossPct <= 0 || input.stopLossPct >= 95) {
+        throw new Refusal(400, "stopLossPct must be between 0 and 95");
+      }
+    }
+    if (input.missionId !== undefined && (!Number.isInteger(input.missionId) || input.missionId <= 0)) {
+      throw new Refusal(400, "missionId must be a positive integer");
+    }
+
+    const orb = getOrb(d, orbId);
+    if (orb.state !== "connected") throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
+    const threadName = orb.threads[0]?.name ?? orb.network;
+
+    const instRow = d.query<{ id: number; release_hash: string }, [number]>("SELECT id, release_hash FROM instances WHERE id = ?").get(orb.instance_id!);
+    if (!instRow) throw new Refusal(400, `orb ${orb.id} has no attached thread instance`);
+    const scope = {
+      kind: "instance" as const,
+      instance_id: instRow.id,
+      release_hash: instRow.release_hash,
+      thread: threadName,
+      orb_id: orb.id,
+      sector_id: sectorId,
+    };
+
+    let inst = (await sb.instrument(scope, input.assets, { timeoutMs: 15_000 })) as Instrument | null;
+    if (!inst && threadName === "coingecko") {
+      try {
+        await resolvePoolViaWorkerd(assetSymbol(input.assets[0]), 30);
+        inst = (await sb.instrument(scope, input.assets, { timeoutMs: 15_000 })) as Instrument | null;
+      } catch {}
+    }
+    if (!inst) throw new Refusal(400, `instrument ${input.assets.join("/")} is not available on ${threadName}`);
+
+    if (input.side === "buy") {
+      const spendUsd = Math.max(5, Number(input.quoteUsd ?? 250));
+      const cmdId = input.commandId?.trim() ? `manual:${input.commandId.trim()}` : `manual:${randomUUID()}`;
+      const trade = {
+        spot: {
+          assets: input.assets,
+          side: "buy" as const,
+          type: "market" as const,
+          quote_qty: {
+            asset: inst.quote,
+            amount: String(scaled(decimalText(spendUsd), inst.quote_decimals)),
+            decimals: inst.quote_decimals,
+          },
+        },
+      };
+      const started = await tr.startMission({
+        command_id: cmdId,
+        orb_id: orb.id,
+        trade,
+        started_by: "user",
+      });
+
+      const entryAction = actionsOf(d, started.mission.id).find((a) => isEntry(a));
+      const fill = entryAction ? fillsOf(d, entryAction.id).at(-1) : undefined;
+      if (entryAction?.state === "failed" && !fill) {
+        throw new Refusal(409, entryAction.reason ?? "order rejected by paper venue");
+      }
+
+      let protection: string | undefined;
+      let stopTriggerPrice: string | undefined;
+      if (input.stopLossPct !== undefined && started.mission.state === "live" && fill?.price) {
+        const existingStop = activeStop(d, started.mission, inst.qty_asset, orb.id);
+        if (!existingStop) {
+          const triggerNum = Number(fill.price) * (1 - input.stopLossPct / 100);
+          const triggerPrice = decimalText(Number(triggerNum.toPrecision(10)));
+          try {
+            await tr.armStop(started.mission.id, triggerPrice, { kind: "user" }, {
+              coin: input.assets,
+              orbId: orb.id,
+              instrument: inst,
+              qty: "held",
+              ...(input.commandId?.trim() ? { ask: { id: `manual-stop:${input.commandId.trim()}`, to: "manual" } } : {}),
+            });
+          } catch (err) {
+            log("manual-stop-arm-failed", {
+              missionId: started.mission.id,
+              reason: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+        const stop = activeStop(d, getMission(d, started.mission.id)!, inst.qty_asset, orb.id);
+        if (stop) {
+          stopTriggerPrice = stopTriggerOf(tradeOf(stop).ticket);
+          protection = stopTriggerPrice ? `Venue stop @ $${stopTriggerPrice}` : "venue_stop";
+        } else {
+          protection = "unprotected";
+        }
+      }
+
+      await refreshOrbStatement(orb.id);
+      const updatedMission = getMission(d, started.mission.id)!;
+      return {
+        action: {
+          id: entryAction?.id,
+          missionId: started.mission.id,
+          state: updatedMission.state,
+          side: "buy",
+          quoteUsd: spendUsd,
+          ...(protection ? { protection } : {}),
+          ...(stopTriggerPrice ? { stopTriggerPrice } : {}),
+        },
+        ...(fill ? { fill: { price: fill.price, qty: fill.qty, fee: fill.fee } } : {}),
+        orb: formatOrb(d, getOrb(d, orb.id)),
+        journalEntry: latestMissionJournalEntry(d, started.mission.id),
+      };
+    }
+
+    // Manual sell: strictly match orbId + assets (and optional explicit missionId) with open position
+    const samePair = (a: readonly unknown[], b: readonly unknown[]) =>
+      a.length === b.length && a.every((v, i) => String(v).toLowerCase() === String(b[i]).toLowerCase());
+
+    const candidates: number[] = [];
+    if (input.missionId !== undefined) {
+      const m = getMission(d, input.missionId);
+      if (!m || m.sector_id !== sectorId || m.state !== "live") {
+        throw new Refusal(409, `Mission #${input.missionId} is not an active live mission on this sector`);
+      }
+      candidates.push(m.id);
+    } else {
+      const openMissions = d
+        .query<{ id: number }, [number]>("SELECT id FROM missions WHERE sector_id = ? AND state = 'live' ORDER BY id DESC")
+        .all(sectorId);
+      for (const m of openMissions) candidates.push(m.id);
+    }
+
+    const targetMissionId = candidates.find(
+      (mId) =>
+        tradesOf(d, mId).some((a) => a.orb_id === orb.id && samePair(tradeOf(a).ticket.assets, input.assets)) &&
+        positionOf(d, mId, inst.qty_asset, orb.id) > 0n,
+    );
+    if (targetMissionId === undefined) {
+      throw new Refusal(409, `No open ${assetSymbol(input.assets[0])} position to sell on orb ${orb.id}`);
+    }
+
+    const qtyUnits =
+      input.qty !== undefined && Number.isFinite(input.qty) && input.qty > 0
+        ? String(scaled(decimalText(input.qty), inst.qty_decimals))
+        : undefined;
+    const closed = await tr.close(targetMissionId, qtyUnits, { kind: "user" }, {
+      exit: { type: "market" },
+      coin: input.assets,
+      orbId: orb.id,
+      instrument: inst,
+      ...(input.commandId?.trim() ? { ask: { id: `manual-sell:${input.commandId.trim()}`, to: "manual" } } : {}),
+    });
+
+    const closeAction = [...actionsOf(d, targetMissionId)].reverse().find((a) => !isEntry(a) && a.kind === "trade");
+    const closeFill = closeAction ? fillsOf(d, closeAction.id).at(-1) : undefined;
+    await refreshOrbStatement(orb.id);
+    return {
+      action: {
+        id: closeAction?.id,
+        missionId: targetMissionId,
+        state: closed.state,
+        side: "sell",
+      },
+      ...(closeFill ? { fill: { price: closeFill.price, qty: closeFill.qty, fee: closeFill.fee, pnl: closeFill.pnl } } : {}),
+      orb: formatOrb(d, getOrb(d, orb.id)),
+      journalEntry: latestMissionJournalEntry(d, targetMissionId),
+    };
+  }
+
+  async function raiseKillSwitch(input: { level: "reduce" | "flatten"; reason: string; scope?: "sector" | "orb"; orbId?: string }) {
+    const d = requireDb();
+    const tr = requireTrading();
+    if (input.level !== "reduce" && input.level !== "flatten") {
+      throw new Refusal(400, "level must be 'reduce' or 'flatten'");
+    }
+    let scope: { kind: "orb"; id: number } | { kind: "sector"; id: number };
+    if (input.scope === "orb") {
+      const oid = Number(input.orbId);
+      if (!Number.isInteger(oid) || oid <= 0) {
+        throw new Refusal(400, "orbId is required for an orb-scoped kill switch");
+      }
+      scope = { kind: "orb", id: oid };
+    } else {
+      scope = { kind: "sector", id: sectorId };
+    }
+
+    const k = await tr.kill(sectorId, scope, input.level, input.reason || `User raised ${input.level} kill switch`);
+    if (input.level === "flatten") {
+      const targetOrbs =
+        scope.kind === "orb"
+          ? [scope.id]
+          : listOrbs(d, sectorId)
+              .filter((o) => o.state === "connected")
+              .map((o) => o.id);
+      await Promise.allSettled(targetOrbs.map((id) => refreshOrbStatement(id)));
+    }
+    const formatted = {
+      id: k.id,
+      level: k.level,
+      reason: k.why || k.reason,
+      scope: k.scope.kind === "orb" ? ("orb" as const) : ("sector" as const),
+      ...(k.scope.kind === "orb" ? { orbId: String(k.scope.id) } : {}),
+      active: true,
+      createdAt: Date.now(),
+    };
+    return { kill: formatted };
+  }
+
+  function liftKillSwitch(id: string) {
+    const tr = requireTrading();
+    tr.lift(sectorId, id);
+    return { lifted: true };
+  }
+
+  function readRecentJournal(limit = 60, beforeSeq?: number) {
+    const d = requireDb();
+    const page = Math.max(1, Math.min(200, Math.floor(limit)));
+    const raw = readJournalDesc(d, sectorId, { beforeSeq, limit: page + 1, excludeAgentRead: true });
+    const hasMore = raw.length > page;
+    const entries = (hasMore ? raw.slice(0, page) : raw).map(formatJournalEntry);
+    const nextBefore = hasMore ? entries[entries.length - 1]?.seq : undefined;
+    const missions = d
+      .query<{ id: number; state: string; deployment_id: number | null; created_at: number }, [number]>(
+        "SELECT id, state, deployment_id, created_at FROM missions WHERE sector_id = ? ORDER BY id DESC LIMIT 30",
+      )
+      .all(sectorId);
+    return { entries, missions, hasMore, ...(nextBefore !== undefined ? { nextBefore } : {}) };
+  }
+
+  return {
+    start,
+    stop,
+    token: () => token,
+    status: () => ({ state, sectorId, defaultOrbId }),
+    bootstrap,
+    listStarterTemplates,
+    listSavedStrategies,
+    getSavedStrategy,
+    saveStrategyRevision,
+    deleteSavedStrategy,
+    authorStudioStrategy,
+    patchStudioStrategy,
+    runStudioBacktest,
+    explainStudioTrade,
+    deployStrategyToPaperOrb,
+    approvePaperDeployment,
+    pausePaperDeployment,
+    resumePaperDeployment,
+    undeployPaperDeployment,
+    createFreshPaperOrb,
+    executePaperOrder,
+    raiseKillSwitch,
+    liftKillSwitch,
+    readRecentJournal,
+    refreshOrbStatement,
+    runComposerTick,
+    subscribeSse(fn: (e: SseEvent) => void) {
+      sseListeners.add(fn);
+      return () => {
+        sseListeners.delete(fn);
+      };
+    },
+  };
+}
+
+export type AgentixHost = ReturnType<typeof createHost>;

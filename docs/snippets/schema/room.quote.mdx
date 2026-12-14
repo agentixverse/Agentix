@@ -1,0 +1,26 @@
+{/* Made by packages/spec/build.ts from the shape "room.quote". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="bid" type={"string | null"} required>
+  A decimal string. `null` for an empty side.
+</ResponseField>
+<ResponseField name="bid_size" type={"string | null"}>
+  A decimal string. `null` if unknown.
+</ResponseField>
+<ResponseField name="ask" type={"string | null"} required>
+  A decimal string. `null` for an empty side.
+</ResponseField>
+<ResponseField name="ask_size" type={"string | null"}>
+  A decimal string. `null` if unknown.
+</ResponseField>
+<ResponseField name="as_of" type={"integer"} required>
+  Required. The time this was true at the venue, in epoch ms.
+</ResponseField>
+<ResponseField name="size" type={"string"}>
+  Echoed when asked.
+</ResponseField>
+<ResponseField name="closed" type={"boolean"}>
+  `true` when the market isn't trading.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Marks made-up data.
+</ResponseField>

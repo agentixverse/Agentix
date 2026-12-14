@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.commit.schema.json",
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "const": "commit",
+      "description": "Save this, then send that: the host saves, sends, then calls `next`."
+    },
+    "save": {
+      "description": "What to save, in one write: every mission's states and stores, the last item posted per connection, the outbox still to send. The host doesn't read inside it."
+    },
+    "outbox": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A hash of the mission, the block's address, the event's id and the try."
+          },
+          "mission": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The mission that asked."
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, or `-` for a journal entry no block made."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The connection that carries this ask (a trade connection, `scout`, or `journal`)."
+          },
+          "body": {
+            "description": "The order, the message, or the entry. An `if`'s close (if rule 4) has the shape `close`.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/close"
+              },
+              {
+                "not": {
+                  "required": [
+                    "close"
+                  ]
+                }
+              }
+            ]
+          },
+          "block_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id, when a block made this entry."
+          }
+        },
+        "required": [
+          "id",
+          "mission",
+          "block",
+          "to",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "description": "What to send once it is saved."
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event this cycle took."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mission": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The mission the block is in."
+              },
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number."
+              },
+              "from": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "title": "block state",
+                "description": "Its state when the cycle began."
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "title": "block state",
+                "description": "Its state when the cycle committed."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
+              },
+              "coin": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The coin word when the block is in a copy."
+              }
+            },
+            "required": [
+              "mission",
+              "block",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One line for each block that moved in this cycle, in mission order and then tree order."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say."
+        }
+      },
+      "required": [
+        "event",
+        "lines",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "title": "The trace of a cycle",
+      "description": "The cycle's trace."
+    },
+    "close_failed": {
+      "description": "The closes that failed three times in this cycle, for the host to raise as the kill `close_failed`. Left out when none failed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The mission whose close failed."
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `if` that asked for the close."
+          },
+          "ask": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the third try that failed. The close stays open in the mission's save."
+          },
+          "tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "How many tries were made: three."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The door's reason for the last failure, or its status."
+          }
+        },
+        "required": [
+          "mission",
+          "block",
+          "ask",
+          "tries",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "answer",
+    "save",
+    "outbox",
+    "trace"
+  ],
+  "additionalProperties": false,
+  "title": "commit",
+  "description": "Save this, then send that.",
+  "$defs": {
+    "close": {
+      "type": "object",
+      "description": "A close an `if` asks the door for when its branch switches while the old branch holds a trade (if rule 4): one per coin the branch holds.",
+      "properties": {
+        "close": {
+          "type": "string",
+          "description": "The number of the branch whose trades it closes."
+        },
+        "sell": {
+          "const": "everything it holds",
+          "description": "It sells everything those trades hold."
+        },
+        "trades": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The trades it closes: the ids the door gave the branch's order blocks on this coin, still open. Empty when the door gave no id."
+        },
+        "coin": {
+          "description": "The copy's assets, when the branch is inside an `each`."
+        }
+      },
+      "required": [
+        "close",
+        "sell",
+        "trades"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

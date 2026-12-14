@@ -1,0 +1,39 @@
+---
+title: "You own it"
+description: "Modes where you pay in full, borrow nothing, and can lose only what you paid."
+---
+
+Nothing is borrowed here, so nothing can be liquidated. That makes these the simplest modes to rehearse honestly.
+
+## `spot`
+
+<Info>**Built.** Every thread that trades today trades this.</Info>
+
+Buy a coin or a share, hold it, and sell it later. It only opens with a buy: shorting means borrowing the coin first, which is [`spot::isolated` or `spot::cross`](/modes/borrowed).
+
+The facts of `spot` are on [its reference page](/reference/modes/spot/overview): its list, what you hold, the worst case, what a thread declares and serves, and what a USD limit measures. Its order is [the spot order](/reference/modes/spot/overview#the-order).
+
+**Why a `spot` close needs no `reduce_only`:** selling more than you hold is refused, so a close can't flip into a short. **Why every thread that trades `spot` serves `market`:** a kill has to be able to close at any moment, whatever the price. The rules, including when a stock quoted against a currency counts as `spot`, are on [its reference page](/reference/modes/spot/overview#rules).
+
+## `stock`
+
+Buy a share in your account's currency. A broker's account has one currency, so a share needs no second asset, and a strategy's list reads as `[s1, s2, s3]`. A closed market refuses new entries, and a split in the history must be adjusted, or a test sees a crash that never happened. The facts are in [`stock`](/reference/modes/stock/overview).
+
+## `option`
+
+Buy the right, not the duty, to buy or sell at a set price by a set date. The worst case is the premium, if it expires worthless. The facts are in [`option`](/reference/modes/option/overview).
+
+## `outcome`
+
+Buy one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amount if it comes true, and nothing if not. You can only sell a side you hold, so you never lose more than you paid. The facts are in [`outcome`](/reference/modes/outcome/overview).
+
+## `pool`
+
+Swap one coin for another against a pool, such as `ETH/USDC@500`, signed by your wallet. Gas, reverts and approvals are real behaviour here, so a fork of the chain rehearses it better than a simulated fill. The facts are in [`pool`](/reference/modes/pool/overview).
+
+## Why these rules are what they are
+
+- `market` is required, so a kill can always close.
+- `pool` needs `sized_quotes`, since the price depends on the size. A pool has no book, so no `depth`. A [fork of the chain](/reference/threads/paper-venue#simulated-threads) rehearses a pool better than a simulated fill.
+- A limit order's `post_only` refuses an order that would fill at once, so it only ever adds to the book.
+- A spot position can't show your own market impact or your place in a queue.

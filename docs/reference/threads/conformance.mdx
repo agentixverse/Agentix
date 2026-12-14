@@ -1,0 +1,59 @@
+---
+title: "Conformance"
+description: "What agx test checks of a thread, and its flags."
+---
+
+<Note>**Settled, partly built.** `agx test` and the paper venue run today, with the two verbs: tools through `call` and rooms through `subscribe` (build plan 6.2d). Orders go through `call` as the door sends them, in the tool's shape (6.2e); and "a list it doesn't have answering `null`" has no tool input to ask with, so it isn't checked. Decided 2026-11-14 and not built yet: a room's messages are checked as lists, newest first, each item against the room's schema, with no item ids; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+
+`agx test` starts a thread in the same sandbox it will run in, sends it calls and joins its rooms on the real bus, with the [two verbs](/reference/threads/rooms/overview#the-two-verbs), and reports what passed, what failed, and what it couldn't check. A check it can't run is never counted as a pass.
+
+## Schema
+
+```bash
+bun run agx test ./my-thread
+```
+
+## Fields
+
+### What it checks
+
+| It checks | On a thread that declares |
+|---|---|
+| Every room and tool its manifest declares exists, and nothing else answers | anything |
+| A room's messages agree with its `history` tool, and no message's body changes | any room with `history` |
+| The same input twice gives the same answer | any `pure` tool |
+| Everything it lists within its `kinds`, and a list it doesn't have answering `null` | `instruments` |
+| A quote not crossed, with `as_of`, not old | `quotes` |
+| Only closed bars, `from` and `to` honoured, newest first, and the same past bars when asked twice | `intervals` |
+| Nothing visible before `visible_at` | `data` |
+| A statement that agrees with itself, with no line repeating | `statement` |
+| What it declares, published in its own rooms when the clock arrives | what it publishes |
+| Saying it can't answer when its network is off, rather than answering anyway | `hosts` |
+| The same id sent twice places one order, an id answered "not found" is used up, and a cancel works | `trade`, with `--orders` |
+| Each order type it declares is placed and then cancelled | `trade`, with `--orders` |
+
+### Flags
+
+| Flag | Does |
+|---|---|
+| `--orders` | sends orders. To a real thread only with `--testnet <origin>` named, one of its `hosts` |
+| `--testnet <origin>` | the test venue to send orders to |
+| `--assets` | the list to use, as ids separated by commas: `--assets binance:ETH,binance:USDT`. By default, the first thing a thread lists |
+| `--paper` | runs it with [the paper venue](/reference/threads/paper-venue) in front, as on a paper orb. A thread with no order code of its own, such as `paper-net`, needs this |
+| `--secrets <file>` | gives it logins, as a JSON object of names and values. They stay out of the report |
+| `--json` | the report for a machine. It exits 0 only with no failures. `--json <path>` writes the report to `<path>` as well, and still prints it |
+
+## Rules
+
+1. It sends no orders unless `--orders` is given.
+2. It doesn't check whether the `account` sentence agrees with the capabilities.
+3. It can't make a thread give each error `kind` on demand. It checks what happens when the network is down.
+4. A write that loses a race is the host's to refuse.
+5. It is not a gate. Installing still runs [the scan](/reference/threads/trust).
+6. Each check waits at most 8 seconds for the thread, unless `--check-ms` gives another number. A check that runs out fails with `timeout`.
+7. It doesn't check that a thread waits before its routine clock-driven calls while its venue is rate limiting it ([errors rule 11](/reference/threads/errors#rules)). By rule 3 it can't make the venue say `rate_limited`, so the thread's own tests prove it.
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview#when-it-is-checked)
+- [The paper venue](/reference/threads/paper-venue)

@@ -1,0 +1,75 @@
+---
+title: "The runtime"
+description: "How composer.wasm executes agentix: 2 strategies in two deterministic phases: Cap'n Web Pure Gather Plan + synchronous commit/outbox, Door logical handles, and auto-commit."
+---
+
+Every deployment runs one instance of `composer.wasm` inside workerd. Inside that instance, every mission maintains isolated node states, lexical `let`/`as` bindings, and combinator `state` accumulators.
+
+Every incoming event — a room arrival, a clock tick (`sys.now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
+
+## Phase 1 — Cap'n Web Pure Gather Plan
+
+Before any mission state is mutated or any side effect is emitted, Composer evaluates active formulas (`wait.if`, `let.values`, `if.if`, `watch.if`, `set.values`, `call.input`) against the current immutable snapshot and collects every external `pure: true` thread tool invocation into a **content-addressed Call Plan DAG**:
+
+```jsonc
+{
+  "p0": { "scope": "indicators", "tool": "rsi", "input": { "real": [142.1, 141.8, 143.0], "time_period": 14 } },
+  "p1": { "scope": "indicators", "tool": "ema", "input": { "real": { "$ref": "p0" }, "time_period": 9 } }
+}
+```
+
+- **Automatic CSE Deduplication:** Every plan node is keyed by `canonical_hash(scope, tool, canonical_input)`. If five nodes read `indicators.atr(bars, 14)` on the same bar, it appears **once** in the plan and executes **once**.
+- **Promise Pipelining (`$ref`, 1 Round-Trip):** Dependent pure calls (`ema(rsi(...))`) link via `{ "$ref": "p0" }`. The Host executes the DAG in topological order inside the Host without bouncing back to WASM between chained calls.
+- **Symbolic `.map()` Vectorization:** Evaluating `majors.map(c, indicators.ema(...))` batches all coin jobs into a single `{ jobs: [...] }` request per thread.
+- **Bounded Pure Waves (max 4 waves, max 256 calls/cycle):** When a pure CEL branch sits between two pure calls (for example, `period = atr > 3 ? 10 : 50; ema(bars, period)`), Phase 1 runs Wave 1 (`atr`), evaluates the pure branch in WASM with zero state mutation, and runs Wave 2 (`ema`). Exceeding 4 waves or 256 pure calls fails the formula cleanly (`can't say` / cycle limit).
+- **Zero Side Effects in Phase 1:** Only tools declared `"pure": true` in `agx.json` may enter a Gather Plan; calling any `effect` or `money` tool in CEL is refused statically at `check()`.
+
+## Phase 2 — Synchronous Tree Step, Commit, and Outbox
+
+With all pure results populated in the cycle memo table, Composer steps the active mission tree **synchronously once** over the snapshot:
+
+1. **Evaluate and advance active nodes** (`line`, `if`, `all`, `race`, `watch`, `wait`, `let`, `set`, `call`).
+2. **Commit mission state atomically** to SQLite (node cursor positions, lexical `let`/`as` bindings, `state` accumulators, and pending call ids).
+3. **Emit outbox requests:**
+   - `effect` calls (`sys.scout.ask`, `sys.scout.notify`, `tg.send`, `tg.ask`) → journaled before dispatch to the target thread.
+   - `money` calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`, `<orb>.transfer`) → routed exclusively through the **Door**.
+
+Because Phase 1 performs zero state mutation and Phase 2 commits atomically before dispatching the outbox, a crash or restart never leaves half-applied mission state.
+
+## Auto-Commit and Lock Barriers
+
+- Passing any **`money` call** (`<orb>.trade`, `<orb>.transfer`) **automatically commits** the mission:
+  - Transitions the mission from `exploring` → `live` once the first fill lands.
+  - Locks all prior steps so live strategy upgrades or restarts cannot rewind before money moved.
+- Optional **`"commit": true`** may be placed on a `wait` or non-money `call` when a strategy needs an explicit lock barrier *before* money moves (for example, locking after a one-time external confirmation).
+
+## Door Logical Order Handles & Atomic Cancel+Replace
+
+When a `call` invokes `<orb>.trade`, the Door creates a **logical order handle** (`ord_01J...`) and returns a live `OrderHandle`:
+
+- **Live updates:** Whenever `orders.<thread>.report` arrives for that order, the Door updates the handle's `state`, `price`, `qty`, and `trigger_price` and delivers a wakeup to the mission, waking any `wait` reading `stop_ord.*`.
+- **Atomic `<orb>.amend`:** If the venue supports native order amendment, the Door calls it directly. If the venue does not (such as Binance Spot), the Door performs an **atomic cancel-and-replace** while keeping the same logical `handle` stable and preserving offline stop protection.
+- **Serialized `<orb>.cancel`:** Cancelling a `handle` serializes behind any in-flight `amend` on that same handle and is idempotent if the order already filled or cancelled.
+- **Exact `<orb>.close`:** Given a numeric `fraction` (`0 < fraction <= 1.0`), the Door computes the exact sellable net base quantity from the mission's position (accounting for fee-in-base dust) and fits it to the venue's `instruments()` lot step before submission.
+
+## Concurrency and Cancellation (`race` and `watch`)
+
+- Inside a `race`, the first child to complete immediately cancels all remaining sibling branches (tearing down their active `wait` and `watch` subscriptions).
+- A `watch` loop never completes on its own; it runs on every matching message on its `on` room until cancelled by an enclosing `race` or mission close.
+- In-flight `call` replies arriving for a cancelled branch are ignored cleanly by the tree (while any filled money action is still reconciled by the Door into the mission's books).
+
+## Replay and Backtest Determinism
+
+Studio backtests run the exact same `composer.wasm` binary over historical room feeds:
+
+- `sys.now` advances deterministically from replayed bar timestamps.
+- Pure tool outputs from Phase 1 are deterministic and cached per canonical input.
+- Capabilities with `"in_test": "skip"` resolve immediately to `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
+- Rooms with `"in_test": "block"` (such as live-only quote streams) emit no messages during replay.
+
+## See Also
+
+- [Overview & Rules](/reference/composer/overview)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [CEL](/reference/composer/cel)
+- [Missions](/reference/composer/missions)

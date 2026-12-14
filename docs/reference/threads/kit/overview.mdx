@@ -1,0 +1,49 @@
+---
+title: "The kit"
+description: "The one module a thread is written against, agentix:thread."
+---
+
+<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14, corrected 2026-11-15, and not built yet: `publish` and `on` take one list, newest first, and `subscribe` names `last`, required. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+
+A thread is a server with handlers. It is written against one module, `agentix:thread`, and declares what it serves as plain data.
+
+## Schema
+
+```ts
+import { thread, publish, subscribe, Says } from "agentix:thread";
+
+export default thread({
+  tools: { … },          // a function for each tool of its own the manifest declares
+  serves: {              // what its capabilities owe
+    instruments: ({ assets }, env) => INSTRUMENTS,
+    quote: async ({ assets, at, size }, env) => quote,
+    trade: async (order, env) => report,
+  },
+  onRooms(rooms, env) { … },        // which of its rooms have listeners now
+  async on(room, body, env) { … },  // a message arrived in a room it listens to
+});
+```
+
+## Fields
+
+| Name | Page | Is |
+|---|---|---|
+| `thread(definition)` | [thread](/reference/threads/kit/thread) | the default export: what the thread serves and its handlers |
+| `publish(room, body)` | [publish](/reference/threads/kit/publish) | sends a message in one of its own rooms |
+| `subscribe(room)` | [subscribe](/reference/threads/kit/subscribe) | joins a room named in `listens` |
+| `Says` | [says](/reference/threads/kit/says) | thrown to say why it can't answer |
+| `env` | [thread](/reference/threads/kit/thread#fields) | its bindings, as its `permissions` ask |
+
+## Rules
+
+1. A thread has only what its manifest declares. A room or tool the manifest doesn't declare, through a capability or by name, doesn't exist. The host refuses a publish in it and never delivers a call to it.
+2. A thread is not an MCP server, and Agentix serves none. A thread answers tool calls from the host and publishes in rooms; it cannot call another thread directly. Strategy files compose threads.
+3. Tools that move money are never handed to an agent. An agent reads, and acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
+4. Every input and output is checked against its schema by the host, on the way in and on the way out.
+5. Private state goes through `record(env.storage, change, empty)` / `recorded(env.storage, empty)` (atomic conditional CAS). Market history goes through the shared candle helper: `keptBars` / `keep` / `marketRooms`.
+
+## See also
+
+- [The manifest](/reference/threads/manifest)
+- [Rooms](/reference/threads/rooms/overview)
+- [Tools](/reference/threads/tools/overview)

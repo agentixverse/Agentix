@@ -1,0 +1,12 @@
+{/* Made by packages/spec/build.ts from the shape "connection", journal. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="channel" type={"\"journal\""} required>
+  The journal's connection, under its fixed name: a block's note leaves by it.
+</ResponseField>
+<ResponseField name="modifiers" type={"object"}>
+  CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+  <Expandable title="fields">
+    <ResponseField name="out" type={"string[]"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

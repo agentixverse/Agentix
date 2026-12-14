@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scout.set.input.schema.json",
+  "type": "object",
+  "properties": {
+    "selector": {
+      "type": "string",
+      "description": "A block selector."
+    },
+    "property": {
+      "type": "string"
+    },
+    "value": {}
+  },
+  "required": [
+    "selector",
+    "property",
+    "value"
+  ],
+  "additionalProperties": false,
+  "title": "set, input"
+}

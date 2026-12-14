@@ -1,0 +1,99 @@
+---
+title: "if"
+description: "Evaluates a CEL condition once on entry and runs then or optional else."
+---
+
+An `if` combinator evaluates its `"if"` CEL expression once when entered. If `true`, it runs `then` (an implicit [`line`](/reference/composer/groups/line)); if `false`, it runs `else` (also an implicit `line`), or completes immediately when `else` is omitted.
+
+## Shape
+
+```json
+{
+  "id": "enter_if_go",
+  "kind": "if",
+  "title": "Proceed on Scout approval",
+  "if": "verdict.go",
+  "then": [
+    {
+      "id": "entry_buy",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "buy",
+          "type": "market",
+          "qty": { "cel": "verdict.qty" }
+        }
+      },
+      "as": "entry"
+    }
+  ],
+  "else": [
+    {
+      "id": "notify_skip",
+      "kind": "call",
+      "tool": "tg.send",
+      "try": true,
+      "input": { "text": "Scout skipped setup", "severity": "info" }
+    }
+  ]
+}
+```
+
+### Multi-way branching (`else if`)
+
+Chain `if` nodes inside `else` for multi-branch decisions — there is no `branches` wrapper:
+
+```json
+{
+  "id": "regime_pick",
+  "kind": "if",
+  "if": "atr < 1.5",
+  "then": [
+    { "id": "size_full", "kind": "let", "values": { "qty": "2.0" } }
+  ],
+  "else": [
+    {
+      "id": "regime_mid",
+      "kind": "if",
+      "if": "atr < 3.0",
+      "then": [
+        { "id": "size_half", "kind": "let", "values": { "qty": "1.0" } }
+      ],
+      "else": [
+        { "id": "size_min", "kind": "let", "values": { "qty": "0.25" } }
+      ]
+    }
+  ]
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"if"` | Yes | Combinator kind. |
+| `if` | `string` | Yes | Bare CEL boolean expression evaluated once when the `if` node is entered. |
+| `then` | `Node[]` | Yes | Child nodes run sequentially as an implicit `line` when `if` evaluates to `true`. |
+| `else` | `Node[]` | No | Optional child nodes run sequentially as an implicit `line` when `if` evaluates to `false`. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to evaluate one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators scoped to this `if` node. |
+
+## Rules
+
+1. **Flat syntax:** Always use top-level `"if"`, `"then": [...]`, and optional `"else": [...]`.
+2. **Evaluated once on entry:** Unlike [`wait`](/reference/composer/blocks/wait), `if` does not pause for its condition to become `true` and does not re-evaluate once a branch is chosen.
+3. **Boolean condition:** `"if"` must type-check as `bool` at `check()`. Pure thread tools (`pure: true`) may be called inside `"if"`; effectful and money tools are refused.
+4. **Optional `else`:** When `"if"` is `false` and `else` is omitted, the `if` node completes immediately in the same cycle.
+5. **Branch isolation:** Bindings created by `let` or `call` (`as`) inside `then` or `else` are scoped strictly to that branch.
+
+## See also
+
+- [`line`](/reference/composer/groups/line)
+- [`wait`](/reference/composer/blocks/wait)
+- [`watch`](/reference/composer/groups/watch)
+- [Leaves overview](/reference/composer/blocks/overview)

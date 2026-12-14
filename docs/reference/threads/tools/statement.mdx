@@ -1,0 +1,64 @@
+---
+title: "statement"
+description: "What the venue says the account holds, at one moment."
+---
+
+import Input from "/snippets/schema/tool.statement.input.mdx";
+import Output from "/snippets/schema/tool.statement.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). Decided 2026-11-14 and not built yet: the newest statement is the room's one message, with `as_of` as the envelope's `time`; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+
+`statement` answers what the venue says the account holds, at one moment. [Reconciliation](/reference/laws/reconciliation) checks Agentix's record against it.
+
+## Schema
+
+```ts The call
+call("binance.statement", { after })
+```
+
+{/* schema: tool.statement.output.json */}
+```json A statement with one trade line
+{
+  "as_of": 1793598637714,
+  "next": "c-0001902",
+  "balances": [{ "amount": "1250000000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }],
+  "open_orders": [{ "client_id": "a1b2c4", "assets": ["binance:SOL", "binance:USDT"], "side": "sell", "qty": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }, "trigger_price": "138.00" }],
+  "fees": { "maker_bps": 10, "taker_bps": 10 },
+  "lines": [
+    { "id": "t-55120", "at": 1793598600000, "client_id": "a1b2c3", "kind": "trade", "moved": [{ "amount": "-290200000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }] }
+  ]
+}
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.statement.input.json` and `tool.statement.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. The newest statement is also the message in [`statement.<thread>`](/reference/threads/rooms/statement), with `as_of` as its envelope's `time`.
+2. `lines` are optional. Without them, every difference comes to the user.
+3. `fees` is optional. A [test](/concepts/strategies#a-test) takes it as its default fee.
+4. Each line says what it moved, so a line needs nothing else to explain its money.
+5. `account` is optional: the account's own totals (`equity_usd`, `cash_usd`, `margin_used_usd`, `margin_free_usd`, `buying_power_usd`), as the venue says them. Agentix shows a total the venue gives and never sums one itself ([reconciliation](/reference/laws/reconciliation) rule 8). Without `account`, Agentix shows its own valuation, labelled as its own.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`statement`. See [statement](/reference/threads/capabilities/statement). On a paper orb, the paper venue answers.
+
+## See also
+
+- [Reconciliation](/reference/laws/reconciliation)
+- [Statement room](/reference/threads/rooms/statement)

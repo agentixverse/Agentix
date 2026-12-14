@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "expectation.range.schema.json",
+  "type": "object",
+  "properties": {
+    "normal": {
+      "type": "number",
+      "minimum": 0,
+      "description": "The most the measure may be and still be met, in the measure's unit."
+    },
+    "limit": {
+      "type": "number",
+      "minimum": 0,
+      "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
+    },
+    "on_miss": {
+      "description": "What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.",
+      "type": "string",
+      "enum": [
+        "note",
+        "issue",
+        "wake"
+      ]
+    },
+    "runs": {
+      "description": "When drifting too often counts as a miss: `{ \"of\": 20, \"drifted\": 5 }` means 5 drifts among the last 20 measurements of this measure, for this deployment.",
+      "type": "object",
+      "properties": {
+        "of": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "drifted": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "of",
+        "drifted"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "normal",
+    "limit"
+  ],
+  "additionalProperties": false,
+  "title": "A range"
+}

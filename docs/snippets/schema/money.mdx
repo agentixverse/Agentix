@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "money". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="amount" type={"string"} required>
+  A whole number in a string, in the asset's smallest unit. Negative for money that left.
+</ResponseField>
+<ResponseField name="asset" type={"string"} required>
+  The asset, named `type:address`, such as `binance:SOL`.
+</ResponseField>
+<ResponseField name="decimals" type={"integer"} required>
+  How many decimal places the asset has.
+</ResponseField>

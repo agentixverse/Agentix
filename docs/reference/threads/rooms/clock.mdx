@@ -1,0 +1,76 @@
+---
+title: "clock room"
+description: "The room clock.<interval> is the host's clock."
+---
+
+import Body from "/snippets/schema/room.clock.mdx";
+
+<Note>**Settled, partly built.** The host publishes the clock rooms, and its own rechecks listen to one (build plan 6.2a). A thread names them in `listens` through the kit, build plan 6.2b. The message as a list of ticks, newest first, each with its `time`, is build plan 6.7e: the schema is written, the host is not yet. [How to read the spec](/reference/conventions).</Note>
+
+A clock room carries the passing of an interval. The host publishes it.
+
+## Schema
+
+Room: `clock.<interval>`
+
+Examples: `clock.5s`, `clock.1m`, `clock.5m`, `clock.1h`.
+
+Body: a list of ticks, newest first. One item:
+
+{/* schema: room.clock.json */}
+```json One tick
+{ "interval": "5s", "time": 1793106000000 }
+```
+
+## Fields
+
+One item of the body, made from `room.clock.schema.json`.
+
+<Body />
+
+The room's name and the envelope's fields, in this room:
+
+| Field | In this room |
+|---|---|
+| `<interval>`, in the room's name | the same as each tick's `interval` |
+| `time` | the newest tick's `time`: the boundary the interval ended on, never when the message was sent |
+
+The host publishes a clock room for every interval a listener names. An interval nobody listens to is not published.
+
+## Rules
+
+1. A thread listens to a clock room by naming it in `listens`.
+2. A thread that doesn't get a venue's push reads its venue when a clock message arrives, and publishes.
+3. A thread answers quickly when a clock message arrives and does the reading afterwards.
+4. The [composer](/concepts/composer) never reads the computer's own clock. The clock is a room.
+5. A deadline is checked each time a clock message arrives.
+6. A tick falls on a whole multiple of its interval since the epoch, in UTC. `clock.1h` ticks on the hour.
+7. The shortest interval is `1s`.
+8. A message is the list of the room's recent ticks, newest first, as long as its longest listener's `last`. A listener that was away sees the newest list, and no others.
+9. A late tick keeps its own boundary as its `time`.
+
+## Example
+
+{/* schema: manifest.json */}
+```json A thread that listens to two clocks
+{ "name": "rain", "version": "1.0.0", "author": "agentix", "hosts": [], "permissions": [], "listens": [{ "room": "clock.1m", "last": 1 }, { "room": "clock.1h", "last": 1 }] }
+```
+
+One message in `clock.1h`:
+
+{/* schema: message.json */}
+```json A clock message with two ticks, the newest first
+{ "room": "clock.1h", "source": "host", "sent": 1793109600012, "time": 1793109600000,
+  "body": [
+    { "interval": "1h", "time": 1793109600000 },
+    { "interval": "1h", "time": 1793106000000 }
+  ] }
+```
+
+## A thread declares
+
+`listens`. See [the manifest](/reference/threads/manifest#fields).
+
+## See also
+
+- [The runtime](/reference/composer/runtime)

@@ -1,0 +1,28 @@
+{/* Made by packages/spec/build.ts from the shape "spot.order", stop_loss. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="assets" type={"string[]"} required>
+  `[base, quote]`, each by its full name, such as `binance:SOL`.
+</ResponseField>
+<ResponseField name="side" type={"\"buy\" | \"sell\""} required>
+  `buy` or `sell`. A sell is only of what is held.
+</ResponseField>
+<ResponseField name="type" type={"\"stop_loss\""} required>
+  Which order this is: `stop_loss`.
+</ResponseField>
+<ResponseField name="qty" type={"object"} required>
+  How much of the base.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string: the amount in the asset's smallest unit.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset's full name, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="trigger_price" type={"string"} required>
+  The price that wakes a resting order.
+</ResponseField>

@@ -1,0 +1,5 @@
+# `ahash`, under `boon`, seeds its hashes from getrandom, which has no source on wasm32-unknown-unknown of
+# its own; its `wasm_js` source imports wasm-bindgen's JavaScript glue, which a workerd module can't be given.
+# The custom source is `src/lib.rs`'s `__getrandom_v03_custom` (build plan 6.1e, spikes 1 and 3).
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="custom"']

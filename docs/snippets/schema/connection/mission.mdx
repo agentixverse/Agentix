@@ -1,0 +1,12 @@
+{/* Made by packages/spec/build.ts from the shape "connection", mission. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="channel" type={"\"mission\""} required>
+  The mission's connection, under its fixed name: a mission's start arrives by it.
+</ResponseField>
+<ResponseField name="modifiers" type={"object"}>
+  CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+  <Expandable title="fields">
+    <ResponseField name="in" type={"string[]"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

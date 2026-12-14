@@ -1,0 +1,48 @@
+{/* Made by packages/spec/build.ts from the shape "policy", A sector's policy. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="max_open_missions" type={"integer"}>
+  The most missions open in this sector at once.
+</ResponseField>
+<ResponseField name="max_trades_per_run" type={"integer"}>
+  The most trades in one run.
+</ResponseField>
+<ResponseField name="max_trades_per_day" type={"integer"}>
+  The most trades started today, on the orb or the sector.
+</ResponseField>
+<ResponseField name="max_out_per_day" type={"limit"}>
+  The most money out today, in USD.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="reserve_floor_usd" type={"limit"}>
+  The least free money the sector keeps, in USD at 8 places (docs/reference/laws/policy.mdx). An entry is refused when, with its cost counted at 1% above the price, the sector's free money in USD would fall below this floor.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="modes" type={"string[]"}>
+  The modes this sector may open. Unset, any built mode the thread declares. Shorting is a mode of its own, so this is also where a short is allowed.
+</ResponseField>
+<ResponseField name="thresholds" type={"threshold[]"}>
+  Snippets of code over the sector's facts; the reflex enforces them, on each close and fill.
+</ResponseField>
+<ResponseField name="auto_approve_usd" type={"string"}>
+  What posts without you, in USD at 8 places. Unset, everything comes to you.
+</ResponseField>
+<ResponseField name="dust_usd" type={"string"}>
+  A difference this small is posted and blocks nothing. Unset, any difference goes to suspense.
+</ResponseField>
+<ResponseField name="model_calls_per_day" type={"integer"}>
+  Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
+</ResponseField>

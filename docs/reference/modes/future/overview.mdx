@@ -1,0 +1,34 @@
+---
+title: "future::isolated and future::cross"
+description: "A contract with a date and no funding, like a perpetual that expires."
+---
+
+<Note>**Settled, not built.** Build plan 12.1, when a strategy needs it. [How to read the spec](/reference/conventions).</Note>
+
+`future::isolated` and `future::cross` work like their perpetual, but with an expiry date and no funding payments. At expiry the contract settles, and the result reaches the books as a line on the venue's statement.
+
+## Fields
+
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
+| | |
+|---|---|
+| **Its list** | `[contract]`: one asset, named with its date |
+| **You hold** | the contract until its `expiry` |
+| **Worst case** | as its perp |
+| **A thread declares** | `trade: { "future::isolated": { … } }`, as a perp's |
+| **A thread serves** | `expiry` in the [`instruments`](/reference/threads/tools/instruments) tool, the margin tiers and [`mark`](/reference/threads/tools/mark) |
+| **A USD limit measures** | the whole position |
+| **Money in the books** | as a perp, with no funding, and settlement at expiry |
+| **Rehearsal** | as its perp, plus settling at the price the venue used. A position held past expiry must settle, not stay open |
+| **`agx test` proves** | a pair past its expiry refuses new entries, and settlement reaches the statement |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. A position held past expiry settles.
+
+## See also
+
+- [Contracts: shared rules](/reference/modes/contracts/overview)
+- [perp::isolated](/reference/modes/perp-isolated/overview)

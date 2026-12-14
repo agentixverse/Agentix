@@ -1,0 +1,25 @@
+{
+  "name": "@agentix/host",
+  "private": true,
+  "type": "module",
+  "description": "The Agentix host process: wiring, SQLite migrations, HTTP/SSE API, and single-paper-sector bootstrap.",
+  "scripts": {
+    "dev": "bun run src/main.ts",
+    "start": "bun run src/main.ts",
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentix/harness": "workspace:*",
+    "@agentix/kernel": "workspace:*",
+    "@agentix/modes": "workspace:*",
+    "@agentix/sandbox": "workspace:*",
+    "@agentix/spec": "workspace:*",
+    "@agentix/tradespace": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

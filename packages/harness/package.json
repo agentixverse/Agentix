@@ -1,0 +1,23 @@
+{
+  "name": "@agentix/harness",
+  "private": true,
+  "type": "module",
+  "description": "Bounded single-turn AI strategy author and trade explainer (works with any OpenAI-compatible model or offline local planner).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*",
+    "@ai-sdk/openai-compatible": "3.0.93",
+    "ai": "7.0.177",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

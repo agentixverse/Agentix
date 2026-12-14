@@ -1,0 +1,100 @@
+---
+title: "Tools"
+description: "A tool is something a thread answers, with input in and one output back. How a call works, and which tools exist."
+---
+
+<Note>**Settled, partly built.** `call` is built in the host: the input and output checked, the caller checked, many jobs, and `timeout` (build plan 6.2a). The shipped threads serve their tools on the kit, and the host's readers call them (6.2c); agents read through `call` (6.2d), with `agent.read` in the sector's journal until the mission's journal and `agentix.journal` in 6.7b. Every thread, test threads included, is reached only through its kit link (6.2e). [How to read the spec](/reference/conventions).</Note>
+
+A tool is something a thread answers: one input in, one output back. It is called with `call(tool, input)`.
+
+## Schema
+
+```ts
+call("binance.bars",  { assets, interval: "1m", from, to })
+call("indicators.sma", { values, period })
+```
+
+## Fields
+
+### Naming
+
+A tool is named `<thread>.<tool>`, such as `binance.bars` or `indicators.sma`. The orb is never in the name: the binding already holds it.
+
+### The tools
+
+| Tool | Moves money | Pure: the same input always gives the same answer | Served by a thread that declares |
+|---|---|---|---|
+| [`bars`](/reference/threads/tools/bars) | no | yes | `market_data.intervals` |
+| [`quote`](/reference/threads/tools/quote) | no | no | `market_data.quotes` |
+| [`depth`](/reference/threads/tools/depth) | no | no | `market_data.depth` |
+| [`mark`](/reference/threads/tools/mark) | no | no | `market_data.marks` |
+| [`funding`](/reference/threads/tools/funding) | no | no | `market_data.funding` |
+| [`items`](/reference/threads/tools/items) | no | yes | `data` |
+| [`instruments`](/reference/threads/tools/instruments) | no | no | `instruments` |
+| [`trade`](/reference/threads/tools/trade) | yes | no | `trade` |
+| [`cancel`](/reference/threads/tools/cancel) | yes | no | `trade` |
+| [`status`](/reference/threads/tools/status) | no | no | `trade`, `transfer` |
+| [`statement`](/reference/threads/tools/statement) | no | no | `statement` |
+| [`transfer`](/reference/threads/tools/transfer) | yes | no | `transfer` |
+
+A thread may declare tools of its own in [the manifest](/reference/threads/manifest#fields): each one's `input` and `output` schema, and whether it is `pure`. A tool of its own only reads.
+
+### A call
+
+| Step | The host |
+|---|---|
+| 1 | checks the input against the tool's schema |
+| 2 | checks who is calling |
+| 3 | delivers the call to the thread |
+| 4 | checks the output against the tool's schema |
+
+### Many jobs in one call
+
+A tool may take many jobs in one call, as `{ jobs: [...] }`, and answers in the same order.
+
+### What an agent gets
+
+An agent, the scout or the compliance officer, calls tools with `call` like everything else. It is given every tool that only reads, under its thread's name, such as `paper-net.quote`.
+
+| Comes from | Tools |
+|---|---|
+| Each thread on the orb | what it declares. On a paper orb [the paper venue](/reference/threads/paper-venue) answers `statement` and `status` |
+| Each data thread installed | its tools, wherever the agent is, in a paper sector as in a live one |
+| Agentix itself | [`agentix.journal`](/reference/threads/tools/journal): one mission's journal, or the sector's own entries. `agentix.deploy`: ask for a [deployment](/reference/composer/deployments), which waits for your approval |
+
+## Rules
+
+1. Only the door calls a tool that moves money. Those are `trade`, `cancel` and `transfer`. Every other tool only reads.
+2. A tool marked `pure` gives the same output for the same input. A replay computes it again. Any other tool's answer is replayed from the journal.
+3. A tool may take many jobs in one call.
+4. Data moves freely between threads, but money moves only when the door asks. A message can report that a trade happened. Only the door can make one happen.
+5. A thread calls a tool of another thread only if its manifest names it in `calls`.
+6. A tool that doesn't answer before its deadline gives the caller `timeout`.
+7. A tool that can't answer says why in [the one error shape](/reference/threads/errors).
+
+### What an agent gets
+
+8. Tools that move money are never among an agent's tools. Only the door calls them, and the host when it sets up a paper orb's account or runs a drill on it. The scout has no door call: it acts only through its strategy's own blocks ([the agent channel](/reference/composer/agent-channel#no-door-call)).
+9. A venue's answer reaches an agent marked as evidence, not instructions, and is cut at 64 KB, saying so.
+10. Every call an agent makes is written in its mission's journal as `agent.read`: which tool, the input, and the answer as the agent got it. The agent reads it back from there on later turns. The composer's and the door's calls aren't written.
+11. The scout reads under its deadline. See [the agent channel](/reference/composer/agent-channel).
+12. `agentix.deploy` asks for a [deployment](/reference/composer/deployments): a template version or a strategy file, its values, its lane and `explore`. The deployment waits in `awaiting_approval`, and nothing runs until the user approves its `values_hash`. A strategy with no way out is refused when it is asked for. Build plan 7.1.
+
+## Example
+
+```ts
+call("indicators.sma", { jobs: [
+  { values: [1, 2, 3, 4], period: 2 },
+  { values: [5, 6, 7, 8], period: 3 },
+] })
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [The kit](/reference/threads/kit/overview)
+- [Rooms and tools](/concepts/rooms-and-tools)

@@ -1,0 +1,76 @@
+[
+  {
+    "name": "venue-only stop with trailing watch",
+    "proves": ["composer/protection.1"],
+    "fits": true,
+    "strategy": {
+      "agentix": 2,
+      "name": "venue-stop-only",
+      "explore": "once",
+      "uses": {
+        "main": { "orb": "binance-testnet" },
+        "indicators": { "thread": "indicators" }
+      },
+      "inputs": {
+        "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["binance:SOL", "binance:USDT"] },
+        "qty": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "deploy", "default": 1.0 }
+      },
+      "rooms": {
+        "bars": { "from": "main", "room": "market.{assets}.bar.5m", "assets": ["pair"], "last": 50 }
+      },
+      "tree": {
+        "id": "root",
+        "kind": "line",
+        "children": [
+          { "id": "trigger", "kind": "wait", "if": "bars.body[0].close > bars.body[1].high" },
+          {
+            "id": "entry",
+            "kind": "call",
+            "tool": "main.trade",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "buy", "type": "market", "qty": { "cel": "qty" } } },
+            "as": "entry"
+          },
+          {
+            "id": "place_stop",
+            "kind": "call",
+            "tool": "main.trade",
+            "input": {
+              "spot": {
+                "assets": { "cel": "pair" },
+                "side": "sell",
+                "type": "stop_loss",
+                "qty": { "cel": "entry.qty" },
+                "trigger_price": { "cel": "entry.price * 0.97" }
+              }
+            },
+            "as": "stop_ord"
+          },
+          {
+            "id": "exits",
+            "kind": "race",
+            "state": { "high_water": "entry.price" },
+            "children": [
+              { "id": "stop_filled", "kind": "wait", "if": "stop_ord.state == 'filled'" },
+              {
+                "id": "trail",
+                "kind": "watch",
+                "on": "bars",
+                "if": "bars.body[0].close > state.high_water",
+                "children": [
+                  { "id": "hw", "kind": "set", "values": { "high_water": "bars.body[0].close" } },
+                  {
+                    "id": "amend",
+                    "kind": "call",
+                    "tool": "main.amend",
+                    "try": true,
+                    "input": { "handle": { "cel": "stop_ord.handle" }, "trigger_price": { "cel": "state.high_water * 0.97" } }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+]

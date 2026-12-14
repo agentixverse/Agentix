@@ -1,0 +1,20 @@
+{/* Made by packages/spec/build.ts from the shape "message", a list. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="room" type={"string"} required>
+  The room's name.
+</ResponseField>
+<ResponseField name="source" type={"string"} required>
+  The release that published it.
+</ResponseField>
+<ResponseField name="sent" type={"integer"} required>
+  When it was published.
+</ResponseField>
+<ResponseField name="time" type={"integer"} required>
+  When the newest item, index 0, was true at its source, in epoch ms.
+</ResponseField>
+<ResponseField name="visible_at" type={"integer"}>
+  When the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order.
+</ResponseField>
+<ResponseField name="body" type={"any[]"} required>
+  The room's list, newest first: index 0 is the latest. Each item fits the room's schema. A new message replaces the last whole.
+</ResponseField>

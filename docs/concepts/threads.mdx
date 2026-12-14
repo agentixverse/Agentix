@@ -1,0 +1,82 @@
+---
+title: "Threads"
+description: "How liquidity, venues and data come into Agentix."
+---
+
+<Note>**Built,** on rooms and tools (build plan 6.2a to 6.2e): every thread is written against the kit, and none is a server with addresses. [How to read the spec](/reference/conventions).</Note>
+
+A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer [the reference](/reference/threads/manifest): declare its capabilities once in `agx.json`, publish its rooms and answer its tools through [the kit](/reference/threads/kit/overview), and use only what the host gives it. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout, tests and the app.
+
+**A thread connects a venue, a chain or a data source to Agentix, and acts on it.** The agent decides, the tools carry the request, and the thread carries it out. Threads work like VS Code extensions: a release is scanned and trusted once for the whole tradespace (by content hash), then **installed into each sector that uses it** (by thread name). Installing a thread in a sector is idempotent and follows whatever release the tradespace currently has installed for that name.
+
+Each thread runs in its own workerd sandbox, declares itself in a manifest, publishes rooms and answers tools, and keeps private storage that is never the source of truth for money.
+
+## Network threads bridge liquidity
+
+A network thread is whatever connects an orb to the outside: a Binance, cTrader or MT5 connection, an Ethereum or Solana network, a paper network. It decides what the orb can do.
+
+<CardGroup cols={2}>
+  <Card title="A venue connection" icon="building-columns">
+    Binance, cTrader, MT5. The orb is narrowed to that one venue. The network thread itself trades, holds balances and serves the venue's bars.
+  </Card>
+  <Card title="A chain" icon="link">
+    Ethereum, Solana. The network thread is the account on that chain, and what it does there (swaps, lending) is code inside it.
+  </Card>
+</CardGroup>
+
+- Every orb has **exactly one network thread, fixed for life.**
+- It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
+- It gives a statement of balances, positions and orders, which [reconciliation](/reference/laws/reconciliation) checks Agentix's record against.
+- **It is the orb's only thread.** It serves everything the orb can do: its prices, its orders, its statement. The host calls it for the statement, the balances and signing, and the door calls it to trade. A thread installed in a sector does nothing until an orb or a deployment in that sector uses it; a sector only sees the threads installed in it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
+
+## One thread per orb
+
+There are two kinds of thread, network and data. **No thread adds to another thread's orb.** Whatever an orb can do is in its network thread:
+
+- **Several venues or modes on one account are one thread.** Binance spot and futures share one login and one statement, so they are one `binance` thread that declares both modes. A swap on Uniswap and a loan on Aave from one Ethereum address are code inside one Ethereum thread.
+- **A thread shares code at build time, not at run time.** An author reuses a library, as the fork-kit is reused, and ships one release you trust once.
+- **A ledger of its own is an orb of its own.** Hyperliquid keeps its own balances, so it is its own network thread and its own orb, even when the same key signs for it.
+- **Combining threads is a strategy's job.** A strategy reads one thread's rooms and trades through another orb, in [the composer](/concepts/composer); threads never reach into each other.
+
+Why: an extension would need the network's secrets to trade, or the network's statement to cover what the extension holds. Either is an agreement between two pieces of code you trusted separately, about your money. One thread per orb has no such agreement to keep.
+
+## Data threads
+
+Data threads bring in what venues don't have: news, sentiment, research. They publish it in [rooms](/reference/threads/rooms/overview), answer for it with tools, keep its history in their store, and a strategy plugs in through [`uses` and `rooms`](/reference/composer/uses-inputs-rooms). A data thread that uses a model, such as one scoring the news, runs it live; its scores become history that tests read. A data thread runs in a sector only because a deployment there uses it. It has no orb, moves no money, and never sets a price you trade on.
+
+## Paper threads
+
+A paper sector uses the real thread, with its real prices and rules. Only execution is replaced: [the paper venue](/reference/threads/paper-venue) answers orders and statements from a simulated account, and no order reaches the venue. Any thread whose market data reads without a login can be traded on paper, so no thread needs a paper version of itself.
+
+A thread can also declare `simulated: true`, for made-up prices that work offline, or for a testnet, demo account or chain fork that answers its own orders. [Simulated threads](/reference/threads/paper-venue#simulated-threads) has both.
+
+## Installing
+
+Each thread is installed into a sector by its name, one at a time. New sectors start with no threads installed: even bundled threads are installed per sector by the user.
+
+## Rules
+
+1. One network thread per orb, fixed for life. It is the orb's only thread.
+2. A thread reaches another only through the host, by [rooms and tools](/reference/threads/rooms/overview) its manifest names. Money moves only through the door.
+3. A thread reports its own P&L inside each fill. The host also works it out from fills and flags any mismatch; the thread's number is the one shown.
+
+## A thread from your side
+
+What you do, and which part of the reference makes it work.
+
+| You | What happens | Reference |
+|---|---|---|
+| Install a thread | You see, in plain words, what it can do with your account: read balances, place orders, short, move money out, sign. Then you trust it or you don't | [capabilities](/reference/threads/capabilities/overview) |
+| Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores it, encrypted, for that thread alone, and nothing else can read it back | [secrets](/reference/threads/bindings/secrets), [panels](/reference/threads/panels) |
+| Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trade](/reference/threads/tools/trade) |
+| Watch the market | Bars, quotes and the order book are published by the thread in rooms, to strategies, the agents and panels | [rooms](/reference/threads/rooms/overview) |
+| See your money | Balances, positions and orders come from the thread's statement. Agentix's record is checked against it | [statement](/reference/threads/tools/statement), [reconciliation](/reference/laws/reconciliation) |
+| Sign on chain | The wallet signs only what the door admitted, and shows you what it means | [the wallet](/reference/threads/bindings/wallet) |
+| Stop it | The kill switch holds or closes everything it touches. Revoking trust keeps it alive only to close | [kill switch](/reference/laws/kill-switch) |
+| Take an update | An update that asks for more capability waits for you, like a browser extension asking for new permissions | [trust](/reference/threads/trust) |
+
+<Card title="The thread reference" icon="code" href="/reference/threads/manifest">The manifest, capabilities, rooms, tools, the kit and bindings.</Card>
+
+## Why the thread reference is one declaration
+
+A thread follows [the reference](/reference/threads/manifest) end to end, so you, or the model writing your thread, can follow it from the manifest to the kit. The reasons behind each rule are in [capabilities and hosts](/concepts/capabilities).

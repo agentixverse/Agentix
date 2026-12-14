@@ -1,0 +1,62 @@
+---
+title: "market_data"
+description: "The thread serves prices, as bars, quotes, depth, marks and funding."
+---
+
+import Fields from "/snippets/schema/capabilities/market-data.mdx";
+
+<Note>**Settled, partly built.** Built, for `spot`: bars, quotes and depth as rooms and tools on the kit, bars kept in the thread's store (build plan 6.2c). Marks and funding: no shipped thread declares them. [How to read the spec](/reference/conventions).</Note>
+
+`market_data` declares which prices a thread serves. A network thread or a data thread may declare it.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json Bars, quotes, depth, marks and funding
+{ "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "sized_quotes": false, "depth": true, "marks": true, "funding": true } }
+```
+
+## Fields
+
+Made from `capabilities.schema.json`.
+
+<Fields />
+
+## Rules
+
+1. `market_data` declares at least one of `intervals` or `quotes`.
+2. `sized_quotes` needs `quotes`.
+3. `marks` needs `instruments.kinds` with `perp`, `future` or `option`.
+4. `funding` needs `instruments.kinds` with `perp`.
+5. `instruments.kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `intervals: ["1M"]` | a bar has one length, and a month has none |
+| `sized_quotes: true` without `quotes` | rule 2 |
+| `marks: true` with only `spot` in `kinds` | rule 3 |
+
+## What the user sees at install
+
+"Serves prices".
+
+## What the door enforces
+
+A request for history may give only `from` and `to`. No new entry opens on a quote from a closed market.
+
+## Rooms and tools it owes
+
+| Field | Room | Tool |
+|---|---|---|
+| `intervals` | [bar](/reference/threads/rooms/bar) | [`bars`](/reference/threads/tools/bars), the room's history |
+| `quotes` | [quote](/reference/threads/rooms/quote) | [`quote`](/reference/threads/tools/quote) |
+| `depth` | [depth](/reference/threads/rooms/depth) | [`depth`](/reference/threads/tools/depth) |
+| `marks` | none | [`mark`](/reference/threads/tools/mark) |
+| `funding` | none | [`funding`](/reference/threads/tools/funding) |
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)
+- [Instruments](/reference/threads/capabilities/instruments)

@@ -1,0 +1,28 @@
+---
+title: "agentix.journal"
+description: "The tool an agent reads its mission's older journal entries with."
+---
+
+<Note>**Settled, not built.** Build plan 6.7b. [How to read the spec](/reference/conventions).</Note>
+
+`agentix.journal` gives the entries of one mission's journal, or the sector's own entries, older than a `seq`. It only reads.
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `mission_id` | the mission, or left out for the sector's entries with no mission |
+| | `before_seq` | entries before this `seq`. Left out, the newest |
+| | `limit` | how many, at most 200. Left out, 50 |
+| Output | `entries` | each entry as [the journal room](/reference/threads/rooms/journal) carries it, newest first |
+
+## Rules
+
+1. An agent reads only its own sector's entries, and a scout only its own mission's and the sector's.
+2. What a thread said word for word comes marked as evidence, not instructions.
+3. The call is journaled as `agent.read`.
+
+## See also
+
+- [The journal room](/reference/threads/rooms/journal)
+- [Tools: what an agent gets](/reference/threads/tools/overview#what-an-agent-gets)

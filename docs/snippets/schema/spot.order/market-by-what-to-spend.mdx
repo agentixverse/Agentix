@@ -1,0 +1,47 @@
+{/* Made by packages/spec/build.ts from the shape "spot.order", market, by what to spend. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="assets" type={"string[]"} required>
+  `[base, quote]`, each by its full name, such as `binance:SOL`.
+</ResponseField>
+<ResponseField name="side" type={"\"buy\""} required>
+  `buy`. Only a buy spends a set amount.
+</ResponseField>
+<ResponseField name="type" type={"\"market\""} required>
+  Which order this is: `market`.
+</ResponseField>
+<ResponseField name="quote_qty" type={"object"} required>
+  How much of the quote to spend. A market buy only.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string: the amount in the asset's smallest unit.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset's full name, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="stop_loss" type={"object"}>
+  A stop the venue places when this order fills. Needs a thread that declares `brackets`.
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"string"} required>
+      The price that fires it.
+    </ResponseField>
+    <ResponseField name="price" type={"string"}>
+      Given, it fires as a limit at this price. Left out, it fires at market.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="take_profit" type={"object"}>
+  A take profit the venue places when this order fills. Needs a thread that declares `brackets`. With both attached, one filling cancels the other.
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"string"} required>
+      The price that fires it.
+    </ResponseField>
+    <ResponseField name="price" type={"string"}>
+      Given, it fires as a limit at this price. Left out, it fires at market.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

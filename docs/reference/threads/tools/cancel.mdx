@@ -1,0 +1,59 @@
+---
+title: "cancel"
+description: "Cancels a resting order. Only the door calls it."
+---
+
+import Input from "/snippets/schema/tool.cancel.input.mdx";
+import Output from "/snippets/schema/tool.cancel.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+
+`cancel` cancels an order resting at the venue. Only the door calls it. It moves money.
+
+## Schema
+
+```ts
+call("binance.cancel", { action_id, target })   // only the door
+```
+
+The answer is [a report](/reference/threads/tools/trade#schema).
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.cancel.input.json` and `tool.cancel.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. Only the door calls it.
+2. A thread that answers "not found" uses up the id for good.
+3. The report is about the target. Its `action_id` is the target's, and its `state` is `cancelled`, `filled` if it filled first, or `not_found`.
+4. Asking again with the same `action_id` never acts twice.
+5. A cancel never buys or sells anything. A fill reported on the cancel's own id is not applied.
+6. Each new report is also an item in [`orders.<thread>.report`](/reference/threads/rooms/orders-report).
+
+## Example
+
+{/* schema: tool.cancel.input.json */}
+```json Cancel a resting stop
+{ "action_id": "c7d8e9", "target": "a1b2c3" }
+```
+
+## Errors
+
+An error with one of the thread's four kinds is a promise that nothing reached the venue. See [errors](/reference/threads/errors#what-agentix-does).
+
+## A thread declares
+
+`trade`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [`trade`](/reference/threads/tools/trade)

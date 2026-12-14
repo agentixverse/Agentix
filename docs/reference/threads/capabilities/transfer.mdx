@@ -1,0 +1,55 @@
+---
+title: "transfer"
+description: "The thread can move money out, in the assets it names."
+---
+
+import Fields from "/snippets/schema/capabilities/transfer.mdx";
+
+<Note>**Built, for EVM chains,** in build plan 12.3h. [How to read the spec](/reference/conventions).</Note>
+
+`transfer` declares the assets a thread can move out. A network thread may declare it. A data thread may not.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json Moving USDC out
+{ "transfer": { "assets": ["erc20:eip155:1:0xa0b86991"] } }
+```
+
+## Fields
+
+Made from `capabilities.schema.json`.
+
+<Fields />
+
+## Rules
+
+1. `simulated: true` refuses `transfer`.
+2. `transfer` needs `account`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `simulated: true` with `transfer` | rule 1 |
+| `transfer: { assets: ["*"] }` | every asset must be named |
+| `transfer` with no `account` | rule 2 |
+
+## What the user sees at install
+
+"Can move money out: *its assets*".
+
+## What the door enforces
+
+The door sends only to destinations the user has allowed, and checks each transfer against the USD limits. For wallet orbs, money leaves only by **Withdraw** to an address on the sector's allowlist after its 24-hour waiting period (decision 67), or by **orb-to-orb** inside the same sector. Gas paid by the orb is posted as a fee leg in the same books entry; a reverted transfer posts the burned gas once.
+
+<Note>**Changed in 12.3k:** Fund, Sweep, and Sweep-All are gone. There is no funding pot or root address; each orb receives money directly at its own deposit address on each network.</Note>
+
+## Rooms and tools it owes
+
+No room. Tools: [`transfer`](/reference/threads/tools/transfer), [`status`](/reference/threads/tools/status).
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)
+- [The wallet](/reference/threads/bindings/wallet)

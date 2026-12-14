@@ -1,0 +1,25 @@
+{
+  "name": "@agentix/sandbox",
+  "private": true,
+  "type": "module",
+  "description": "Workerd sandboxes, agentix:thread kit, paper venue kit, bindings, and thread registry.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*",
+    "@agentix/modes": "workspace:*",
+    "@agentix/spec": "workspace:*",
+    "ajv": "8.17.1",
+    "workerd": "1.20260817.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

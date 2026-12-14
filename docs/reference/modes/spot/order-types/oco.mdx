@@ -1,0 +1,53 @@
+---
+title: "oco"
+description: "A stop and a take profit on something already held. When one fills, the venue cancels the other."
+---
+
+import Fields from "/snippets/schema/spot.order/oco.mdx";
+
+<Note>**Settled, partly built.** On Binance: an OCO order list. The door accepts it (build plan 6.8a) and the Binance thread places it (build plan 9.4a). Paper simulation is not built yet. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "oco"`.
+
+## Fields
+
+<Fields />
+
+Any other field refuses the order.
+
+## Rules
+
+1. Both rest at the venue, and the venue does the cancelling, so it holds while Agentix is off.
+2. Together they never lock more than is held.
+3. It is for a holding that is already there. To place both with an entry, attach them to the entry's own order.
+
+## Example
+
+{/* schema: spot.order.json */}
+```json Sell 2 SOL at 160.00 or 138.00, whichever comes first
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "sell",
+    "type": "oco",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "stop_loss": { "trigger_price": "138.00" },
+    "take_profit": { "trigger_price": "160.00" }
+} }
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/overview#refused-when).
+
+| The order has | Because |
+|---|---|
+| either side missing | one side alone is a `stop_loss` or a `take_profit` |
+| the stop's trigger on the wrong side of the price now | it would fire at once |
+
+## A thread declares
+
+`"oco"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

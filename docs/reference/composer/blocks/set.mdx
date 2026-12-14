@@ -1,0 +1,53 @@
+---
+title: "set"
+description: "Mutates cross-cycle accumulators declared in an enclosing combinator's state."
+---
+
+A `set` leaf updates one or more keys previously declared in an enclosing combinator's `state` map. Use `set` inside [`watch`](/reference/composer/groups/watch) loops or multi-step flows to maintain explicit cross-cycle accumulators such as high-water marks, tranche counts, or last-alert timestamps.
+
+## Shape
+
+```json
+{
+  "id": "manage",
+  "kind": "line",
+  "state": {
+    "high_water": "entry.price"
+  },
+  "children": [
+    {
+      "id": "bump_hw",
+      "kind": "set",
+      "title": "Update high-water mark",
+      "values": {
+        "high_water": "max(state.high_water, bars.body[0].close)"
+      }
+    }
+  ]
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"set"` | Yes | Leaf kind. |
+| `values` | `Record<string, string>` | Yes | Map of declared `state` key → bare CEL expression computing the new value. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+
+## Rules
+
+1. **Must target declared `state`:** Every key in `values` must be declared in `state` on an enclosing combinator (`line`, `if`, `all`, `race`, or `watch`). Undeclared keys are refused at `check()` (`state.undeclared`).
+2. **Static type preservation:** Each CEL expression in `values` must evaluate to the same type inferred from the key's initial expression in `state`. Type mismatches are refused at `check()` (`state.type_mismatch`).
+3. **Read via `state.<name>`:** Anywhere in scope, formulas read the current value as `state.<name>`. Inside `set.values`, expressions may read the prior value of `state.<name>` to compute the next value.
+4. **Synchronous completion:** A `set` leaf applies its updates in Phase 2 of the current cycle, completes immediately, and makes the updated `state.<name>` visible to subsequent nodes in the same cycle and to any `wait` reading `state.<name>`.
+5. **Not for immutable bindings:** `set` never mutates `inputs`, `let` bindings, or `call` (`as`) bindings.
+
+## See also
+
+- [`let`](/reference/composer/blocks/let)
+- [`watch`](/reference/composer/groups/watch)
+- [`line`](/reference/composer/groups/line)
+- [Leaves overview](/reference/composer/blocks/overview)

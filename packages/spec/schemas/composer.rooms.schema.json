@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.rooms.schema.json",
+  "type": "object",
+  "properties": {
+    "rooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
+            "description": "The room's full name, its assets joined in, such as `market.binance.binance:SOL-binance:USDT.bar.1h`."
+          },
+          "last": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "How many items to ask for: the longest any connection on it wants."
+          }
+        },
+        "required": [
+          "room",
+          "last"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Every room to join. `clock.1s` is always among them."
+    },
+    "refused": {
+      "description": "Why the file can't run here, when it can't: a group that runs `each` (6.6b's copies, after spike 3) or a connection that waits `all`. Its rooms are not joined.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "rooms"
+  ],
+  "additionalProperties": false,
+  "title": "The rooms to join",
+  "description": "What load gives back."
+}

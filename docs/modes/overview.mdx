@@ -1,0 +1,104 @@
+---
+title: "Portfolio modes"
+description: "Every way of holding a position that Agentix knows about, what each one risks, and which are built."
+---
+
+A **portfolio mode** says what one position holds, what it's named by, and how you can lose it. Buying a coin outright is one mode. Betting on its price with borrowed money is another. They need different reads, different sums and different protections, so each one has its own spec, and a thread declares which it supports.
+
+Agentix aims to be a workspace for every kind of trading. Each mode is a contained addition, and a mode with no finished spec and code is refused rather than half supported.
+
+<Info>**Built today is `spot`, as `[base, quote]`.** The other modes below are specs, so Agentix refuses them everywhere: in a test, on paper and live. They're a first pass, and we'll correct them as we learn from real venues.</Info>
+
+## How a mode is named
+
+A mode is named by its family, then how it's held, joined with `::`. A family with one obvious way of holding needs no second word.
+
+| Mode | Is |
+|---|---|
+| `spot` | buy the coin |
+| `spot::isolated` | borrow to hold it, or to short it, with margin kept apart per position |
+| `perp::cross` | a perpetual contract, drawing on the account's shared pool |
+
+The second word, when it's about margin, means the same in every family. The words and what they mean are in [the mode spec](/reference/modes/mode-spec#the-second-word).
+
+**A mode is about one position.** Whether the venue's account can hold it is the venue's to say: the thread declares the modes it trades, and the venue refuses one the account can't. Where the money came from, yours or borrowed, is in [the books](/reference/laws/reconciliation#where-the-money-came-from).
+
+## Every mode
+
+<CardGroup cols={2}>
+  <Card title="Assets in a list" icon="list" href="/modes/assets">
+    The one rule behind every mode: a list, and a spec that says what it means.
+  </Card>
+  <Card title="You own it" icon="wallet" href="/modes/outright">
+    `spot`, `stock`, `option`, `outcome`, `pool`. You paid in full, and can lose only that.
+  </Card>
+  <Card title="Borrowed" icon="landmark" href="/modes/borrowed">
+    `spot::isolated`, `spot::cross`. Borrow a coin to hold more or to short it, and pay interest.
+  </Card>
+  <Card title="Contracts" icon="file-signature" href="/modes/contracts">
+    `perp::*`, `future::*`, `option::written`, `cfd`. A position with no coin behind it.
+  </Card>
+  <Card title="On-chain" icon="link" href="/modes/on-chain">
+    `pool::liquidity`, `lend::supply`, `lend::borrow`, `stake`. Your money works in a protocol.
+  </Card>
+</CardGroup>
+
+| Mode | Its list | In short | Worst case | Status |
+|---|---|---|---|---|
+| `spot` | `[base, quote]` | buy the coin | what you paid | **built** |
+| `stock` | `[share]` | buy a share, in the account's currency | what you paid | spec |
+| `option` | `[option]` | buy the right to buy or sell | the premium | spec |
+| `outcome` | `[side, pays]` | buy one side of a prediction | what you paid | spec |
+| `pool` | `[from, to]` | swap against a liquidity pool | what you paid, and gas | spec |
+| `spot::isolated` | `[base, quote]` | borrow, with margin per position | that position's margin | spec |
+| `spot::cross` | `[base, quote]` | borrow, from the account's pool | the whole pool | spec |
+| `perp::isolated` | `[tracks, settles]` | a contract that never expires, margin per position | that position's margin | **built** |
+| `perp::cross` | `[tracks, settles]` | the same, from the account's pool | the whole pool | spec |
+| `future::isolated` | `[contract]` | a contract with a date, margin per position | that position's margin | spec |
+| `future::cross` | `[contract]` | the same, from the account's pool | the whole pool | spec |
+| `option::written` | `[option]` | sell an option, and collect the premium | can be more than your margin | spec |
+| `cfd` | `[tracks]` | a broker's contract on a price | your margin, or more | spec |
+| `pool::liquidity` | `[first, second]` | supply a pool, and earn its fees | ends up in the worse coin | spec |
+| `lend::supply` | `[coin]` | lend, and earn interest | the protocol failing | spec |
+| `lend::borrow` | `[[collateral], [owes]]` | borrow against what you supplied | your collateral | spec |
+| `stake` | `[coin]` | lock a coin to earn rewards | slashing, and the lock | spec |
+
+## What every mode's spec says
+
+The same nine things, so any two can be compared, and a new one has a list to fill in.
+
+The nine items are listed in [the mode spec](/reference/modes/mode-spec#the-nine-items).
+
+## An order
+
+<Info>**Built (build plan M2b),** for `spot`.</Info>
+
+**An order is what is sent: the mode's own JSON, keyed by its name, and kept whole.** A trade is one entry, and what it holds until it is sold. A broker keeps an order ticket as it was written and checks it against the product's form, and Binance's order endpoint works the same way: one call, with different fields for spot, futures and margin. So Agentix stores the order as sent, sends it to the thread as is, and never reads inside it. The tool and the capability keep the name `trade`.
+
+{/* schema: spot.order.json */}
+```json A market buy of 0.01 ETH
+{ "spot": { "assets": ["binance:ETH", "binance:USDT"], "side": "buy", "type": "market", "qty": { "amount": "10000000000000000", "asset": "binance:ETH", "decimals": 18 } } }
+```
+
+- **Every order has `assets` and `type`.** The list is [the mode's list](/modes/assets), and every mode's settings say which order types it allows. For `spot` they are `market`, `limit`, `stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit` and `oco`. Everything else is the mode's: `spot` has a side and a quantity, and `pool::liquidity` will have two amounts and a range.
+- **The mode's schema checks it, and its type comes from that schema,** so an order that doesn't fit is refused by name before anything is written.
+- **The host asks a mode only what its own work needs.** The questions and `spot`'s answers are in [the mode spec](/reference/modes/mode-spec#what-the-host-asks-a-mode).
+
+## What isn't a mode
+
+- **Paper and live.** That's a [sector's mode](/concepts/sector), which says whether money is real. Any portfolio mode could run in either.
+- **A strategy.** Grid, DCA, pairs, basis and delta-neutral trading are all things you do with modes. Mixing modes or orbs is what [a strategy's connections and lanes](/concepts/strategies#lanes) are for, so a combination is never a mode of its own.
+- **Where the money came from.** Yours, borrowed or earned is a [source in the books](/reference/laws/reconciliation#where-the-money-came-from), not a mode.
+- **An order type.** `market`, `limit`, `stop_loss` and the rest are how an order is placed, and each mode says which it allows.
+- **A venue.** One venue can support many modes, and one mode spans many venues.
+
+## Adding a mode
+
+<Steps>
+  <Step title="Finish its spec">Fill in the nine items on its page, from what real venues do.</Step>
+  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its list's shape, its settings, its order's schema and the few answers the host asks of it, what a limit measures, and its test part, or `test: null` if a unit test can't stand behind it.</Step>
+  <Step title="Add its money">Its sums in the plain functions a test and a paper orb share.</Step>
+  <Step title="Mark it built">Its row above says **built**. A test holds this table and the registry to the same list.</Step>
+</Steps>
+
+Nothing else should need to change. If it does, that's a flaw in how modes are packaged, and it gets fixed with that mode.

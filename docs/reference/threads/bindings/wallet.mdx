@@ -1,0 +1,52 @@
+---
+title: "The wallet"
+description: "How a trusted network thread requests an orb signature and observes a send."
+---
+
+<Note>**Built for EVM and Solana** (build plan 12.3a, 12.3l, and 12.9 first milestone). EVM and Solana sends both run through the host signing pipeline with authorization, simulation, broadcast and restart recovery. The legacy EVM swap checks remain in the [chain adapter reference](/reference/wallet/chain-types) until the independent EVM swap migration in build plan 12.9 finishes.</Note>
+
+A network thread with `custody: "wallet"` builds transactions for its orb. The wallet holds the key. The Door decides whether an action may run and supplies the thread with the admitted parameters. The installed, hash-pinned release is trusted to encode those parameters faithfully. For example, the swap thread encodes the recipient, spend, minimum output and expiry in the router call. A successful simulation means the transaction could execute against the simulated state. Several operations, including withdrawals, can share an allowed program address.
+
+## Fields
+
+| Thread interface | Behaviour |
+|---|---|
+| `env.wallet.request({ scope, request })` | Scope is the CAIP-2 network. The host binds a signing request to the orb, its account, trusted release and active invocation. Reads on an approved network can run outside an invocation. |
+| `evm(env.wallet, network)` | EIP-1193 provider. Use `eth_sendTransaction` for one send and EIP-5792 `wallet_sendCalls` for a batch. Use the batch ID with `wallet_getCallsStatus` to observe settlement. In 12.9, atomic capability follows the account and network. A required atomic batch must execute together or be refused before the first send. |
+| `wallet_addEthereumChain` | Proposes a network declared by this release for owner approval. Other requests on an unapproved network receive `4100`. |
+| `solana(env.wallet, network)` | Solana Wallet Standard signer exposing `standard:connect`, approved-network read RPC, `solana:signAndSendTransaction` (sign and submit), and `solana:signTransaction` (sign-only for co-signed flows under the same authorization). Confirmation comes from the network. |
+
+The provider returns `4100` for an unauthorized send. Unsupported methods such as `eth_sign`, `eth_signTransaction`, `eth_decrypt` and `solana:signMessage` return `4200`.
+
+A thread cannot request a key. A user Treasury transfer has its own authorization and recipient rules. Venue registration, deposits and withdrawals use the venue thread’s instructions and an authorization for the requested operation.
+
+## Rules
+
+1. **Only an admitted live action may use the thread signer.** The invocation must belong to this orb and trusted release, and its action must be in `sent`. A paper action or an out-of-invocation send is refused.
+2. **Concurrent sends have distinct transaction identities.** On EVM, the wallet serializes nonce allocation for each account and network.
+3. **Kill state applies at signing.** A frozen orb cannot sign. Under `reduce`, only an action the Door classifies as risk-reducing may sign.
+4. **A retry recovers the original send.** After a crash the wallet resolves the original transaction or provider handle. Recovery may resubmit the same signed bytes while valid.
+5. **Withdrawn in 12.9.** The older swap-only rule required wallet-enforced balance deltas and on-chain assertions. Current EVM adapters still apply those checks during migration.
+6. **Authorized targets and successful simulation are required.** The wallet checks the transaction’s destination contracts or instruction programs against the trusted release on this network. On EVM, the scoped token approval described under [sign](/reference/threads/capabilities/sign) is also allowed. A refused target or failed simulation prevents signing.
+
+## Example
+
+### Cases
+
+These cases are `packages/spec/cases/wallet.json`, run by the EVM signing pipeline tests.
+
+| Request or event | Observable result |
+|---|---|
+| No admitted action, an action outside `sent`, or a paper action | Signing is refused. |
+| Two concurrent EVM sends on one account and network | Each uses a distinct nonce. |
+| Freeze, or an entry under reduce | Signing is refused. |
+| Admitted risk-reducing close under reduce | The close may sign. |
+| Restart after submission | Recovery resolves one transaction. |
+| Destination outside the release’s authority | Signing is refused. |
+| Transaction reverts in simulation | Signing is refused before submission. |
+
+## See also
+
+- [Signing capability](/reference/threads/capabilities/sign)
+- [Kill switch](/reference/laws/kill-switch)
+- [The Door](/concepts/door)

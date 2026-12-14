@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.bars.input.schema.json",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "description": "The list.",
+      "$ref": "#/$defs/asset_list"
+    },
+    "interval": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*[smhdw]$",
+      "description": "One of the thread's `intervals`."
+    },
+    "from": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "The range's start. Required."
+    },
+    "to": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "The range's end. Required."
+    }
+  },
+  "required": [
+    "assets",
+    "interval",
+    "from",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "bars, input",
+  "$defs": {
+    "__schema0": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "assets.schema.json",
+  "$ref": "#/$defs/asset_list",
+  "$defs": {
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    }
+  }
+}

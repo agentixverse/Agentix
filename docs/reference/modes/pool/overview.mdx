@@ -1,0 +1,44 @@
+---
+title: "pool"
+description: "A swap of one coin for another against a pool."
+---
+
+<Note>**Settled, not built.** Build plan 12.1, when a strategy needs it. [How to read the spec](/reference/conventions).</Note>
+
+`pool` swaps one coin for another against a pool, such as `ETH/USDC@500`, signed by the wallet.
+
+## Fields
+
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
+| | |
+|---|---|
+| **Its list** | `[from, to]`: what is swapped out of and into. The pool is named in the assets, or chosen by the thread's rules |
+| **You hold** | the coin swapped into |
+| **Worst case** | what was paid, plus gas, even when a swap reverts |
+| **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. It is a network thread with `custody: "wallet"`: the chain's account, with the swap code inside it |
+| **A thread serves** | `sized_quotes`. A pool has no order book, so it serves no `depth` |
+| **A USD limit measures** | quantity × price at that size |
+| **Money in the books** | one coin out, the other in, and gas in the chain's coin |
+| **Rehearsal** | gas, reverts and approvals are real behaviour here. A [fork of the chain](/reference/threads/paper-venue#simulated-threads) rehearses it |
+| **`agx test` proves** | quotes change with size, a reverted swap reports as failed, and gas reaches the statement |
+
+### An example thread
+
+{/* schema: manifest.json */}
+```json An Ethereum account that swaps on Uniswap
+{ "name": "ethereum", "version": "1.0.0", "author": "agentix", "network": { "id": "ethereum", "custody": "wallet" },
+  "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet", "store"],
+  "account": "Reads your address's balances, and swaps tokens on Uniswap, each swap signed by your wallet.",
+  "capabilities": { "market_data": { "quotes": true, "sized_quotes": true }, "instruments": { "kinds": ["pool"] },
+    "trade": { "pool": { "order_types": ["market"] } }, "statement": {}, "sign": { "chains": ["eip155:1"], "standards": ["eip1559"] } } }
+```
+
+## Rules
+
+1. A thread declaring `pool` declares `sized_quotes` and does not declare `depth`.
+
+## See also
+
+- [About portfolio modes](/modes/outright#pool)
+- [sign](/reference/threads/capabilities/sign)

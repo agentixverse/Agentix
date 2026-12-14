@@ -1,0 +1,277 @@
+[
+  {
+    "name": "an if with no else is refused at load, naming the if's number",
+    "proves": [
+      "composer/runtime.15"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-if-with-no-else-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "if",
+            "title": "pick",
+            "children": [
+              {
+                "guard": "true",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "a",
+                    "pass": "true",
+                    "id": "n_1_1a_1"
+                  }
+                ],
+                "id": "n_1_1a"
+              },
+              {
+                "guard": "false",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "b",
+                    "pass": "true",
+                    "id": "n_1_1b_1"
+                  }
+                ],
+                "id": "n_1_1b"
+              }
+            ],
+            "id": "n_1_1"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "an if must end in an else"
+    ]
+  },
+  {
+    "name": "a formula that reads a name no connection holds is refused at load, naming it",
+    "proves": [
+      "composer/runtime.15"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "a-formula-reading-no-connection-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "logic",
+            "title": "a",
+            "pass": "nope.body[0].close > 0.0",
+            "id": "n_1_1"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "refused_at_load": [
+      "nope"
+    ]
+  },
+  {
+    "name": "a block of a type the strategy schema doesn't know is refused at load, naming its number: the composer never meets block.unknown (overview rule 11)",
+    "proves": [
+      "composer/runtime.15",
+      "composer/overview.11"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-unknown-block-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "widget",
+            "title": "a",
+            "pass": "true",
+            "id": "n_1_1"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "refused_at_load": [
+      "1.1"
+    ]
+  },
+  {
+    "name": "a buy stop_loss after a buy is no stop for it: an entry's stop is on the other side (overview rule 12)",
+    "proves": [
+      "composer/overview.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "a-buy-stop-is-not-an-entrys-stop",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            },
+            "id": "n_1_1"
+          },
+          {
+            "type": "order",
+            "title": "buystop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            },
+            "id": "n_1_2"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "no stop for"
+    ]
+  },
+  {
+    "name": "an entry whose on_pass switches off its own stop is refused, naming the entry and the stop (overview rule 12)",
+    "proves": [
+      "composer/overview.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-entry-cant-switch-off-its-stop",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            },
+            "on_pass": [
+              [
+                "order[title=stop]",
+                "active",
+                false
+              ]
+            ],
+            "id": "n_1_1"
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            },
+            "id": "n_1_2"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "switches off its own stop 1.2"
+    ]
+  }
+]

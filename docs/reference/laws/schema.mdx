@@ -1,0 +1,48 @@
+---
+title: "Schema"
+description: "The tables of Agentix's database, the files beside it, and what each holds."
+---
+
+<Note>**Settled, partly built.** A deployment belongs to its sector. Each of its `trade` connections has a lane naming an orb, built in build plan 6.9. A mission's coins are its trades' coins, not a stored list. A deployment's `trade` is one trade, with its list in it. [How to read the spec](/reference/conventions).</Note>
+
+Agentix keeps one database for the whole tradespace. Every row that belongs to a sector names its sector.
+
+A retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now. What is fixed for life is enforced in the database too.
+
+| Table | Holds |
+|---|---|
+| `boots` | each run of the host: how it ended and why |
+| `users` | the tradespace, plus its policy |
+| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), policy |
+| `orbs` | sector and network (both fixed for life), name, the user's context, address, key reference, policy |
+| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made |
+| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never the record of money |
+| `deployments` | sector, template version, each lane's values and where each came from, state |
+| `deployment_lanes` | one row per `trade` connection: `deployment_id`, `connection`, `orb_id`, `stopped_at` |
+| `missions` | deployment, state, started_by. A mission's coins are its trades' coins, and each of its trades carries its own orb. A position is what one mission holds of one coin, summed over its trades. The trade it opened with is read from its entry, never copied |
+| `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes |
+| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, its state, its `trade_id` (the entry it opens or the trade it closes), and its `decided_price` ([composer rules](/reference/composer/overview)) |
+| `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
+| `tests` | tests run in the studio: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
+| `managers` | one per mission: its state, and the journal `seq` it has read to |
+
+## Files
+
+| File | Holds |
+|---|---|
+| `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
+| `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
+| `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
+
+The scout's memory is the journal (6.7b: the scout remembers through its journal). There is no `memory.db` file.
+
+## Rules
+
+1. Delivery of a job is at least once, so a job must be safe to run twice.
+2. Money never moves from a job on its own.
+3. What the user wrote and what a scout said are journal entries.
+4. Portfolio snapshots are not a table: they are worked out from fills, or written as a daily journal entry.
+
+## See also
+
+- [Why the tables are what they are](/concepts/sector#why-the-tables-are-what-they-are)

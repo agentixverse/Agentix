@@ -1,0 +1,260 @@
+{
+  "agentix": 2,
+  "name": "sol-ema-pullback",
+  "directions": "Buy 1h SOL/USDC pullbacks inside an EMA(50) uptrend when RSI(14) dips on CoinGecko Solana. Size down when volatile, protect with an ATR-based venue trailing stop, and exit on take-profit target or timeout.",
+  "explore": {
+    "every": "1h"
+  },
+  "uses": {
+    "main": {
+      "orb": "coingecko"
+    },
+    "indicators": {
+      "thread": "indicators"
+    }
+  },
+  "inputs": {
+    "pair": {
+      "schema": {
+        "type": "assets",
+        "mode": "spot"
+      },
+      "by": "fixed",
+      "default": [
+        "spl:sol",
+        "spl:usdc"
+      ]
+    },
+    "risk_atr": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "by": "fixed",
+      "default": 2.0
+    },
+    "trail_atr": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "by": "fixed",
+      "default": 1.5
+    },
+    "tp_r": {
+      "schema": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "by": "fixed",
+      "default": 3.0
+    },
+    "base_qty": {
+      "schema": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 100
+      },
+      "by": "deploy",
+      "default": 2.0
+    },
+    "max_hold_ms": {
+      "schema": {
+        "type": "integer",
+        "minimum": 3600000
+      },
+      "by": "deploy",
+      "default": 604800000
+    }
+  },
+  "rooms": {
+    "bars": {
+      "from": "main",
+      "room": "market.{assets}.bar.1h",
+      "assets": [
+        "pair"
+      ],
+      "last": 100,
+      "wake": "each"
+    }
+  },
+  "tree": {
+    "id": "root",
+    "kind": "line",
+    "title": "SOL EMA Pullback",
+    "children": [
+      {
+        "id": "pullback",
+        "kind": "wait",
+        "title": "1h SOL pullback in EMA(50) uptrend",
+        "if": "bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0] && indicators.rsi({'real': bars.body.map(b, b.close), 'time_period': 14})[0] < 45.0"
+      },
+      {
+        "id": "capture_metrics",
+        "kind": "let",
+        "title": "Capture pullback metrics",
+        "values": {
+          "pullback_low": "bars.body[0].low",
+          "atr": "indicators.atr({'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14})[0]",
+          "order_qty": "atr / bars.body[0].close < 0.03 ? base_qty : base_qty / 2.0"
+        }
+      },
+      {
+        "id": "entry_buy",
+        "kind": "call",
+        "title": "Buy SOL",
+        "tags": [
+          "entry"
+        ],
+        "tool": "main.trade",
+        "deadline": "30s",
+        "retries": 3,
+        "input": {
+          "spot": {
+            "assets": {
+              "cel": "pair"
+            },
+            "side": "buy",
+            "type": "market",
+            "qty": {
+              "cel": "order_qty"
+            }
+          }
+        },
+        "as": "entry"
+      },
+      {
+        "id": "manage",
+        "kind": "line",
+        "title": "Manage SOL position",
+        "state": {
+          "high_water": "entry.price"
+        },
+        "children": [
+          {
+            "id": "levels",
+            "kind": "let",
+            "values": {
+              "risk": "max(entry.price - pullback_low, risk_atr * atr)",
+              "stop": "entry.price - risk",
+              "target": "entry.price + tp_r * risk"
+            }
+          },
+          {
+            "id": "place_stop",
+            "kind": "call",
+            "title": "Place venue stop-loss",
+            "tags": [
+              "stop"
+            ],
+            "tool": "main.trade",
+            "deadline": "30s",
+            "retries": 3,
+            "input": {
+              "spot": {
+                "assets": {
+                  "cel": "pair"
+                },
+                "side": "sell",
+                "type": "stop_loss",
+                "qty": {
+                  "cel": "entry.qty"
+                },
+                "trigger_price": {
+                  "cel": "stop"
+                }
+              }
+            },
+            "as": "stop_ord"
+          },
+          {
+            "id": "exits",
+            "kind": "race",
+            "title": "Protection & exits",
+            "children": [
+              {
+                "id": "stop_filled",
+                "kind": "wait",
+                "title": "Venue stop filled",
+                "if": "stop_ord.state == 'filled'"
+              },
+              {
+                "id": "target_or_timeout",
+                "kind": "wait",
+                "title": "Target or timeout",
+                "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
+              },
+              {
+                "id": "trail_stop",
+                "kind": "watch",
+                "title": "Trail ATR stop",
+                "on": "bars",
+                "if": "bars.body[0].close >= entry.price + risk",
+                "children": [
+                  {
+                    "id": "bump_hw",
+                    "kind": "set",
+                    "values": {
+                      "high_water": "max(state.high_water, bars.body[0].close)"
+                    }
+                  },
+                  {
+                    "id": "amend_stop",
+                    "kind": "call",
+                    "tool": "main.amend",
+                    "try": true,
+                    "input": {
+                      "handle": {
+                        "cel": "stop_ord.handle"
+                      },
+                      "trigger_price": {
+                        "cel": "max(stop, state.high_water - trail_atr * atr)"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "exit_cleanup",
+            "kind": "if",
+            "if": "stop_ord.state != 'filled'",
+            "then": [
+              {
+                "id": "cancel_stop",
+                "kind": "call",
+                "tool": "main.cancel",
+                "try": true,
+                "input": {
+                  "handle": {
+                    "cel": "stop_ord.handle"
+                  }
+                }
+              },
+              {
+                "id": "close_pos",
+                "kind": "call",
+                "title": "Close SOL position",
+                "tags": [
+                  "exit"
+                ],
+                "tool": "main.close",
+                "deadline": "30s",
+                "retries": 3,
+                "input": {
+                  "spot": {
+                    "assets": {
+                      "cel": "pair"
+                    },
+                    "fraction": 1.0
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

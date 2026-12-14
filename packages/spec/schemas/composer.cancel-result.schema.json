@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.cancel-result.schema.json",
+  "title": "CancelResult",
+  "description": "Standardized output of `<orb>.cancel`.",
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "cancelled",
+        "filled"
+      ]
+    },
+    "filled_qty": {
+      "type": "number",
+      "minimum": 0
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "handle",
+    "state",
+    "filled_qty",
+    "at"
+  ],
+  "additionalProperties": false
+}

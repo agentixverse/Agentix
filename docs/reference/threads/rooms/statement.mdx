@@ -1,0 +1,44 @@
+---
+title: "statement room"
+description: "The room statement.<thread> carries the newest statement of the orb's account."
+---
+
+import Body from "/snippets/schema/room.statement.mdx";
+
+<Note>**Settled, partly built.** Published on the kit by `binance-testnet` on `clock.5s`, and by the paper venue on a paper orb, and heard by reconciliation (build plan 6.2c). The message as a list of statements, newest first, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
+
+The statement room carries the newest [statement](/reference/threads/tools/statement) of one orb's account. It is private to that orb.
+
+## Schema
+
+Room: `statement.<thread>`
+
+Body: a list of [statements](/reference/threads/tools/statement#schema), newest first.
+
+## Fields
+
+The body is a statement, made from `room.statement.schema.json`.
+
+<Body />
+
+The envelope's fields, in this room:
+
+| Field | In this room |
+|---|---|
+| `time` | the statement's `as_of` |
+
+## Rules
+
+1. The newest statement, `body[0]`, is the whole truth of the account. Reconciliation reads it and nothing older.
+2. A statement's `lines` can repeat from one statement to the next. Agentix records each line once.
+3. A statement's `as_of` is no later than when the read began.
+4. A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+
+## A thread declares
+
+`statement`. See [statement](/reference/threads/capabilities/statement). The network thread publishes it, or the paper venue on a paper orb.
+
+## See also
+
+- [`statement`](/reference/threads/tools/statement)
+- [Reconciliation](/reference/laws/reconciliation)

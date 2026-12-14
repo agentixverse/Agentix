@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "composer.trace". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="event" type={"string"} required>
+  The event this cycle took.
+</ResponseField>
+<ResponseField name="lines" type={"object[]"} required>
+  One line for each block that moved in this cycle, in mission order and then tree order.
+</ResponseField>
+<ResponseField name="notes" type={"string[]"} required>
+  What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say.
+</ResponseField>

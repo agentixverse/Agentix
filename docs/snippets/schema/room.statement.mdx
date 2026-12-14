@@ -1,0 +1,98 @@
+{/* Made by packages/spec/build.ts from the shape "room.statement". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="as_of" type={"integer"} required>
+  The moment it is of.
+</ResponseField>
+<ResponseField name="next" type={"string"}>
+  Where the next statement starts.
+</ResponseField>
+<ResponseField name="balances" type={"object[]"} required>
+  What the account holds.
+</ResponseField>
+<ResponseField name="account" type={"object"}>
+  The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.
+  <Expandable title="fields">
+    <ResponseField name="equity_usd" type={"object"}>
+      What the whole account is worth, as the venue values it.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="cash_usd" type={"object"}>
+      Cash and stablecoins, as the venue values them.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="margin_used_usd" type={"object"}>
+      Margin committed to open positions.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="margin_free_usd" type={"object"}>
+      Margin still free to use.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="buying_power_usd" type={"object"}>
+      What the venue says the account can buy now.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="positions" type={"object[]"}>
+  Its positions, if the platform has them.
+</ResponseField>
+<ResponseField name="open_orders" type={"object[]"}>
+  Its orders still open.
+</ResponseField>
+<ResponseField name="address" type={"string | null"}>
+  The account's address on its network, when it has one.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Whether it is made up.
+</ResponseField>
+<ResponseField name="fees" type={"object"}>
+  The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there.
+  <Expandable title="fields">
+    <ResponseField name="maker_bps" type={"number"}>
+    </ResponseField>
+    <ResponseField name="taker_bps" type={"number"}>
+    </ResponseField>
+    <ResponseField name="fee_in" type={"\"received\" | \"quote\""}>
+      What a fee is taken in: what the trade received, or the quote asset.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="lines" type={"object[]"}>
+  The venue's own record since `after`: trades, fees, funding, liquidations, transfers.
+</ResponseField>

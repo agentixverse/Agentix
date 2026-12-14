@@ -1,0 +1,72 @@
+---
+title: "transfer"
+description: "Moves money out. Only the door calls it."
+---
+
+import Input from "/snippets/schema/tool.transfer.input.mdx";
+import Output from "/snippets/schema/tool.transfer.output.mdx";
+
+<Note>**Built, for EVM chains,** in build plan 12.3h. [How to read the spec](/reference/conventions).</Note>
+
+`transfer` moves money out of the account, in the assets the thread declared. Only the door calls it, because it moves money.
+
+## Schema
+
+```ts
+call("binance.transfer", { action_id, amount: { amount, asset, decimals }, to })   // only the door
+```
+
+The answer is a transfer report:
+
+{/* schema: tool.transfer.output.json */}
+```json A transfer that went through
+{ "action_id": "t4u5v6", "state": "done",
+  "moved": { "amount": "250000000", "asset": "binance:USDT", "decimals": 6 }, "fee": { "amount": "1000000", "asset": "binance:USDT", "decimals": 6 },
+  "reference": "0x5c1e7a", "simulated": false, "at": 1793110000000 }
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.transfer.input.json` and `tool.transfer.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. Only the door calls it.
+2. A paper orb refuses it.
+3. The door checks the destination against those the user has allowed (for wallet Withdraw, the sector's allowlist after its 24-hour waiting period), and the amount against the USD limits.
+4. The door turns `to` into the destination's address before the thread is called. The thread never chooses where money goes.
+5. Asking again with the same `action_id` never acts twice.
+6. Once the thread answers "not found", that id is used up for good.
+7. A `pending` transfer is asked about with [`status`](/reference/threads/tools/status) until it is `done` or `rejected`.
+8. A thread that never declared the asset is never sent the transfer.
+9. Orb-to-orb transfers stay within one sector; cross-sector orb-to-orb transfers are refused.
+10. Gas paid by an orb is posted as a fee leg in the same books entry; a reverted transfer posts the burned gas once.
+
+<Note>**Changed in 12.3k:** Fund, Sweep, and Sweep-All are gone. Orbs receive money directly at their own deposit addresses and move money out only by Withdraw or orb-to-orb within the sector.</Note>
+
+## Example
+
+{/* schema: tool.transfer.input.json */}
+```json Move 250 USDT to an allowed address
+{ "action_id": "t4u5v6", "amount": { "amount": "250000000", "asset": "binance:USDT", "decimals": 6 }, "to": { "name": "my-ledger", "address": "0x8f3a" } }
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`transfer`. See [transfer](/reference/threads/capabilities/transfer).
+
+## See also
+
+- [`status`](/reference/threads/tools/status)

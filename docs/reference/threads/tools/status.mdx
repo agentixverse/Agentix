@@ -1,0 +1,59 @@
+---
+title: "status"
+description: "What became of one action the thread was sent."
+---
+
+import Input from "/snippets/schema/tool.status.input.mdx";
+import Output from "/snippets/schema/tool.status.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+
+`status` answers what became of one action the thread was sent, by its id. It only reads.
+
+## Schema
+
+```ts
+call("binance.status", { action_id })
+```
+
+The answer is [a report](/reference/threads/tools/trade#schema).
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.status.input.json` and `tool.status.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. The door asks about an action in flight that has gone quiet, and about an action left `unknown`.
+2. Each new report is also an item in [`orders.<thread>.report`](/reference/threads/rooms/orders-report).
+3. On a paper orb, the paper venue answers.
+4. An id the thread never received answers a report with `state: "not_found"`, and the thread refuses that id from then on.
+5. It is not `pure`: the answer changes as the order fills.
+6. `filled` is a running total. Two answers are compared by their `filled`, never added together.
+
+## Example
+
+{/* schema: tool.status.input.json */}
+```json Ask about one action
+{ "action_id": "a1b2c3" }
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`trade`, and `transfer`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [`trade`](/reference/threads/tools/trade)

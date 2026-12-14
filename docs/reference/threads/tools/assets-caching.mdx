@@ -1,0 +1,54 @@
+---
+title: "Caching assets"
+description: "Non-normative guide for lazy-TTL asset catalog caching in a thread."
+---
+
+<Note>**Implementation guide (non-normative).** The normative contract lives in [`assets`](/reference/threads/tools/assets).</Note>
+
+Asset catalogs (such as Uniswap Token Lists or Binance `exchangeInfo`) are large and change infrequently. Fetching them on every `assets` call is slow and risks upstream rate limits.
+
+## Lazy-TTL caching in `env.store`
+
+Public workers do **not** subscribe to `clock.*` rooms, so background timers cannot refresh their catalog. Instead, refresh **lazily on reads**:
+
+1. Read the cached snapshot `{ as_of, items }` from `env.store` (for example under `"assets:catalog"`).
+2. If the snapshot is missing or `Date.now() - cached.as_of > TTL_MS` (e.g. 6 hours or 24 hours), fetch fresh metadata from the upstream source and write `{ as_of: Date.now(), items }` back to `env.store`.
+3. If the upstream fetch fails while a stale snapshot exists, serve the stale snapshot with its original `as_of` so the caller can see its age rather than failing the whole picker.
+4. Instance workers that already subscribe to `clock.*` may optionally trigger a daily refresh on a clock tick, writing to the same `env.store` key.
+
+```ts Lazy-TTL helper
+const TTL_MS = 6 * 60 * 60 * 1000;
+
+async function loadCatalog(env: ThreadEnv): Promise<{ as_of: number; items: AssetItem[] }> {
+  const cached = await env.store.get<{ as_of: number; items: AssetItem[] }>("assets:catalog");
+  if (cached && Date.now() - cached.as_of < TTL_MS) {
+    return cached;
+  }
+  try {
+    const items = await fetchUpstreamAssets();
+    const fresh = { as_of: Date.now(), items };
+    await env.store.set("assets:catalog", fresh);
+    return fresh;
+  } catch (err) {
+    if (cached) return cached;
+    throw err;
+  }
+}
+```
+
+## Patterns by venue type
+
+### On-chain DEXs (Uniswap Token Lists)
+
+- Fetch the curated token list JSON over HTTPS (e.g. `https://tokens.uniswap.org`), filter to `chainId` values matching `sign.chains`, and normalize each entry to `erc20:eip155:<chainId>:<checksumAddress>`.
+- Prepend each supported chain's native asset (`native:eip155:<chainId>`).
+- Rewrite any `ipfs://...` `logoURI` to an `https://` gateway URL or `null` so it satisfies the `assets` output schema.
+
+### Centralized exchanges (Binance `exchangeInfo`)
+
+- Fetch `/api/v3/exchangeInfo`, extract unique base and quote assets from active `TRADING` symbols, and map each to `<venue>:<SYMBOL>` with `network: null`.
+- Cache the normalized array in `env.store` with a 6–24h TTL.
+
+### Small fixed chains (e.g. HashKey Chain, Paper)
+
+- A small static list of known assets (5–30 tokens) can be compiled directly into the thread with no external fetch, returning `as_of: Date.now()`.

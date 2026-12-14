@@ -1,0 +1,64 @@
+---
+title: "instruments"
+description: "What each list is, and its rules."
+---
+
+import Input from "/snippets/schema/tool.instruments.input.mdx";
+import Output from "/snippets/schema/tool.instruments.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+
+`instruments` answers what each list of assets is, and the rules of its trading. The fields are the ones venues already publish, such as Binance's exchange filters and the market structure of CCXT, a widely used library that speaks to many exchanges.
+
+## Schema
+
+```ts The call
+call("binance.instruments", {})
+```
+
+{/* schema: tool.instruments.output.json */}
+```json One perpetual
+[{ "assets": ["ETH", "USDC"], "display": "ETH/USDC:USDC", "kind": "perp",
+   "base": "native:eip155:1", "quote": "erc20:eip155:1:0xa0b8", "quote_decimals": 6, "settle": "erc20:eip155:1:0xa0b8", "price_asset": "erc20:eip155:1:0xa0b8",
+   "qty_asset": "contract:ETH/USDC:USDC", "qty_decimals": 3, "contract_size": "1", "contract_asset": "native:eip155:1",
+   "lot_step": "0.001", "min_qty": "0.001", "min_notional": "5", "tick_size": "0.01", "max_leverage": 50 }]
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.instruments.input.json` and `tool.instruments.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. `instruments` with `{ assets }` answers one record, or `null` if the thread has no such list.
+2. The door asks for one record before each entry. Agentix never keeps the list.
+3. A size or price the asker wrote must already sit on the lot step or the tick: the door refuses it, naming the step, and never rounds it. Only a size the door works out itself (a close of "everything it holds", the lot remainder) is put on the lot step, rounding down. A refusal never reaches the venue.
+4. The door refuses a new entry past its `expiry`.
+5. A contract is its own asset, so the [books](/reference/laws/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`.
+6. **`qty_decimals` and `quote_decimals` are the decimals the venue writes `qty_asset` and `quote` in:** its fills, its balances, and the amounts the door sends. A strategy's plain number, such as a `qty` of `0.5`, is fitted by the door against `instruments()` at these decimals ([call leaf](/reference/composer/blocks/call), [tool outputs](/reference/composer/tool-outputs)). Where the orb's books or its statement already hold the asset at other decimals, the door refuses the order, naming both (decided 2026-11-20, built in 6.8b). They are not the lot step: Binance's ETH has a `lot_step` of `0.0001`, and its fills are in 8 decimals.
+
+### What a USD limit measures
+
+The most the trade can lose, as far as that can be known. Each [mode](/modes/overview) says how. For `spot`, it is quantity times price. A close is never measured against a limit.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`instruments` (which also implies [`assets`](/reference/threads/tools/assets)). See [instruments](/reference/threads/capabilities/instruments).
+
+## See also
+
+- [assets](/reference/threads/tools/assets)
+- [Caching assets](/reference/threads/tools/assets-caching)
+- [The spot order](/reference/modes/spot/overview#the-order)

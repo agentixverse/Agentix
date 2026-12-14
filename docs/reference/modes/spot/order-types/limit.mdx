@@ -1,0 +1,55 @@
+---
+title: "limit"
+description: "Rest at the venue until the market reaches the limit price, or better."
+---
+
+import Fields from "/snippets/schema/spot.order/limit.mdx";
+
+<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. The door accepts it in build plan 6.8a, and the Binance thread places it in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "limit"`.
+
+## Fields
+
+<Fields />
+
+Any other field refuses the order.
+
+## Rules
+
+1. It rests at the venue, so it can fill while Agentix is off.
+2. A buy never fills above `price`, and a sell never below it.
+3. A price that would fill at once fills at once, unless `post_only`.
+4. While it rests, its action is `resting` and counts as spent against the limits.
+
+## Example
+
+{/* schema: spot.order.json */}
+```json Buy 2 SOL at 142.50 or better
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "buy",
+    "type": "limit",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "price": "142.50",
+    "time_in_force": "gtc"
+} }
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/overview#refused-when).
+
+| The order has | Because |
+|---|---|
+| a price off the tick | the venue would refuse it |
+| `post_only` with `ioc` or `fok` | `ioc` (fill now or cancel) and `fok` (fill all now or cancel) must fill at once, and `post_only` must not |
+| `post_only` and it would fill at once | a `post_only` order must wait in the book, so one that would fill at once is refused |
+
+## A thread declares
+
+`"limit"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

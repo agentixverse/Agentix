@@ -1,0 +1,80 @@
+---
+title: "trade"
+description: "Places an order. Only the door calls it."
+---
+
+import Input from "/snippets/schema/tool.trade.input.mdx";
+import Output from "/snippets/schema/tool.trade.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+
+`trade` places one order, in the mode the thread declared under `trade`. Only the door calls it. It moves money.
+
+## Schema
+
+```ts
+call("binance.trade", { action_id, spot: { /* the spot order */ } })   // only the door
+```
+
+The answer is a report. Each new report is also an item in [`orders.<thread>.report`](/reference/threads/rooms/orders-report).
+
+{/* schema: tool.trade.output.json */}
+```json A report: a market buy filled
+{ "action_id": "a1b2c3", "state": "filled",
+  "filled": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 },
+  "price": "145.10", "fee": { "amount": "290200", "asset": "binance:USDT", "decimals": 6 },
+  "moved": [{ "amount": "-290200000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }],
+  "simulated": false, "at": 1793106001200 }
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.trade.input.json` and `tool.trade.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. The order is the mode's own JSON, under the mode's name, as the manifest declared it under `trade`.
+2. An order under a mode the thread didn't declare is refused, with the reason. Nothing reaches the venue.
+3. `action_id` is sent as the venue's client order id, such as Binance's `newClientOrderId`.
+4. Asking again with the same id never acts twice.
+5. Once the thread answers "not found", that id is used up for good. The thread refuses it from then on, even if the order arrives later.
+6. A thread says when an order is `resting` at the venue, and reports its fill when it fills.
+7. A `reduce_only` order may only make a position smaller. It can never turn it around, such as a long into a short. A mode where that can happen says so. A `spot` sell can't turn a position around, because selling more than is held is refused.
+8. A bracket opens a position with its stop and target attached, if the venue supports it.
+9. Amounts are whole numbers in strings. `1e21` is refused.
+10. A report that names the wrong assets, or doesn't [match](/modes/overview#an-order) the trade as its mode reads it, is not applied. Examples: the wrong side, the wrong asset, or more than was asked.
+11. A venue's own refusal is not an error. It is a report with `state: "rejected"`.
+12. An order doesn't say whether it adds to what is held or takes from it. The door works that out from the fills so far and the order's side.
+13. An order that only takes from what is held is never measured against a USD limit. A [kill](/reference/laws/kill-switch) that stops new risk still lets it through.
+14. An order never takes more than is held, less what is already on its way out.
+
+## Example
+
+{/* schema: tool.trade.input.json */}
+```json A market buy
+{ "action_id": "a1b2c3",
+  "spot": { "assets": ["binance:SOL", "binance:USDT"], "side": "buy", "type": "market",
+            "qty": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 } } }
+```
+
+## Errors
+
+An error with one of the thread's four kinds is a promise that nothing reached the venue. The action ends `failed` with the reason, and the thread refuses that id from then on. A `timeout`, or any other failure, leaves the action `unknown`. See [errors](/reference/threads/errors#what-agentix-does).
+
+## A thread declares
+
+`trade`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [The spot order](/reference/modes/spot/overview#the-order)
+- [`cancel`](/reference/threads/tools/cancel)
+- [`status`](/reference/threads/tools/status)

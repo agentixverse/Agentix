@@ -1,0 +1,56 @@
+---
+title: "statement"
+description: "The thread reports what the venue says the account holds."
+---
+
+import Fields from "/snippets/schema/capabilities/statement.mdx";
+
+<Note>**Settled, partly built.** Built today is a statement, met with one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
+
+`statement` declares which optional parts of a statement a thread sends. Only a network thread may declare it.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json A full statement
+{ "statement": { "lines": true, "positions": true, "fees": true, "totals": true } }
+```
+
+## Fields
+
+Made from `capabilities.schema.json`.
+
+<Fields />
+
+## Rules
+
+1. A network thread declares `statement`, unless it is `simulated`.
+2. A data thread doesn't declare it.
+3. `statement` needs `account`.
+4. `totals: true` says the statement carries `account`, the account's own totals as the venue says them ([statement](/reference/threads/tools/statement) rule 5).
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `network` with no `statement`, and not `simulated` | rule 1 |
+| `statement` on a data thread | rule 2 |
+
+## What the user sees at install
+
+"Reads your balances".
+
+## What the door enforces
+
+Nothing.
+
+## Rooms and tools it owes
+
+| Room | Tool |
+|---|---|
+| [`statement.<thread>`](/reference/threads/rooms/statement) | [`statement`](/reference/threads/tools/statement) |
+
+## See also
+
+- [Reconciliation](/reference/laws/reconciliation)
+- [Capabilities](/reference/threads/capabilities/overview)

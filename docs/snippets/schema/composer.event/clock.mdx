@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", clock. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"clock\""} required>
+  From a clock room: a tick.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id. An ask's id is made from it (runtime rule 8).
+</ResponseField>
+<ResponseField name="room" type={"string"} required>
+  The clock room, such as `clock.1s`.
+</ResponseField>
+<ResponseField name="time" type={"integer"} required>
+  The boundary the tick ended on.
+</ResponseField>

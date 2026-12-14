@@ -1,0 +1,75 @@
+---
+title: "The manifest"
+description: "Everything a thread declares about itself in agx.json, field by field."
+---
+
+import Manifest from "/snippets/schema/manifest.mdx";
+
+<Note>**Settled, partly built.** Built today, for `spot`, are the manifest's `capabilities` and `account`, checked at install. Rooms, tools, `listens`, `calls`, their refusals, and [the kit](/reference/threads/kit/overview) are built too (build plan 6.2b). [How to read the spec](/reference/conventions).</Note>
+
+`agx.json` is at the root of a [release](/reference/threads/release). It builds on `AGX.json`, the manifest of agentixverse, the earlier thread spec Agentix grew from.
+
+## Schema
+
+{/* schema: manifest.json */}
+```json A network thread
+{
+  "name": "binance", "version": "1.2.0", "author": "agentix",
+  "display_name": "Binance", "description": "Binance Spot: trade crypto pairs on the largest exchange.",
+  "icon": "icon.svg", "categories": ["exchange"], "license": "MIT",
+  "network": { "id": "binance", "custody": "thread" },
+  "capabilities": {
+    "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "depth": true },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "spot": { "order_types": ["market", "limit", "stop_loss"], "brackets": true } },
+    "statement": { "lines": true, "positions": true, "fees": true },
+    "credentials": { "kinds": ["api_key"] }
+  },
+  "account": "Reads your balances and orders, and places and cancels spot orders. It can't withdraw.",
+  "hosts": ["https://api.binance.com"],
+  "permissions": ["storage::isolated", "store", "secrets"],
+  "rooms": { "data.binance.funding-alerts": { "body": { "type": "object" } } },
+  "tools": { "fee_tier": { "input": { "type": "object" }, "output": { "type": "object" }, "pure": false } },
+  "listens": [{ "room": "clock.1m", "last": 1 }, { "room": "clock.1h", "last": 1 }],
+  "calls": ["oracle.quote"]
+}
+```
+
+## Fields
+
+Made from `manifest.schema.json`.
+
+<Manifest />
+
+A thread with no `network` is a data thread. It makes no orb and moves no money. It supplies data, in its rooms and tools.
+
+## Rules
+
+1. One network thread per orb, fixed for life. It is the orb's only thread.
+2. A thread reaches another only through the host: a room named in its `listens`, or a tool named in its `calls`. Money moves only through the door.
+3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
+4. Simulated is always marked. A simulated thread answers this same spec, and declares `simulated: true`.
+5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
+6. **How it is listed is display only.** `display_name`, `description`, `icon`, `categories`, `repository` and `license` set its name, one line, icon and category on the Threads screen, and links on its page. They grant nothing, and no check compares them with what the thread does: its page shows Agentix's own reading of the manifest beside them ([release](/reference/threads/release), rule 7).
+
+## Refused when
+
+A manifest is refused when it breaks a rule on [capabilities](/reference/threads/capabilities/overview#refused-when) or [hosts](/reference/threads/hosts#refused-when), or when one of these holds:
+
+| The manifest says | Refused |
+|---|---|
+| `rooms: { "market.other.x": { … } }` | a thread publishes only under its own name |
+| `rooms: { "data.me.x": { max: 500 } }` with no `body` | a room needs a `body` schema |
+| a room's `body` that differs from the same room in any release of that thread already stored | a released room's shape never changes: a new shape is a new name ([rooms](/reference/threads/rooms/overview#rules), rule 12). |
+| a data topic with no body schema | every room, topic and tool has a JSON Schema ([rooms](/reference/threads/rooms/overview#rules), rule 13). |
+| a topic's or a room's `body` that is the empty schema, `{}` | an empty schema takes anything: declare the item's shape ([rooms](/reference/threads/rooms/overview#rules), rule 13) |
+| a tool's `input` or `output` that is the empty schema, `{}` | an empty schema takes anything: declare its shape ([rooms](/reference/threads/rooms/overview#rules), rule 13) |
+| a room pattern that can name the same room as another, with a different `body`, in this release or one stored | a released room's shape never changes ([rooms](/reference/threads/rooms/overview#rules), rule 12) |
+| `tools: { trade: { … } }` | a tool of its own can't take a name a capability owns |
+| `calls: ["binance.trade"]` | only the door calls a tool that moves money |
+
+## See also
+
+- [Release layout](/reference/threads/release)
+- [Capabilities](/reference/threads/capabilities/overview)
+- [Trust and scan](/reference/threads/trust)

@@ -1,0 +1,34 @@
+{/* Made by packages/spec/build.ts from the shape "tool.transfer.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="action_id" type={"string"} required>
+  The same.
+</ResponseField>
+<ResponseField name="state" type={"\"done\" | \"pending\" | \"rejected\" | \"not_found\""} required>
+  `pending` while the venue or chain is still working.
+</ResponseField>
+<ResponseField name="moved" type={"object"}>
+  What left the account.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="fee" type={"object | null"}>
+  What the venue or network charged, or `null`.
+</ResponseField>
+<ResponseField name="reference" type={"string"}>
+  The venue's own id, or the transaction's hash.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Whether it is made up.
+</ResponseField>
+<ResponseField name="at" type={"integer"}>
+  When.
+</ResponseField>

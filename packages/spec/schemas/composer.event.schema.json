@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.event.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "data",
+          "description": "From a room: its newest list, or its error."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The room's name."
+        },
+        "body": {
+          "description": "The room's newest-first list of items, index 0 the latest.",
+          "type": "array"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch."
+        },
+        "visible_at": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch, when it differs from time."
+        },
+        "error": {
+          "description": "The thread's error, in place of body.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "room"
+      ],
+      "additionalProperties": false,
+      "title": "data"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "connection",
+          "description": "From a connection: a door answer, a scout tool call, or a mission event."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id."
+        },
+        "connection": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The connection that carries this message (a trade connection, `scout`, or `mission`)."
+        },
+        "way": {
+          "type": "string",
+          "const": "in"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch."
+        },
+        "body": {
+          "description": "The message body."
+        },
+        "error": {
+          "description": "The thread's error, in place of body.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "ask": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "connection"
+      ],
+      "additionalProperties": false,
+      "title": "connection"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "clock",
+          "description": "From a clock room: a tick."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "room": {
+          "type": "string",
+          "pattern": "^clock\\.[0-9]+[smhdw]$",
+          "description": "The clock room, such as `clock.1s`."
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "The boundary the tick ended on."
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "room",
+        "time"
+      ],
+      "additionalProperties": false,
+      "title": "clock"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "const": "scout_state" },
+        "id": { "type": "string", "minLength": 1 },
+        "scout_down": { "type": "boolean", "description": "Whether the scout is unavailable; the newest state is read at the start of each cycle." }
+      },
+      "required": ["kind", "id", "scout_down"],
+      "additionalProperties": false,
+      "title": "scout_state"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "const": "deployment" },
+        "id": { "type": "string", "minLength": 1 },
+        "state": { "type": "string", "enum": ["deployed", "paused", "winding_down"], "description": "The deployment's state; the newest state is read at the start of each cycle." }
+      },
+      "required": ["kind", "id", "state"],
+      "additionalProperties": false,
+      "title": "deployment"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "edit",
+          "description": "From the user, in the app: the same four tools, by hand."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "mission": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "The mission it acts in."
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "select",
+            "read",
+            "fill",
+            "set"
+          ],
+          "description": "One of the four block tools."
+        },
+        "input": {
+          "description": "The tool's input."
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "mission",
+        "tool",
+        "input"
+      ],
+      "additionalProperties": false,
+      "title": "edit"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "const": "venue_gone" },
+        "id": { "type": "string", "minLength": 1 },
+        "gone": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ask": { "type": "string", "minLength": 1 },
+              "by_us": { "type": "boolean" }
+            },
+            "required": ["ask", "by_us"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["kind", "id", "gone"],
+      "additionalProperties": false,
+      "title": "venue_gone"
+    }
+  ],
+  "title": "An event",
+  "description": "Everything that can change a strategy, one at a time."
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@agentix/tradespace",
+  "private": true,
+  "type": "module",
+  "description": "Single paper sector, orbs, Door, ledger, journal, Composer runtime, and Studio backtest replay engine.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*",
+    "@agentix/modes": "workspace:*",
+    "@agentix/spec": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

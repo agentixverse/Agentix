@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.quotes.output.schema.json",
+  "type": "object",
+  "properties": {
+    "items": {
+      "description": "One entry per requested asset list, in order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "assets": {
+            "description": "The requested list.",
+            "$ref": "#/$defs/asset_list"
+          },
+          "quote": {
+            "description": "The quote when available.",
+            "$ref": "#/$defs/quote"
+          },
+          "error": {
+            "description": "Why this list could not be priced.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assets"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false,
+  "title": "quotes, output",
+  "$defs": {
+    "__schema0": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
+    },
+    "quote": {
+      "type": "object",
+      "properties": {
+        "bid": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d{1,18})?$",
+              "description": "A decimal string."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A decimal string. `null` for an empty side."
+        },
+        "bid_size": {
+          "description": "A decimal string. `null` if unknown.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d{1,18})?$",
+              "description": "A decimal string."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d{1,18})?$",
+              "description": "A decimal string."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A decimal string. `null` for an empty side."
+        },
+        "ask_size": {
+          "description": "A decimal string. `null` if unknown.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d{1,18})?$",
+              "description": "A decimal string."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "as_of": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Required. The time this was true at the venue, in epoch ms."
+        },
+        "size": {
+          "description": "Echoed when asked.",
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$"
+        },
+        "closed": {
+          "description": "`true` when the market isn't trading.",
+          "type": "boolean"
+        },
+        "simulated": {
+          "description": "Marks made-up data.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bid",
+        "ask",
+        "as_of"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

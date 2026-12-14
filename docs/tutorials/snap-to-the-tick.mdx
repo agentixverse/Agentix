@@ -1,0 +1,18 @@
+---
+title: "Snap to the tick"
+description: "How the Door checks entry prices and sizes and fits exits to the venue's steps."
+---
+
+## Why you need it
+
+A venue takes prices only in steps of its **tick** (for example `0.01` USDT on ETH/USDT) and sizes only in steps of its **lot step** (for example `0.001` ETH). A price your formula gives, such as `sma * 0.98`, is rarely on the tick.
+
+The Door refuses an entry price off the tick or an entry size off the lot step. For an exit, it rounds the sell price up or the buy price down. This applies to stop triggers, limit prices, and take-profit prices. It rounds the exit quantity down to the lot step within what the trade can sell, and refuses it if the fitted size falls below the venue minimum.
+
+## Write the exit price
+
+In a v2 strategy, put the price or CEL formula in the `call` to your orb's trade tool. For a spot sell stop, use `input.spot.trigger_price`. By [Door rules 4 and 29](/reference/laws/door), the Door fits literal and computed exit prices the same way.
+
+On a `0.01` tick, a sell stop trigger of `2400.0043` fits to `2400.01`. On a `0.07` tick, a sell stop trigger of `0.205` fits to exactly `0.21`, three ticks. A stop's fill price can differ from its fitted trigger because of gaps or slippage.
+
+Use `qty: "held"` to size the exit from the trade's unlocked quantity. If the trade has `0.9985` units unlocked and the lot step is `0.001`, the fitted size is `0.998`. Studio uses the same fitting rules in replay.

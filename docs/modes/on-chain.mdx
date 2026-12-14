@@ -1,0 +1,34 @@
+---
+title: "On-chain"
+description: "Your money works inside a protocol, by providing liquidity, lending, borrowing or staking."
+---
+
+In these modes you don't really hold a position against a price. You hold a claim on a protocol, signed by your [wallet](/reference/threads/bindings/wallet), and what can go wrong includes the protocol itself. Each needs a chain thread first, which is build plan 12.3a.
+
+<Info>**Settled, not built.** Most need new kinds in `instruments.kinds`. Each has its own order, since a deposit isn't a buy or a sell, and a thread may need tools beyond `trade`. Working that out comes with the first one built.</Info>
+
+## `pool::liquidity`
+
+Supply two coins to a pool, and earn a share of its fees. You end up holding more of the coin that fell, and outside your range you hold just one coin and earn nothing. One study of Uniswap v3 pools found about half of providers earned less in fees than this cost them. The facts are in [`pool::liquidity`](/reference/modes/pool-liquidity/overview).
+
+## `lend::supply`
+
+Lend a coin to a protocol, and earn interest. The worst case is the protocol failing, or being unable to pay out when you ask. The facts are in [`lend::supply`](/reference/modes/lend-supply/overview).
+
+## `lend::borrow`
+
+Borrow against what you supplied. If your collateral falls too far, anyone can liquidate it. The facts are in [`lend::borrow`](/reference/modes/lend-borrow/overview).
+
+## `stake`
+
+Lock a coin to help run a network, and earn rewards. **This one breaks a rule the kill switch relies on.** A `flatten` kill assumes a position can always be closed. A lock breaks that, so the [kill switch](/reference/laws/kill-switch) needs an answer before `stake` can be built. The facts are in [`stake`](/reference/modes/stake/overview).
+
+## Sources
+
+- [Aave: liquidations and health factor](https://aave.com/help/borrowing/liquidations)
+- [Aave: liquidations, concepts](https://aave.com/docs/concepts/liquidations)
+- [Impermanent loss in Uniswap v3 (arXiv)](https://arxiv.org/pdf/2111.09192)
+
+## Why some reads are not kept
+
+A protocol's thresholds are set by a vote of its holders and change over time, so Agentix reads them when needed rather than keeping them. A USD limit on `lend::borrow` measures what you borrowed, since your loss follows it.

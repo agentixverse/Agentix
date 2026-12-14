@@ -1,0 +1,8 @@
+node_modules/
+.data/
+.env
+dist/
+*.log
+.DS_Store
+packages/composer/target/
+app/dist/

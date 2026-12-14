@@ -1,0 +1,16 @@
+{/* Made by packages/spec/build.ts from the shape "policy", The tradespace's policy. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="thresholds" type={"threshold[]"}>
+  Snippets of code over the live sectors, together. Paper sectors don't count (docs/reference/laws/policy.mdx).
+</ResponseField>
+<ResponseField name="max_at_risk_usd" type={"limit"}>
+  At most this much across every live sector may be at risk at once, in USD. Paper sectors don't count.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

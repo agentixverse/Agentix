@@ -1,0 +1,162 @@
+---
+title: "spot"
+description: "Buy a coin outright and sell it later. What is held, the worst case, and the one order every spot trade uses."
+---
+
+import SpotOrder from "/snippets/schema/spot.order.mdx";
+import TradeCapability from "/snippets/schema/capabilities/trade.mdx";
+
+<Note>**Settled, partly built.** Every thread that trades today trades `spot`. Of its order, `market` and `stop_loss` as a sell are built; the other types and attachments are not. The door accepts them all in build plan 6.8a and 6.8b, and the Binance thread places them in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
+
+`spot` buys a coin or a share, holds it, and sells it later. It only opens with a buy. Shorting is [`spot::isolated` or `spot::cross`](/modes/borrowed).
+
+## The mode
+
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
+| Item | Means |
+|---|---|
+| **Its list** | `[base, quote]`: what is held and what pays. `[ETH, USDC]` |
+| **Its order** | [the order](#the-order), below: `{ spot: { assets, side, type, qty, … } }`. It opens only with a buy. A close is a sell of what is held |
+| **You hold** | the coin itself |
+| **Worst case** | what was paid, if the price goes to zero |
+| **A thread declares** | `trade: { spot: { order_types: […], brackets } }`, with `spot` in `instruments.kinds`. See [a thread declares](#a-thread-declares). `market` is required |
+| **A thread serves** | [`instruments`](/reference/threads/tools/instruments), and [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel) and [`status`](/reference/threads/tools/status). A price from [`quote`](/reference/threads/tools/quote) or [`bars`](/reference/threads/tools/bars) to rehearse on |
+| **A USD limit measures** | quantity × price |
+| **Money in the books** | a buy moves the quote out and the coin in, and a fee comes out of either. A sell is the reverse |
+| **Rehearsal** | [fills from real data](/reference/threads/paper-venue#how-an-order-fills), with the same sums in a unit test and a simulation. It can't show the order's own market impact or its place in a queue |
+| **`agx test` proves** | everything it lists is `spot`, sizes follow the lot step, an order fills or is refused as declared, and asking twice with one id acts once |
+
+## The order
+
+One order, one shape, as an exchange's own order ticket has: a type is picked, and the form shows the fields that type needs. A thread receives it as the input of its `trade` tool, and a strategy's order block has exactly these fields.
+
+### Fields
+
+Every order is `{ "spot": { … } }`, and its `type` picks its shape. There are eight: one per type, and two for `market`, which gives its size one of two ways. Open a shape to see its fields.
+
+<SpotOrder />
+
+The fields above are made from the order's one source, `packages/spec/schemas/spot.order.schema.json`, which also makes its TypeScript type. The door checks every order against it, and a thread never receives one that doesn't fit.
+
+### What each type needs
+
+| Type | Needs | May have | Rests at the venue |
+|---|---|---|---|
+| [`market`](/reference/modes/spot/order-types/market) | `qty` or `quote_qty` | `stop_loss`, `take_profit` | no |
+| [`limit`](/reference/modes/spot/order-types/limit) | `qty`, `price` | `time_in_force`, `post_only`, `stop_loss`, `take_profit` | yes |
+| [`stop_loss`](/reference/modes/spot/order-types/stop-loss) | `qty`, `trigger_price` | | yes |
+| [`stop_loss_limit`](/reference/modes/spot/order-types/stop-loss-limit) | `qty`, `trigger_price`, `price` | `time_in_force` | yes |
+| [`take_profit`](/reference/modes/spot/order-types/take-profit) | `qty`, `trigger_price` | | yes |
+| [`take_profit_limit`](/reference/modes/spot/order-types/take-profit-limit) | `qty`, `trigger_price`, `price` | `time_in_force` | yes |
+| [`oco`](/reference/modes/spot/order-types/oco) | `qty`, `stop_loss`, `take_profit` | | yes |
+
+A field a type neither needs nor may have refuses the order.
+
+### An attachment
+
+`stop_loss` and `take_profit` on a `market` or `limit` order. Each is `{ trigger_price, price }`, with `price` optional.
+
+The attached order is a sell when the entry is a buy, for the quantity that filled. With both attached, one filling cancels the other.
+
+## Rules
+
+1. **One order has one type.** The type decides which fields are needed, and nothing else does.
+2. **Every thread that trades `spot` serves `market`.**
+3. **A thread serves only the types it declares.** The door refuses any other before anything is sent.
+4. **Spot opens only with a buy.** A sell is of what is held, and selling more is refused, so a sell can never open a short, and no order needs `reduce_only`.
+5. **A resting order is held by the venue, not by Agentix.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
+6. **Getting out is an ordinary sell of what is held.** The order carries no mark saying so. Agentix knows it is out when the fills show nothing is held.
+7. **An attachment is placed by the venue, not by Agentix.** It needs a thread that declares `brackets`. Without it, the order is refused, and the stop is a second order placed after the fill.
+8. **Where the thread's instruments give a lot step and a tick, the Door fits quantities and prices to the venue's `instruments()` steps before submission** ([tool outputs](/reference/composer/tool-outputs)). For `<orb>.close` with a numeric `fraction` (`0 < fraction <= 1.0`), the Door computes the exact sellable net quantity from the mission's position, rounded down to the lot step so fee dust never fails a close ([call leaf](/reference/composer/blocks/call)).
+9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
+10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread decides, by how its venue works.
+11. **A spot list is two assets, `[base, quote]`:** what is held, then what pays. A trade connection or an order with one asset, or three, is refused when saved. Under `each`, the room's lists are checked by the composer, build plan 6.3.
+
+## Example
+
+<CodeGroup>
+{/* schema: spot.order.json */}
+```json Buy at market
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "buy",
+    "type": "market",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    }
+} }
+```
+{/* schema: spot.order.json */}
+```json Buy at a limit, with exits
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "buy",
+    "type": "limit",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "price": "142.50",
+    "stop_loss": { "trigger_price": "138.00" },
+    "take_profit": { "trigger_price": "160.00" }
+} }
+```
+{/* schema: spot.order.json */}
+```json Sell on a stop
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "sell",
+    "type": "stop_loss",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "trigger_price": "138.00"
+} }
+```
+</CodeGroup>
+
+Each buys or sells 2 SOL. The limit buy carries its exits: a stop at 138.00 and a take profit at 160.00, which the venue places when it fills, so they hold even while Agentix is off. The stop on its own sells the same 2 SOL if the price falls to 138.00.
+
+## Refused when
+
+The mode's own shape rules come first: an `oco` that buys, or a sell that opens a position, is refused by the mode before the thread's declarations or paper's simulation are read. An order no venue could take gets the mode's refusal everywhere, never paper's.
+
+| The order has | Because |
+|---|---|
+| a type its thread didn't declare | rule 3 |
+| a field its type doesn't take | the shape is closed |
+| a needed field missing | the type can't be placed without it |
+| a sell of more than is held | rule 4 |
+| a size under the minimum, or a value under the venue's minimum | the venue would refuse it |
+| an attachment, on a thread without `brackets` | rule 7 |
+| an attachment on anything but `market` or `limit` | only an entry can carry one |
+| an attachment on a sell | rule 4: a sell is of what is held, so only a buy, the entry, carries one |
+| an `oco` that buys | [oco](/reference/modes/spot/order-types/oco), rule 3: it guards a holding already there, so it is a sell |
+
+## A thread declares
+
+{/* schema: capabilities.json */}
+```json A thread that serves five types and places attachments
+{ "trade": { "spot": { "order_types": ["market", "limit", "stop_loss", "take_profit", "oco"], "brackets": true } } }
+```
+
+Made from `capabilities.schema.json`:
+
+<TradeCapability />
+
+## In a strategy
+
+A strategy has one **order block**. Its fields are resolved progressively from this mode's `ModeSpec` intersected with the connected thread's `capabilities.trade.spot` (`order_schema(surface, trade, mode, order_type?)`), grouped into **Execution** (`market`, `limit`, and universal `close`) and **Venue Protection** (`stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit`, `oco`, plus attached brackets when `brackets: true`). Where a venue has no resting orders, as on most chains, a `logic` block watches the price and then asks for `type: "close"` (or a `market` sell). That exit is harness-managed, and it works only while Agentix runs.
+
+## See also
+
+- [Portfolio modes](/modes/outright#spot)
+- [The call leaf](/reference/composer/blocks/call)
+- [Tool outputs](/reference/composer/tool-outputs)
+- [The trade tool](/reference/threads/tools/trade)

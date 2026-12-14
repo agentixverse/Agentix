@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.assets.input.schema.json",
+  "title": "assets, input",
+  "type": "object",
+  "properties": {
+    "network": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+      "description": "Optional CAIP-2 network filter (e.g. `eip155:8453`)."
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Optional list of exact asset IDs to look up."
+    },
+    "query": {
+      "type": "string",
+      "description": "Optional case-insensitive substring match on symbol, name, or asset ID."
+    },
+    "after": {
+      "type": "string",
+      "description": "Opaque pagination cursor returned as `next` by a previous call."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "description": "Maximum number of items to return in one page."
+    }
+  },
+  "additionalProperties": false
+}

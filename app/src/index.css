@@ -1,0 +1,270 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --agx-canvas: #e5e2e2;
+    --agx-canvas-deep: #dcd8d8;
+    --agx-surface: rgba(246, 244, 244, 0.78);
+    --agx-surface-solid: #f2f0f0;
+    --agx-surface-elevated: #ffffff;
+    --agx-surface-pill: rgba(255, 255, 255, 0.56);
+    --agx-surface-pill-hover: rgba(255, 255, 255, 0.86);
+
+    --agx-ink: #191718;
+    --agx-ink-2: #5b5658;
+    --agx-ink-3: #8a8486;
+    --agx-ink-inverse: #fbfafa;
+
+    --agx-hairline: rgba(25, 23, 24, 0.085);
+    --agx-hairline-strong: rgba(25, 23, 24, 0.16);
+
+    --agx-positive: #1d7a58;
+    --agx-positive-soft: rgba(29, 122, 88, 0.11);
+    --agx-negative: #bc362f;
+    --agx-negative-soft: rgba(188, 54, 47, 0.11);
+    --agx-warning: #a46113;
+    --agx-warning-soft: rgba(164, 97, 19, 0.12);
+
+    --agx-lemon-0: #e7e4e4;
+    --agx-lemon-1: #edecc4;
+    --agx-lemon-2: #ecee8a;
+    --agx-lemon-3: #e4ec4e;
+    --agx-lemon-4: #d8e920;
+
+    --agx-shadow-soft:
+      0 1px 2px rgba(25, 23, 24, 0.04),
+      0 10px 26px -14px rgba(25, 23, 24, 0.14);
+    --agx-shadow-float:
+      0 2px 6px rgba(25, 23, 24, 0.06),
+      0 24px 52px -16px rgba(25, 23, 24, 0.22);
+    --agx-shadow-insights:
+      0 6px 18px rgba(105, 37, 106, 0.18),
+      0 30px 64px -18px rgba(105, 37, 106, 0.36);
+
+    --agx-ease: cubic-bezier(0.2, 0, 0, 1);
+    --agx-font-sans: "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --agx-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--agx-hairline);
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--agx-canvas);
+    color: var(--agx-ink);
+    font-family: var(--agx-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.42), transparent 55%),
+      radial-gradient(circle at 86% 14%, rgba(255, 255, 255, 0.28), transparent 48%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.48;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: var(--agx-font-mono);
+}
+
+/* Signature solid obsidian active flow rail */
+.agx-rail-active {
+  height: 11px;
+  border-radius: 3px;
+  background: var(--agx-ink);
+  transition: transform 180ms var(--agx-ease), opacity 180ms var(--agx-ease);
+}
+
+/* Signature diagonally striped secondary path rail */
+.agx-rail-striped {
+  height: 11px;
+  border-radius: 3px;
+  background-image: repeating-linear-gradient(
+    -52deg,
+    rgba(25, 23, 24, 0.24) 0px,
+    rgba(25, 23, 24, 0.24) 3.5px,
+    transparent 3.5px,
+    transparent 7.5px
+  );
+  transition: opacity 160ms var(--agx-ease), background-image 160ms var(--agx-ease);
+}
+
+.group:hover .agx-rail-striped,
+.agx-rail-striped-hover:hover {
+  background-image: repeating-linear-gradient(
+    -52deg,
+    rgba(25, 23, 24, 0.48) 0px,
+    rgba(25, 23, 24, 0.48) 3.5px,
+    transparent 3.5px,
+    transparent 7.5px
+  );
+}
+
+/* Single dramatic tangerine -> crimson -> plum Insights card */
+.agx-insights-card {
+  background: linear-gradient(152deg, #ec6f2d 0%, #c83157 48%, #6c256a 100%);
+  box-shadow: var(--agx-shadow-insights);
+  color: #ffffff;
+}
+
+/* Translucent frosted chrome pills & bento tiles */
+.agx-pill {
+  background: var(--agx-surface-pill);
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  box-shadow: 0 1px 1.5px rgba(25, 23, 24, 0.04);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition:
+    background-color 150ms var(--agx-ease),
+    color 150ms var(--agx-ease),
+    border-color 150ms var(--agx-ease),
+    transform 120ms var(--agx-ease);
+}
+
+.agx-pill:hover:not(:disabled) {
+  background: var(--agx-surface-pill-hover);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.agx-pill:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.agx-pill-dark {
+  background: var(--agx-ink);
+  color: var(--agx-ink-inverse);
+  border: 1px solid var(--agx-ink);
+  box-shadow: 0 2px 8px -2px rgba(25, 23, 24, 0.28);
+  transition:
+    background-color 150ms var(--agx-ease),
+    transform 120ms var(--agx-ease),
+    opacity 150ms var(--agx-ease);
+}
+
+.agx-pill-dark:hover:not(:disabled) {
+  background: #2c282a;
+}
+
+.agx-pill-dark:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.agx-tile {
+  background: var(--agx-surface);
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow: 0 1px 2px rgba(25, 23, 24, 0.03);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition:
+    background-color 160ms var(--agx-ease),
+    border-color 160ms var(--agx-ease),
+    transform 140ms var(--agx-ease);
+}
+
+.agx-tile-interactive:hover {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(255, 255, 255, 0.9);
+}
+
+.agx-tile-interactive:active {
+  transform: scale(0.99);
+}
+
+.agx-sheet {
+  background: rgba(248, 246, 246, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow: var(--agx-shadow-float);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Crisp focus rings */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(25, 23, 24, 0.55);
+  outline-offset: 2px;
+}
+
+/* Delicate scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(25, 23, 24, 0.16);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(25, 23, 24, 0.3);
+}
+
+/* Subtle staged reveal for non-routine drawers/cards */
+@keyframes agx-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.agx-enter {
+  animation: agx-enter 220ms var(--agx-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

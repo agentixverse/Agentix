@@ -1,0 +1,256 @@
+[
+  {
+    "name": "xs[0]",
+    "expression": "xs[0]",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^a"
+        },
+        "n": {
+          "type": "number",
+          "minimum": 3
+        }
+      },
+      "required": [
+        "name",
+        "n"
+      ]
+    }
+  },
+  {
+    "name": "xs[0].name",
+    "expression": "xs[0].name",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "string",
+      "pattern": "^a"
+    }
+  },
+  {
+    "name": "xs.filter(x, x.n > 3.0)",
+    "expression": "xs.filter(x, x.n > 3.0)",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    }
+  },
+  {
+    "name": "xs.map(x, x)",
+    "expression": "xs.map(x, x)",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    }
+  },
+  {
+    "name": "true ? xs[0] : xs[1]",
+    "expression": "true ? xs[0] : xs[1]",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^a"
+        },
+        "n": {
+          "type": "number",
+          "minimum": 3
+        }
+      },
+      "required": [
+        "name",
+        "n"
+      ]
+    }
+  },
+  {
+    "name": "xs.map(x, x.n).sort()",
+    "expression": "xs.map(x, x.n).sort()",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^a"
+          },
+          "n": {
+            "type": "number",
+            "minimum": 3
+          }
+        },
+        "required": [
+          "name",
+          "n"
+        ]
+      }
+    },
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 3
+      }
+    }
+  },
+  {
+    "name": "optional news score needs has",
+    "source": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "score": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "body"
+      ]
+    },
+    "unguarded": "news.body[0].score > 0.0",
+    "guarded": "has(news.body[0].score) && news.body[0].score > 0.0"
+  }
+]

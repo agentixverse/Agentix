@@ -1,0 +1,74 @@
+---
+title: "all"
+description: "Runs all children concurrently and completes when every child completes."
+---
+
+An `all` combinator activates all of its `children` concurrently and completes once **every** child has completed.
+
+## Shape
+
+```json
+{
+  "id": "post_entry_tasks",
+  "kind": "all",
+  "title": "Notify and place venue stop",
+  "children": [
+    {
+      "id": "notify_entry",
+      "kind": "call",
+      "tool": "tg.send",
+      "try": true,
+      "input": {
+        "text": { "cel": "'Entered SOL @ ' + string(entry.price)" },
+        "severity": "info"
+      }
+    },
+    {
+      "id": "place_stop",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "sell",
+          "type": "stop_loss",
+          "qty": { "cel": "entry.qty" },
+          "trigger_price": { "cel": "stop" }
+        }
+      },
+      "as": "stop_ord"
+    }
+  ]
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"all"` | Yes | Combinator kind. |
+| `children` | `Node[]` | Yes | Concurrent child combinators or leaves. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to run one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators shared across children of this `all`, initialized once on entry. |
+
+## Rules
+
+1. **Concurrent activation:** Every child in `children` starts when `all` is entered.
+2. **Join semantics:** `all` completes only when **all** children have completed.
+3. **Never place an uncancelled `watch` inside `all`:** A [`watch`](/reference/composer/groups/watch) loop never completes on its own, so putting one directly inside `all` prevents `all` from ever completing. Use [`race`](/reference/composer/groups/race) when pairing a `watch` loop with terminal exit conditions.
+4. **Lexical isolation:** Siblings inside `all` do not see each other's `let` or `as` bindings while running concurrently. Shared cross-cycle mutations use an enclosing combinator's `state` and [`set`](/reference/composer/blocks/set).
+5. **Failure propagation:** If any child fails with an unhandled error (e.g., a non-`try` [`call`](/reference/composer/blocks/call) fails or times out), the `all` aborts and cancels remaining siblings.
+
+## Use
+
+Use `all` when independent steps must all finish before moving on — for example, waiting for multiple independent confirmations across rooms, or dispatching parallel non-dependent calls before proceeding. For mutually exclusive exits where the first condition wins, use [`race`](/reference/composer/groups/race).
+
+## See also
+
+- [`race`](/reference/composer/groups/race)
+- [`line`](/reference/composer/groups/line)
+- [`watch`](/reference/composer/groups/watch)
+- [Leaves overview](/reference/composer/blocks/overview)

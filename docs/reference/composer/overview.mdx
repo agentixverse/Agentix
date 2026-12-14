@@ -1,0 +1,58 @@
+---
+title: "The composer's rules"
+description: "The invariants that hold across every agentix: 2 strategy, runtime cycle, Door call, and backtest."
+---
+
+The Composer runs **`agentix: 2`** strategy files: fractal trees built from **5 combinators** (`line`, `if`, `all`, `race`, `watch`) and **4 leaves** (`wait`, `let`, `set`, `call`), backed by explicit thread capabilities (`uses`), read-only parameters (`inputs`), and continuous subscriptions (`rooms`).
+
+These rules hold across every part of the Composer. Each primitive's detailed semantics live on its own reference page.
+
+## The Composer and the Host
+
+1. **A strategy is data, and one program runs it.** No strategy is ever compiled into arbitrary executable code.
+2. **Everything is a thread.** Indicators, messaging channels, agents, market venues, and data feeds are all threads. `composer.wasm` never hardcodes indicator math or venue-specific logic.
+3. **Two verbs forever:** `subscribe(room)` and `call(tool)`.
+4. **The Composer ships with the Host** as one WebAssembly program (`composer.wasm`) running in workerd with host-granted bindings (`agentix:bus`, `agentix:trade`, `agentix:storage`, `agentix:agent`). Inside it, each mission maintains isolated node states, lexical bindings, and `state` accumulators.
+5. **The Host owns the Door and the Record.** It executes no strategy logic. Reaching the Door requires a host binding, and the Door enforces policy, kill switches, tick/lot fitting, and reconciliation on every money call.
+6. **The user approves exactly what runs.** Deployment approval binds the exact strategy file hash, resolved `inputs`, and capability bindings (`values_hash`). Running missions keep the version they started under.
+
+## Capabilities, Scope, and Safety Classes
+
+7. **Zero ambient capabilities.** Every orb, indicator, channel, and agent (including `scout`) must be explicitly declared in `uses`.
+8. **Three host-enforced tool safety classes.** Declared in each thread's `agx.json` and checked statically by `check()`:
+   - **`pure: true`** tools are callable in CEL expressions and resolved during Phase 1 (Pure Gather Plan).
+   - **`effect`** tools (`pure: false`, non-money) are refused in CEL and invoked only through `call` leaves.
+   - **`money`** tools (`trade`, `amend`, `cancel`, `close`, `transfer`) are refused in CEL, invoked only through `call` leaves on an `orb` capability, and routed exclusively through the Door.
+9. **The Scout never receives money tools.** The Host derives the Scout's read and channel tools strictly from the deployment's `uses`, excluding all `money` tools.
+
+## Syntax, Scoping, and Liveness
+
+10. **Three strict syntax laws:**
+    - Condition expressions always use the key `"if"` (on `wait`, `if`, and `watch`).
+    - Formula-only slots (`if`, `let.values`, `set.values`, `state`) are always bare CEL strings; `{ "cel": "..." }` appears exclusively inside `call.input` JSON payloads.
+    - `"on"` appears exclusively on `watch`.
+11. **Guaranteed `wait` liveness.** `check()` refuses any `wait` node whose `"if"` expression references zero rooms, zero live `OrderHandle` bindings, zero mutable `state` keys, and no `sys.now` clock.
+12. **Fail-fast by default, `try: true` by opt-in.** A `call` without `"try": true` aborts the mission on unhandled failure or timeout, flattening it if it holds money ([missions](/reference/composer/missions) rule 6), and types its `as` binding as unwrapped `T`. With `"try": true`, it never aborts and binds `TryResult<T>` (`{ ok, value, error }`).
+
+## Trades, Commits, and Protection
+
+13. **Auto-commit on money calls.** Passing any `money` call (`<orb>.trade`, `<orb>.transfer`) automatically commits the mission (transitioning `exploring` → `live` and locking prior steps). Optional `"commit": true` on a `wait` or non-money `call` adds an explicit lock barrier before money moves.
+14. **Live Door order handles.** `<orb>.trade` returns a live `OrderHandle` whose fields (`state`, `price`, `qty`, `trigger_price`) update automatically from venue order reports and atomic `<orb>.amend` cancel+replace operations, waking any `wait` reading them.
+15. **A close never sells more than the mission holds.** `<orb>.close` accepts a numeric `fraction` (`0 < fraction <= 1.0`) or explicit `qty`; the Door computes the exact sellable net quantity from the mission's position so fee dust never fails a close.
+16. **Unknown orders block duplicate opens.** If a money call times out without a venue reply, its action becomes `unknown`. The Host resolves it by id; no duplicate open is sent on that coin while an open is `unknown`. Exits are never blocked.
+17. **Static protection analysis.** `check()` statically classifies every entry `call` into one of four postures (`venue`, `venue_and_harness`, `harness_only`, or `none`) and reports `survives_offline` and warnings before deployment. See [Protection](/reference/composer/protection).
+18. **Paused or winding-down deployments run exits only.** While a deployment is not `deployed`, new entry `call`s hold while exit paths continue to run.
+
+## Determinism and Replay
+
+19. **Two-phase deterministic cycles.** Phase 1 gathers all pure CEL tool calls via a content-addressed Cap'n Web DAG with zero state mutation; Phase 2 steps the tree synchronously once, commits mission state, and emits outbox/Door requests.
+20. **Deterministic clock (`sys.now`).** `sys.now` is the single built-in cycle timestamp (UTC epoch ms), replayed identically in Studio backtests.
+21. **Backtests obey Fork Mode.** Studio backtests accept only `capabilities.simulated: true` threads or real threads declaring `capabilities.fork: true`. Non-money capabilities with `"in_test": "skip"` return `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
+
+## See Also
+
+- [The Composer (Concepts)](/concepts/composer)
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [The Runtime](/reference/composer/runtime)

@@ -1,0 +1,34 @@
+---
+title: "Assets in a list"
+description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
+---
+
+<Note>**Built** (build plan M2a). Built today are lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: tool calls, orders, statements, rooms, missions and the API. **Not built** are many lists on one connection (6.3), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
+
+**A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
+
+## The rule
+
+A strategy takes a nested list of assets. A spec says what each place in the list means, how long each level can be, and how deep it goes. A list that doesn't fit is refused. Code reads a list only through its spec, never by counting places.
+
+## Two levels, two owners
+
+A list of assets has two levels, and each has one owner. The mode says what each place in one position means. The strategy says how positions combine. The details and examples are in [assets](/reference/threads/assets#who-owns-a-level).
+
+So a mode never says how positions combine, and a strategy never says what a place in a position means.
+
+## Groups
+
+How lists work together is said by [the composer](/concepts/composer)'s tree, not by a field of its own.
+
+The ways to combine lists are in [assets](/reference/threads/assets#combining-lists).
+
+`together` is a group of its own, not built (build plan 12.4a). A new way to combine lists is one new group. It changes nothing in any mode.
+
+**Stocks in a list.** `[s1, s2, s3]`, given as a connection's lists under `stock`, is three separate stocks, each its own one-place list.
+
+The shape a mode declares, how a list is read, and what stays out of a list are in [assets](/reference/threads/assets#the-shape-of-a-list).
+
+## Why a list is bounded and read through a spec
+
+Every level of a list is bounded, so nothing is open-ended. `readAssets` checks the list against its spec and hands back the names, so code can't read a list without checking it, and never counts places.

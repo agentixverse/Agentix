@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scout.read.input.schema.json",
+  "type": "object",
+  "properties": {
+    "selector": {
+      "type": "string",
+      "description": "A block selector."
+    }
+  },
+  "required": [
+    "selector"
+  ],
+  "additionalProperties": false,
+  "title": "read, input"
+}

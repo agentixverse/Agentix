@@ -1,0 +1,694 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "strategy.schema.json",
+  "title": "Strategy",
+  "description": "An agentix: 2 strategy file: explicit capabilities (uses), read-only parameters (inputs), relative room subscriptions (rooms), and a fractal tree of 5 combinators and 4 leaves.",
+  "type": "object",
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^[1-9]\\d*(ms|s|m|h|d|w)$",
+      "description": "A positive duration with unit `ms`, `s`, `m`, `h`, `d`, or `w`."
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "node_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "capability": {
+      "anyOf": [
+        {
+          "title": "orb",
+          "type": "object",
+          "properties": {
+            "orb": {
+              "anyOf": [
+                { "type": "integer", "minimum": 1 },
+                { "type": "string", "minLength": 1 }
+              ],
+              "description": "The id of the orb this strategy trades through, as you write it. The host binds it to that orb's network thread before anything runs, so what the composer reads is that thread's name."
+            },
+            "in_test": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "block",
+                "skip"
+              ],
+              "description": "How this capability behaves in Studio backtests."
+            }
+          },
+          "required": [
+            "orb"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "thread",
+          "type": "object",
+          "properties": {
+            "thread": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Global or stateless thread name (such as indicators, scout, or telegram)."
+            },
+            "in_test": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "block",
+                "skip"
+              ],
+              "description": "How this capability behaves in Studio backtests."
+            }
+          },
+          "required": [
+            "thread"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "input_spec": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "JSON Schema describing this input value."
+        },
+        "by": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "deploy"
+          ],
+          "description": "Whether this input is fixed by the template or configurable at deploy time."
+        },
+        "default": {
+          "description": "Default value for this input."
+        }
+      },
+      "required": [
+        "schema",
+        "by"
+      ],
+      "additionalProperties": false
+    },
+    "room_spec": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/identifier",
+          "description": "Capability handle in `uses`."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative room pattern served by the `from` capability."
+        },
+        "assets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {},
+          "description": "Input names or literal asset lists filling `{assets}`."
+        },
+        "last": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Number of newest items retained in `body`."
+        },
+        "wake": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "each"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "$ref": "#/$defs/duration"
+                }
+              },
+              "required": [
+                "every"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "all": {
+                  "$ref": "#/$defs/duration"
+                }
+              },
+              "required": [
+                "all"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Wake cadence: `each` (default), `{ every }`, or `{ all }`."
+        },
+        "in_test": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ],
+          "description": "Backtest behavior for this room."
+        }
+      },
+      "required": [
+        "from",
+        "room",
+        "last"
+      ],
+      "additionalProperties": false
+    },
+    "state_map": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Mutable cross-cycle accumulators initialized by bare CEL expressions and read via `state.<name>`."
+    },
+    "values_map": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "node": {
+      "anyOf": [
+        {
+          "title": "line",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "line"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "each": {
+              "$ref": "#/$defs/identifier"
+            },
+            "state": {
+              "$ref": "#/$defs/state_map"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "if",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "if"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "each": {
+              "$ref": "#/$defs/identifier"
+            },
+            "state": {
+              "$ref": "#/$defs/state_map"
+            },
+            "if": {
+              "type": "string",
+              "minLength": 1
+            },
+            "then": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "else": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "if",
+            "then"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "all",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "all"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "each": {
+              "$ref": "#/$defs/identifier"
+            },
+            "state": {
+              "$ref": "#/$defs/state_map"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "race",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "race"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "each": {
+              "$ref": "#/$defs/identifier"
+            },
+            "state": {
+              "$ref": "#/$defs/state_map"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "watch",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "watch"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "each": {
+              "$ref": "#/$defs/identifier"
+            },
+            "state": {
+              "$ref": "#/$defs/state_map"
+            },
+            "on": {
+              "$ref": "#/$defs/identifier"
+            },
+            "if": {
+              "type": "string",
+              "minLength": 1
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "on",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "wait",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "wait"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "if": {
+              "type": "string",
+              "minLength": 1
+            },
+            "commit": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "if"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "let",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "let"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "values": {
+              "$ref": "#/$defs/values_map"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "set",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "set"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "values": {
+              "$ref": "#/$defs/values_map"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "call",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/node_id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "call"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "tool": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*|sys\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*)$",
+              "description": "`<handle>.<tool>` on a `uses` handle, or `sys.<role>.<tool>` on the system (`sys.scout.ask`, `sys.journal.note`)."
+            },
+            "input": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "try": {
+              "type": "boolean"
+            },
+            "deadline": {
+              "$ref": "#/$defs/duration"
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "as": {
+              "$ref": "#/$defs/identifier"
+            },
+            "commit": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "tool",
+            "input"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "properties": {
+    "agentix": {
+      "type": "integer",
+      "const": 2,
+      "description": "Strategy file format version."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Lowercase strategy slug."
+    },
+    "directions": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Plain-English strategy intent read by the Scout and displayed in Studio."
+    },
+    "explore": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "once"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "every": {
+              "$ref": "#/$defs/duration"
+            }
+          },
+          "required": [
+            "every"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Mission exploration cadence."
+    },
+    "uses": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "not": {
+          "enum": [
+            "sys",
+            "scout",
+            "user",
+            "journal",
+            "state",
+            "inputs"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/capability"
+      },
+      "description": "Explicit object-capability handles (`orb` or `thread`). May be empty (`{}`) on blank draft templates before orbs or threads are wired."
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/input_spec"
+      },
+      "description": "Read-only strategy parameters."
+    },
+    "rooms": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/room_spec"
+      },
+      "description": "Relative room subscriptions."
+    },
+    "tree": {
+      "$ref": "#/$defs/node",
+      "description": "Root node of the fractal strategy tree."
+    }
+  },
+  "required": [
+    "agentix",
+    "name",
+    "uses",
+    "tree"
+  ],
+  "additionalProperties": false
+}

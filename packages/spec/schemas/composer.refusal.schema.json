@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.refusal.schema.json",
+  "title": "A refusal",
+  "description": "One reason the composer's check refuses a strategy file: the block it names, the JSON Pointer to the part refused, and why. Each entry of composer.check's `refusals` is one of these. Written by hand as JSON Schema, not generated from a zod shape.",
+  "type": "object",
+  "properties": {
+    "block": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The node's id or tree number (such as `entry_buy` or `1.2`), or null for the file's top."
+    },
+    "pointer": {
+      "type": "string",
+      "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`. Empty for a file that isn't JSON."
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+      "description": "A stable code for the cause, listed on /reference/composer/codes."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why, in plain words."
+    }
+  },
+  "required": [
+    "block",
+    "pointer",
+    "code",
+    "reason"
+  ],
+  "additionalProperties": false
+}

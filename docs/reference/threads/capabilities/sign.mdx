@@ -1,0 +1,59 @@
+---
+title: "sign"
+description: "The thread signs with the wallet, on the chains it names."
+---
+
+import Fields from "/snippets/schema/capabilities/sign.mdx";
+
+<Note>**Built, for EVM and Solana chains,** in build plan 12.3a, 12.3f, and 12.9. [How to read the spec](/reference/conventions).</Note>
+
+`sign` declares the networks (`sign.chains`, as CAIP-2 ids) and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A release may sign only on networks listed in `sign.chains` and approved for its orb; any other network is refused with `4100`. A network thread with `custody: "wallet"` declares it. A data thread may not.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json Signing on Ethereum
+{ "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] } }
+```
+
+## Fields
+
+Made from `capabilities.schema.json`.
+
+<Fields />
+
+## Rules
+
+1. `custody: "wallet"` requires `sign`.
+2. `custody: "thread"` refuses `sign`.
+3. `sign` needs the `wallet` permission.
+4. `sign` needs `account`.
+5. Every entry in `sign.contracts` must be a CAIP-10 address whose chain prefix is listed in `sign.chains`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `custody: "thread"` with `sign` | rule 2 |
+| `custody: "wallet"` with no `sign` | rule 1 |
+| `sign` with no `wallet` permission | rule 3 |
+| `sign.contracts` names a chain not in `sign.chains` | rule 5 |
+
+On EVM the release may request a zero-value ERC-20 `approve(spender, amount)` on an unlisted token only for the admitted input token, with canonical calldata, a listed spender on this network, and an amount within the admitted cap. The current adapter also requires a batch. The thread sets the approval amount and builds the router call.
+
+## What the user sees at install
+
+"Signs with your wallet on *its chains*". When `sign.contracts` is declared: "Calls these contracts on *chain*", with each contract address and its explorer link.
+
+## What the door enforces
+
+The wallet signs only an action the door has let through, and shows the user what it means in plain words.
+
+## Rooms and tools it owes
+
+None. The thread asks the wallet.
+
+## See also
+
+- [The wallet](/reference/threads/bindings/wallet)
+- [Capabilities](/reference/threads/capabilities/overview)

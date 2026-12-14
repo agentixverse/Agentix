@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deployment.request.schema.json",
+  "type": "object",
+  "properties": {
+    "command_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The caller's idempotency key: the same key with the same body answers again, with a different body is refused."
+    },
+    "version_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The template version the deployment runs."
+    },
+    "sector_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The sector the deployment runs in. With `orb_id`, names the orb as its lane: the rest of the request is derived from that orb."
+    },
+    "orb_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The orb it trades on."
+    },
+    "lanes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Which connection trades on which orb, by connection name. The arrival of the ask names the orb itself and never a shell."
+    },
+    "trade": {
+      "type": "object",
+      "description": "What it opens, as its mode's own JSON, such as `{ \"spot\": { ... } }`. The template's own trade if it states one. Its mode checks the rest.",
+      "additionalProperties": true
+    },
+    "interval": {
+      "type": "string",
+      "minLength": 1,
+      "description": "How often it reads bars, such as `\"1s\"`. The template's own if it states one."
+    },
+    "values": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z_][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "number"
+      },
+      "description": "The named numbers the template states, by name. What you give wins over the template's own."
+    },
+    "file": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A strategy file as a string, checked against the installed surface before it is stored. The template's newest strategy file if you give none."
+    },
+    "explore": {
+      "description": "How often to check whether to start an exploration, or `\"once\"`: one exploration in this deployment's life. Read once, at deploy, and can be changed for one deployment without a new version.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "every": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*[smhdw]$",
+              "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`."
+            }
+          },
+          "required": [
+            "every"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "string",
+          "const": "once"
+        }
+      ]
+    },
+    "ask": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The owner's words to deploy by, fitted: the route fits an ask into a file or a trade ticket without the caller rebuilding the surface. The fitting needs the orb named; it is never required when a file is given."
+    }
+  },
+  "required": [
+    "command_id"
+  ],
+  "additionalProperties": false,
+  "title": "A deployment request",
+  "description": "What `POST /deployments` takes: which template version runs, where, and this deployment's own values."
+}

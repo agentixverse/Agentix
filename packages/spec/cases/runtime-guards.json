@@ -1,0 +1,119 @@
+[
+  {
+    "name": "an entry waits while the price of its stop can't be worked out, and is sent once it can",
+    "proves": [
+      "composer/overview.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-entry-waits-until-its-stop-can-be-priced",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "bars": {
+          "room": "market.x.bar",
+          "last": 1,
+          "wake": "each"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            },
+            "id": "n_1_1"
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "bars.body[0].close - 2.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            },
+            "id": "n_1_2"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "connection",
+          "id": "m1",
+          "connection": "mission",
+          "body": {
+            "mission": 1
+          }
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "b1",
+          "room": "market.x.bar",
+          "time": 60000,
+          "body": [
+            {
+              "close": 10
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "venue",
+            "block": "1.1"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "room.bar.schema.json",
+  "$ref": "#/$defs/bar",
+  "$defs": {
+    "bar": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The bar's open time, in epoch ms."
+        },
+        "open": {
+          "type": "number",
+          "description": "The first price over the interval."
+        },
+        "high": {
+          "type": "number",
+          "description": "The highest price."
+        },
+        "low": {
+          "type": "number",
+          "description": "The lowest price."
+        },
+        "close": {
+          "type": "number",
+          "description": "The last price."
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so."
+        },
+        "simulated": {
+          "type": "boolean",
+          "description": "Marks made-up data."
+        }
+      },
+      "required": [
+        "time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ],
+      "additionalProperties": false,
+      "title": "A bar",
+      "description": "One candle over one interval, with its open time. Plain numbers. The room's body is a list of them, newest first."
+    }
+  }
+}

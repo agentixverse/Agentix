@@ -1,0 +1,87 @@
+---
+title: "race"
+description: "Runs all children concurrently; the first child to complete cancels all remaining children immediately."
+---
+
+A `race` combinator runs all of its `children` concurrently. The **first child to complete** wins the race, cancels every remaining child (including any active [`watch`](/reference/composer/groups/watch) loops), and completes the `race` so the next step in the enclosing [`line`](/reference/composer/groups/line) runs.
+
+## Shape
+
+```json
+{
+  "id": "exits",
+  "kind": "race",
+  "title": "Protection & exits",
+  "children": [
+    {
+      "id": "stop_filled",
+      "kind": "wait",
+      "title": "Venue stop filled",
+      "if": "stop_ord.state == 'filled'"
+    },
+    {
+      "id": "target_or_timeout",
+      "kind": "wait",
+      "title": "Target or 4h timeout",
+      "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
+    },
+    {
+      "id": "shock_exit",
+      "kind": "wait",
+      "title": "Quote shock",
+      "if": "quotes.body[0].bid <= stop * 0.99"
+    },
+    {
+      "id": "trail_stop",
+      "kind": "watch",
+      "title": "Trail stop after +1R",
+      "on": "bars",
+      "if": "bars.body[0].close >= entry.price + risk",
+      "children": [
+        {
+          "id": "bump_hw",
+          "kind": "set",
+          "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+        },
+        {
+          "id": "amend_stop",
+          "kind": "call",
+          "tool": "main.amend",
+          "try": true,
+          "input": {
+            "handle": { "cel": "stop_ord.handle" },
+            "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"race"` | Yes | Combinator kind. |
+| `children` | `Node[]` | Yes | Competing child combinators or leaves. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to run one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators shared across children of this `race`. |
+
+## Rules
+
+1. **First-to-complete wins:** Every child activates together when `race` is entered. As soon as any single child completes, `race` completes immediately and cancels all remaining children.
+2. **Clean cancellation of `watch` loops:** A [`watch`](/reference/composer/groups/watch) child never completes on its own; it stays active for the lifetime of the `race` (for example, trailing a venue stop via `<orb>.amend`) and is cleanly cancelled the instant any competing `wait` or exit branch finishes.
+3. **Place venue stops before `race`, not inside it:** A `<orb>.trade` call placing a resting `stop_loss` or `oco` order completes as soon as the venue accepts the order and returns its live `OrderHandle`. Place that `call` **before** the `race`, then wait on `stop_ord.state == 'filled'` inside the `race`.
+4. **Cleanup after `race`:** Follow the `race` with an `if` node checking `stop_ord.state != 'filled'` to run `<orb>.cancel` + `<orb>.close` whenever a harness exit branch won instead of the venue stop.
+5. **Sibling isolation:** Competing children do not see each other's lexical `let`/`as` bindings. Shared accumulators live in an enclosing combinator's `state`.
+
+## See also
+
+- [`watch`](/reference/composer/groups/watch)
+- [`all`](/reference/composer/groups/all)
+- [`line`](/reference/composer/groups/line)
+- [Protection postures](/reference/composer/protection)

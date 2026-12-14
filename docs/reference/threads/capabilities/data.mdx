@@ -1,0 +1,47 @@
+---
+title: "data"
+description: "The thread serves its own items, each with the time it became known."
+---
+
+import Fields from "/snippets/schema/capabilities/data.mdx";
+
+<Note>**Settled, partly built.** A data thread's rooms and `items` tool are made from its topics, and the host hears the rooms and calls the tool (build plan 6.2c). Each topic declares its body's schema, an untyped one isn't installed, and every item is checked against it at publish (6.3b). No shipped thread has data. [How to read the spec](/reference/conventions).</Note>
+
+`data` declares the topics a data thread serves. A network thread or a data thread may declare it.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json One news topic
+{ "data": { "topics": [{ "name": "news-eth", "history_days": 90, "body": { "type": "object", "properties": { "title": { "type": "string" }, "score": { "type": "number" } }, "required": ["title"] } }] } }
+```
+
+## Fields
+
+Made from `capabilities.schema.json`.
+
+<Fields />
+
+## Rules
+
+1. Each topic has a room, `data.<thread>.<topic>`, and a history in `items`.
+2. Each item carries `visible_at`, the time it became known.
+3. **Each topic declares its item's `body` as a JSON Schema,** and every item is checked against it when it is published. A topic with none isn't installed ([rooms](/reference/threads/rooms/overview#rules), rule 13).
+
+## What the user sees at install
+
+"Serves data: *its topics*".
+
+## What the door enforces
+
+A request for history may give only `from` and `to`.
+
+## Rooms and tools it owes
+
+| Room | Tool |
+|---|---|
+| [`data.<thread>.<topic>`](/reference/threads/rooms/data) | [`items`](/reference/threads/tools/items), each topic's history |
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)

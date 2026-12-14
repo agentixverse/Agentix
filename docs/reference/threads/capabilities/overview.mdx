@@ -1,0 +1,194 @@
+---
+title: "Capabilities"
+description: "The closed list of what a thread may declare, who may declare it, what must go together, and when it is checked."
+---
+
+import Capabilities from "/snippets/schema/capabilities.mdx";
+
+<Note>**Settled, partly built.** Built today, for `spot`, are `capabilities` and `account`, checked at install. A statement and orders have met one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
+
+`capabilities` in [the manifest](/reference/threads/manifest) is a closed list. A name or a field not on these pages refuses the release. To say no, leave a capability out. Declaring one means the thread answers what the capability lists, and passes its tests.
+
+## Schema
+
+{/* schema: capabilities.json */}
+```json Every capability at once
+{
+  "simulated": false,
+  "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "sized_quotes": false, "depth": true, "marks": true, "funding": true },
+  "data": { "topics": [{ "name": "news-eth", "history_days": 90, "body": { "type": "object", "properties": { "title": { "type": "string" }, "score": { "type": "number" } }, "required": ["title"] } }] },
+  "instruments": { "kinds": ["spot", "perp"] },
+  "trade": { "spot": { "order_types": ["market", "limit", "stop_loss"], "brackets": false } },
+  "statement": { "lines": true, "positions": true, "fees": true },
+  "transfer": { "assets": ["erc20:eip155:1:0xa0b86991"] },
+  "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] },
+  "credentials": { "kinds": ["api_key"] }
+}
+```
+
+## Fields
+
+| Capability | Page |
+|---|---|
+| `simulated` | [Simulated](/reference/threads/capabilities/simulated) |
+| `market_data` | [Market data](/reference/threads/capabilities/market-data) |
+| `data` | [Data](/reference/threads/capabilities/data) |
+| `instruments` | [Instruments](/reference/threads/capabilities/instruments) |
+| `trade` | [Trade](/reference/threads/capabilities/trade) |
+| `statement` | [Statement](/reference/threads/capabilities/statement) |
+| `transfer` | [Transfer](/reference/threads/capabilities/transfer) |
+| `sign` | [Sign](/reference/threads/capabilities/sign) |
+| `credentials` | [Credentials](/reference/threads/capabilities/credentials) |
+
+### The fields
+
+Made from `capabilities.schema.json`. Each capability's own page says more.
+
+<Capabilities />
+
+### Who can declare what
+
+A thread's shape comes from [the manifest](/reference/threads/manifest#fields).
+
+| Capability | Network thread | Data thread |
+|---|---|---|
+| `market_data`, `data`, `credentials`, `simulated` | yes | yes |
+| `instruments` | yes | yes, with `market_data` |
+| `trade`, `transfer` | yes | no: it has no orb |
+| `statement` | required, unless `simulated` | no |
+| `sign` | required with `custody: "wallet"`, refused otherwise | no |
+
+The statement is the network thread's: an orb has one account, and one thread that holds it ([one thread per orb](/concepts/threads#one-thread-per-orb)).
+
+## Rules
+
+Each rule is checked at install, from the manifest alone.
+
+1. `trade` needs `instruments`.
+2. `order_types` includes `market`.
+3. A mode under `trade` needs its kind in `instruments.kinds`.
+4. `brackets` needs `stop_loss` or `stop_loss_limit` in `order_types`.
+5. `sized_quotes` needs `quotes`.
+6. `kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind.
+7. `marks` needs `kinds` with `perp`, `future` or `option`. `funding` needs `perp`.
+8. `market_data` declares at least one of `intervals` or `quotes`.
+9. `simulated: true` refuses `transfer`.
+10. `credentials` needs the `secrets` permission. `sign` needs the `wallet` permission.
+11. `custody: "thread"` on a network that isn't simulated needs `credentials`.
+12. A room or tool of its own can't take a name a capability owns.
+13. `statement`, `trade`, `transfer` or `sign` needs `account`.
+
+## Example
+
+{/* schema: manifest.json */}
+```json A live exchange: it holds the user's API key, and trades spot
+{ "name": "binance", "version": "1.0.0", "author": "agentix", "network": { "id": "binance", "custody": "thread" },
+  "hosts": ["https://api.binance.com"], "permissions": ["secrets", "store"], "listens": [{ "room": "clock.1m", "last": 1 }, { "room": "clock.1h", "last": 1 }, { "room": "clock.5s", "last": 1 }],
+  "account": "Reads your balances and orders, and places and cancels spot orders. It can't withdraw.",
+  "capabilities": { "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "depth": true },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "spot": { "order_types": ["market", "limit", "stop_loss"], "brackets": true } },
+    "statement": { "lines": true, "positions": true, "fees": true }, "credentials": { "kinds": ["api_key"] } } }
+```
+
+{/* schema: manifest.json */}
+```json A chain: the network holds the account. A DEX on it would be the pool mode
+{ "name": "ethereum", "version": "1.0.0", "author": "agentix", "network": { "id": "ethereum", "custody": "wallet" },
+  "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet"], "listens": [{ "room": "clock.5s", "last": 1 }],
+  "account": "Reads your balances on Ethereum.",
+  "capabilities": { "statement": { "lines": true }, "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] } } }
+```
+
+{/* schema: manifest.json */}
+```json A simulated network with no account: on its orbs, the paper venue answers for it
+{ "name": "paper-net", "version": "1.0.0", "author": "agentix", "network": { "id": "paper", "custody": "thread" }, "hosts": [], "permissions": [], "capabilities": { "simulated": true } }
+```
+
+{/* schema: manifest.json */}
+```json A data thread: a price source
+{ "name": "oracle", "version": "1.0.0", "author": "agentix", "hosts": ["https://api.coinbase.com"], "permissions": [], "capabilities": { "market_data": { "quotes": true } } }
+```
+
+{/* schema: manifest.json */}
+```json A data thread: a news feed
+{ "name": "cryptonews", "version": "1.0.0", "author": "agentix", "hosts": ["https://cryptonews-api.com"], "permissions": [], "listens": [{ "room": "clock.1m", "last": 1 }], "capabilities": { "data": { "topics": [{ "name": "news-eth", "history_days": 90, "body": { "type": "object", "properties": { "title": { "type": "string" }, "score": { "type": "number" } }, "required": ["title"] } }] } } }
+```
+
+{/* schema: manifest.json */}
+```json A data thread: indicators, with a tool of its own
+{ "name": "indicators", "version": "1.0.0", "author": "agentix", "hosts": [], "permissions": [],
+  "tools": { "sma": { "input": { "type": "object", "properties": { "values": { "type": "array", "items": { "type": "number" } }, "period": { "type": "integer" } } },
+                      "output": { "type": "number" }, "pure": true } } }
+```
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `capabilities: { margin: { … } }` | no such capability |
+| `trade: { spot: { order_types: ["market", "iceberg"] } }` | no such order type |
+| `trade: { spot: { order_types: ["limit"] } }` | no `market`: rule 2 |
+| `trade: { swing: { … } }` | no such mode |
+| `trade: { "perp::isolated": { … } }` | a mode with a spec, but not built |
+| `trade: { spot: { sides: ["long", "short"], … } }` | `spot` only opens long |
+| `trade` with no `instruments` | rule 1 |
+| `trade` on a thread with no `network` | it has no orb |
+| `network` with no `statement`, and not `simulated` | a network needs a statement |
+| `custody: "thread"` with `sign` | a thread that holds its own keys never asks the wallet |
+| `custody: "wallet"` with no `sign` | it could never act |
+| `simulated: true` with `transfer` | rule 9 |
+| `transfer: { assets: ["*"] }` | every asset must be named |
+| `credentials` with no `secrets` permission | rule 10 |
+| `trade` with no `account` | rule 13 |
+| `intervals: ["1M"]` | a bar has one length, and a month has none |
+
+## What each capability must serve
+
+Declaring a capability means publishing these rooms and answering these tools.
+
+| Capability | Rooms it publishes | Tools it answers |
+|---|---|---|
+| `market_data.intervals` | [`market.<thread>.<assets>.bar.<interval>`](/reference/threads/rooms/bar) | [`bars`](/reference/threads/tools/bars), the room's history |
+| `market_data.quotes` | [`market.<thread>.<assets>.quote`](/reference/threads/rooms/quote) | [`quote`](/reference/threads/tools/quote), [`quotes`](/reference/threads/tools/quote) |
+| `market_data.depth` | [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | [`depth`](/reference/threads/tools/depth) |
+| `market_data.marks` | none | [`mark`](/reference/threads/tools/mark) |
+| `market_data.funding` | none | [`funding`](/reference/threads/tools/funding) |
+| `data` | [`data.<thread>.<topic>`](/reference/threads/rooms/data) | [`items`](/reference/threads/tools/items), each topic's history |
+| `instruments` | none | [`instruments`](/reference/threads/tools/instruments) |
+| `trade` | [`orders.<thread>.report`](/reference/threads/rooms/orders-report) | [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel), [`status`](/reference/threads/tools/status) |
+| `statement` | [`statement.<thread>`](/reference/threads/rooms/statement) | [`statement`](/reference/threads/tools/statement) |
+| `transfer` | none | [`transfer`](/reference/threads/tools/transfer), [`status`](/reference/threads/tools/status) |
+| `sign` | none | none: it asks [the wallet](/reference/threads/bindings/wallet) |
+| `simulated` | none | every answer marked `simulated` |
+
+`trade`, `cancel` and `transfer` move money, and only the door calls them. `bars` and `items` are `pure`: the same input always gives the same answer.
+
+## What counts as asking for more
+
+An update that asks for more [waits for the user](/reference/threads/trust). One that doesn't takes effect by itself. The test is whether the update could do something to money or to the account that the old release couldn't.
+
+| Change | Waits |
+|---|---|
+| A new `trade`, `transfer`, `sign` or `credentials` | yes |
+| A new entry in `calls` or `listens` | yes |
+| A new order type, kind, transfer asset, chain, signing standard or credential kind | yes |
+| A new mode, or `brackets` turning on | yes |
+| `simulated` changing either way | yes. An orb already using it stays on the old release |
+| New market data, data topics, statement parts, rooms or tools of its own | no |
+| Anything taken away | no. A mission that relied on it is told |
+
+## When it is checked
+
+| When | What | If it fails |
+|---|---|---|
+| At install, and on every update | everything on these pages that the manifest alone can show | the release is refused, with the rule it broke |
+| [`agx test`](/reference/threads/conformance) | that the thread does what it declared | its author is told |
+| Every call | the door checks the action against the declaration | the action is refused and journaled |
+
+A deploy matches what a [strategy's connections ask for](/concepts/strategies) against these same fields.
+
+## See also
+
+- [The manifest](/reference/threads/manifest)
+- [Trust and scan](/reference/threads/trust)
+- [About threads](/concepts/threads)

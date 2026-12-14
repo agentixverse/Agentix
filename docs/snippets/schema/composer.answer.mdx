@@ -1,0 +1,68 @@
+{/* Made by packages/spec/build.ts from the shape "composer.answer". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="idle">
+  <ResponseField name="answer" type={"\"idle\""} required>
+    Nothing is waiting: the host waits for the next event.
+  </ResponseField>
+</Accordion>
+<Accordion title="gather">
+  <ResponseField name="answer" type={"\"gather\""} required>
+    It needs these tool answers: the host calls the tools, then calls `answer`.
+  </ResponseField>
+  <ResponseField name="event" type={"string"} required>
+    The id of the event this cycle is taking, the same id its asks are made from. The host writes each answer it gathered against it, so a replay can find it.
+  </ResponseField>
+  <ResponseField name="calls" type={"object[]"}>
+    The calls to make.
+  </ResponseField>
+  <ResponseField name="plan" type={"object"}>
+    Cap'n Web Phase 1 pure-gather DAG plan.
+  </ResponseField>
+</Accordion>
+<Accordion title="commit">
+  <ResponseField name="answer" type={"\"commit\""} required>
+    Save this, then send that: the host saves, sends, then calls `next`.
+  </ResponseField>
+  <ResponseField name="save" type={"any"} required>
+    What to save, in one write: every mission's states and stores, the last item posted per connection, the outbox still to send. The host doesn't read inside it.
+  </ResponseField>
+  <ResponseField name="outbox" type={"object[]"} required>
+    What to send once it is saved.
+  </ResponseField>
+  <ResponseField name="trace" type={"object"} required>
+    The cycle's trace.
+    <Expandable title="fields">
+      <ResponseField name="event" type={"string"} required>
+        The event this cycle took.
+      </ResponseField>
+      <ResponseField name="lines" type={"object[]"} required>
+        One line for each block that moved in this cycle, in mission order and then tree order.
+      </ResponseField>
+      <ResponseField name="notes" type={"string[]"} required>
+        What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="close_failed" type={"object[]"}>
+    The closes that failed three times in this cycle, for the host to raise as the kill `close_failed`. Left out when none failed.
+  </ResponseField>
+</Accordion>
+<Accordion title="refused">
+  <ResponseField name="answer" type={"\"refused\""} required>
+    The commit is over the host's limit on one write, so nothing is saved or sent. The host stops the strategy with the error named here; a restart resumes from the last save.
+  </ResponseField>
+  <ResponseField name="error" type={"\"commit_too_large\""} required>
+    The named error.
+  </ResponseField>
+  <ResponseField name="reason" type={"string"} required>
+    What is over, in words.
+  </ResponseField>
+  <ResponseField name="bytes" type={"integer"} required>
+    The save's size, in bytes, as the host counts a write.
+  </ResponseField>
+  <ResponseField name="limit" type={"integer"} required>
+    The most one write holds, in bytes: 134,217,728 (128 MiB).
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

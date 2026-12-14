@@ -1,0 +1,26 @@
+{/* Made by packages/spec/build.ts from the shape "strategy". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="agentix" type={"2"} required>
+  Strategy file format version.
+</ResponseField>
+<ResponseField name="name" type={"string"} required>
+  Lowercase strategy slug.
+</ResponseField>
+<ResponseField name="directions" type={"string"}>
+  Plain-English strategy intent read by the Scout and displayed in Studio.
+</ResponseField>
+<ResponseField name="explore" type={"\"once\" | object"}>
+  Mission exploration cadence.
+</ResponseField>
+<ResponseField name="uses" type={"object"} required>
+  Explicit object-capability handles (`orb` or `thread`). May be empty (`&#123;&#125;`) on blank draft templates before orbs or threads are wired.
+</ResponseField>
+<ResponseField name="inputs" type={"object"}>
+  Read-only strategy parameters.
+</ResponseField>
+<ResponseField name="rooms" type={"object"}>
+  Relative room subscriptions.
+</ResponseField>
+<ResponseField name="tree" type={"node"} required>
+  Root node of the fractal strategy tree.
+</ResponseField>

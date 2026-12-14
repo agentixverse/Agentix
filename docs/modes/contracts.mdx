@@ -1,0 +1,40 @@
+---
+title: "Contracts"
+description: "A position on a price with no coin behind it, such as a perpetual, a dated future, a written option or a CFD."
+---
+
+You hold a contract, and put up margin against it. Since a small margin controls a large position, a price move can take all of it, so each of these needs a liquidation modelled before it can be rehearsed. A perp that should have been liquidated looks like a winner.
+
+<Info>**Settled, not built.** Agentix refuses these everywhere for now, including a real thread trading one live.</Info>
+
+## What they share
+
+A USD limit measures the whole position, whatever the leverage, so your loss isn't capped by what you put up. Liquidation is a stop the venue placed, and if it fires, the position and its margin are gone. The facts and the sum are in [contracts: shared rules](/reference/modes/contracts/overview).
+
+## `perp::isolated`
+
+A contract that never expires. Buyers and sellers pay each other a regular funding rate, which keeps its price near the coin's. The facts are in [`perp::isolated`](/reference/modes/perp-isolated/overview).
+
+## `perp::cross`
+
+The same contract, drawing on the account's shared pool. The facts are in [`perp::cross`](/reference/modes/perp-cross/overview).
+
+## `future::isolated` and `future::cross`
+
+They work like a perpetual, but with an expiry date and no funding rate. At expiry the contract settles. The facts are in [`future::isolated` and `future::cross`](/reference/modes/future/overview).
+
+## `option::written`
+
+Sell an option and collect the premium. You then owe whatever it turns out to be worth. A sold call has no ceiling. The facts are in [`option::written`](/reference/modes/option-written/overview).
+
+## `cfd`
+
+A broker's contract on a price, such as a currency, a commodity or an index. You never touch the underlying, and the broker is usually on the other side. The facts are in [`cfd`](/reference/modes/cfd/overview).
+
+## Why closes are `reduce_only`
+
+Closes are `reduce_only`, so a close can never flip a position by accident.
+
+## Why a perp is rehearsed against you
+
+Bars and quotes stand in for marks if a thread has no mark bars, so a wick can liquidate where a venue's smoothed mark wouldn't: that errs against you, on purpose.

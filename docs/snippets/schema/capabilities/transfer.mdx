@@ -1,0 +1,10 @@
+{/* Made by packages/spec/build.ts from the shape "capabilities", transfer. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="transfer" type={"object"}>
+  It moves money out, only through the door.
+  <Expandable title="fields">
+    <ResponseField name="assets" type={"string[]"} required>
+      At least one asset by its full name. No wildcard.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

@@ -1,0 +1,28 @@
+---
+title: "outcome"
+description: "One side of a prediction."
+---
+
+<Note>**Settled, not built.** Build plan 12.1, when a strategy needs it. [How to read the spec](/reference/conventions).</Note>
+
+`outcome` buys one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amount if it comes true, and nothing if not.
+
+## Fields
+
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
+| | |
+|---|---|
+| **Its list** | `[side, pays]`: the side held, and what it pays in. `[FED-CUT-DEC-YES, USDC]` |
+| **You hold** | that side's share |
+| **Worst case** | what was paid. A sell of a side not held is refused, as in `spot` |
+| **A thread declares** | `trade: { outcome: { order_types: ["market"] } }`, with `outcome` in `instruments.kinds` |
+| **A thread serves** | `expiry`, as when it resolves, and a tool that says how it resolved |
+| **A USD limit measures** | a buy, quantity × price. A sell, quantity × its full payout |
+| **Money in the books** | cost out, shares in. When the question is settled, the payout arrives as a line on the venue's statement |
+| **Rehearsal** | refused until a tool says how a market resolved. A price alone can't show the jump at the end |
+| **`agx test` proves** | a resolved market refuses new entries, and a resolution reaches the statement |
+
+## See also
+
+- [About portfolio modes](/modes/outright#outcome)

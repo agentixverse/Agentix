@@ -1,0 +1,34 @@
+{/* Made by packages/spec/build.ts from the shape "spot.order", take_profit_limit. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="assets" type={"string[]"} required>
+  `[base, quote]`, each by its full name, such as `binance:SOL`.
+</ResponseField>
+<ResponseField name="side" type={"\"buy\" | \"sell\""} required>
+  `buy` or `sell`. A sell is only of what is held.
+</ResponseField>
+<ResponseField name="type" type={"\"take_profit_limit\""} required>
+  Which order this is: `take_profit_limit`.
+</ResponseField>
+<ResponseField name="qty" type={"object"} required>
+  How much of the base.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string: the amount in the asset's smallest unit.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset's full name, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="trigger_price" type={"string"} required>
+  The price that wakes a resting order.
+</ResponseField>
+<ResponseField name="price" type={"string"} required>
+  A limit price, in the quote.
+</ResponseField>
+<ResponseField name="time_in_force" type={"\"gtc\" | \"ioc\" | \"fok\""}>
+  How long a limit rests. Left out, it is `gtc`.
+</ResponseField>

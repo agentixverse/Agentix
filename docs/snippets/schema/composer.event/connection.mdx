@@ -1,0 +1,32 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", connection. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"connection\""} required>
+  From a connection: a door answer, a scout tool call, or a mission event.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id.
+</ResponseField>
+<ResponseField name="connection" type={"string"} required>
+  The connection that carries this message (a trade connection, `scout`, or `mission`).
+</ResponseField>
+<ResponseField name="way" type={"\"in\""}>
+</ResponseField>
+<ResponseField name="time" type={"integer"}>
+  Milliseconds since the epoch.
+</ResponseField>
+<ResponseField name="body" type={"any"}>
+  The message body.
+</ResponseField>
+<ResponseField name="error" type={"object"}>
+  The thread's error, in place of body.
+  <Expandable title="fields">
+    <ResponseField name="kind" type={"string"} required>
+    </ResponseField>
+    <ResponseField name="message" type={"string"} required>
+    </ResponseField>
+    <ResponseField name="code" type={"string"}>
+    </ResponseField>
+    <ResponseField name="ask" type={"string"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

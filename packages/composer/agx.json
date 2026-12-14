@@ -1,0 +1,12 @@
+{
+  "name": "composer",
+  "version": "0.1.0",
+  "author": "agentix",
+  "hosts": [],
+  "bindings": [
+    "agentix:bus",
+    "agentix:trade",
+    "agentix:storage",
+    "agentix:agent"
+  ]
+}

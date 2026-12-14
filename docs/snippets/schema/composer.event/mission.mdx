@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", mission. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"mission\""} required>
+  From the host, on the strategy's explore schedule: start a mission.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id. An ask's id is made from it (runtime rule 8).
+</ResponseField>
+<ResponseField name="mission" type={"integer"} required>
+  The new mission's id, minted by the host.
+</ResponseField>

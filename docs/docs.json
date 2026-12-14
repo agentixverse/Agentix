@@ -1,0 +1,377 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Agentix",
+  "description": "A local-first tradespace where agents trade for you across venues, under rules you set.",
+  "colors": {
+    "primary": "#2C7A72",
+    "light": "#5FBFB3",
+    "dark": "#2C7A72"
+  },
+  "favicon": "/favicon.svg",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/concepts/how-it-fits"
+    },
+    {
+      "source": "/index",
+      "destination": "/concepts/how-it-fits"
+    }
+  ],
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Explanation",
+        "groups": [
+          {
+            "group": "Agentix",
+            "pages": [
+              "concepts/how-it-fits"
+            ]
+          },
+          {
+            "group": "How Agentix works",
+            "pages": [
+              {
+                "group": "Sectors",
+                "root": "concepts/sector",
+                "pages": [
+                  "concepts/orb",
+                  "concepts/policy"
+                ]
+              },
+              {
+                "group": "Threads",
+                "root": "concepts/threads",
+                "pages": [
+                  "concepts/capabilities",
+                  "concepts/rooms-and-tools",
+                  "concepts/trust-and-panels",
+                  "concepts/paper-venue"
+                ]
+              },
+              {
+                "group": "Strategies",
+                "root": "concepts/strategies",
+                "pages": [
+                  "concepts/composer"
+                ]
+              },
+              {
+                "group": "Agents and missions",
+                "root": "concepts/agents",
+                "pages": [
+                  "concepts/reconciliation"
+                ]
+              },
+              {
+                "group": "The door",
+                "root": "concepts/door",
+                "pages": [
+                  "concepts/kill-switch"
+                ]
+              },
+              "concepts/failures"
+            ]
+          },
+          {
+            "group": "Portfolio modes",
+            "pages": [
+              "modes/overview",
+              "modes/assets",
+              "modes/outright",
+              "modes/borrowed",
+              "modes/contracts",
+              "modes/on-chain"
+            ]
+          }
+        ],
+        "pages": []
+      },
+      {
+        "tab": "Tutorials",
+        "groups": [
+          {
+            "group": "Tutorials",
+            "pages": [
+              "tutorials/overview",
+              "tutorials/snap-to-the-tick",
+              "tutorials/when-a-call-fails",
+              "tutorials/shape-your-data"
+            ]
+          }
+        ],
+        "pages": []
+      },
+      {
+        "tab": "How-to guides",
+        "groups": [
+          {
+            "group": "How-to guides",
+            "pages": [
+              "how-to/overview"
+            ]
+          }
+        ],
+        "pages": []
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Reading the spec",
+            "pages": [
+              "reference/conventions",
+              "reference/glossary"
+            ]
+          },
+          {
+            "group": "Laws",
+            "pages": [
+              "reference/laws/schema",
+              {
+                "group": "State machine",
+                "root": "reference/laws/state-machine",
+                "pages": [
+                  "reference/laws/permutations"
+                ]
+              },
+              {
+                "group": "The door",
+                "root": "reference/laws/door",
+                "pages": [
+                  "reference/laws/kill-switch"
+                ]
+              },
+              "reference/laws/reconciliation",
+              "reference/laws/policy",
+              "reference/laws/valuation"
+            ]
+          },
+          {
+            "group": "Threads",
+            "pages": [
+              {
+                "group": "The manifest",
+                "root": "reference/threads/manifest",
+                "pages": [
+                  {
+                    "group": "Capabilities",
+                    "root": "reference/threads/capabilities/overview",
+                    "pages": [
+                      "reference/threads/capabilities/market-data",
+                      "reference/threads/capabilities/data",
+                      "reference/threads/capabilities/instruments",
+                      "reference/threads/capabilities/trade",
+                      "reference/threads/capabilities/statement",
+                      "reference/threads/capabilities/transfer",
+                      "reference/threads/capabilities/sign",
+                      "reference/threads/capabilities/credentials",
+                      "reference/threads/capabilities/simulated"
+                    ]
+                  },
+                  "reference/threads/hosts"
+                ]
+              },
+              "reference/threads/assets",
+              {
+                "group": "Rooms",
+                "root": "reference/threads/rooms/overview",
+                "pages": [
+                  "reference/threads/rooms/bar",
+                  "reference/threads/rooms/quote",
+                  "reference/threads/rooms/depth",
+                  "reference/threads/rooms/orders-report",
+                  "reference/threads/rooms/statement",
+                  "reference/threads/rooms/data",
+                  "reference/threads/rooms/clock",
+                  "reference/threads/rooms/journal"
+                ]
+              },
+              {
+                "group": "Tools",
+                "root": "reference/threads/tools/overview",
+                "pages": [
+                  "reference/threads/tools/bars",
+                  "reference/threads/tools/quote",
+                  "reference/threads/tools/depth",
+                  "reference/threads/tools/mark",
+                  "reference/threads/tools/funding",
+                  "reference/threads/tools/margin",
+                  "reference/threads/tools/items",
+                  "reference/threads/tools/assets",
+                  "reference/threads/tools/assets-caching",
+                  "reference/threads/tools/instruments",
+                  "reference/threads/tools/trade",
+                  "reference/threads/tools/cancel",
+                  "reference/threads/tools/status",
+                  "reference/threads/tools/statement",
+                  "reference/threads/tools/transfer",
+                  "reference/threads/tools/journal"
+                ]
+              },
+              "reference/threads/errors",
+              {
+                "group": "The kit",
+                "root": "reference/threads/kit/overview",
+                "pages": [
+                  "reference/threads/kit/thread",
+                  "reference/threads/kit/publish",
+                  "reference/threads/kit/subscribe",
+                  "reference/threads/kit/says"
+                ]
+              },
+              {
+                "group": "Bindings",
+                "root": "reference/threads/bindings/overview",
+                "pages": [
+                  "reference/threads/bindings/storage",
+                  "reference/threads/bindings/store",
+                  "reference/threads/bindings/secrets",
+                  "reference/threads/bindings/wallet",
+                  "reference/threads/bindings/fills"
+                ]
+              },
+              {
+                "group": "Releases",
+                "root": "reference/threads/release",
+                "pages": [
+                  "reference/threads/trust",
+                  "reference/threads/conformance"
+                ]
+              },
+              "reference/threads/panels",
+              "reference/threads/paper-venue",
+              "reference/threads/indicators"
+            ]
+          },
+          {
+            "group": "Modes",
+            "pages": [
+              "reference/modes/mode-spec",
+              {
+                "group": "Own it",
+                "pages": [
+                  {
+                    "group": "spot",
+                    "root": "reference/modes/spot/overview",
+                    "pages": [
+                      "reference/modes/spot/order-types/market",
+                      "reference/modes/spot/order-types/limit",
+                      "reference/modes/spot/order-types/stop-loss",
+                      "reference/modes/spot/order-types/stop-loss-limit",
+                      "reference/modes/spot/order-types/take-profit",
+                      "reference/modes/spot/order-types/take-profit-limit",
+                      "reference/modes/spot/order-types/oco"
+                    ]
+                  },
+                  "reference/modes/stock/overview",
+                  "reference/modes/option/overview",
+                  "reference/modes/outcome/overview",
+                  "reference/modes/pool/overview"
+                ]
+              },
+              {
+                "group": "Borrowed",
+                "pages": [
+                  "reference/modes/spot-isolated/overview",
+                  "reference/modes/spot-cross/overview"
+                ]
+              },
+              {
+                "group": "Contracts",
+                "root": "reference/modes/contracts/overview",
+                "pages": [
+                  "reference/modes/perp-isolated/overview",
+                  "reference/modes/perp-cross/overview",
+                  "reference/modes/future/overview",
+                  "reference/modes/option-written/overview",
+                  "reference/modes/cfd/overview"
+                ]
+              },
+              {
+                "group": "On-chain",
+                "pages": [
+                  "reference/modes/pool-liquidity/overview",
+                  "reference/modes/lend-supply/overview",
+                  "reference/modes/lend-borrow/overview",
+                  "reference/modes/stake/overview"
+                ]
+              }
+            ]
+          },
+          {
+            "group": "Composer",
+            "pages": [
+              "reference/composer/overview",
+              "reference/composer/strategy-file",
+              "reference/composer/uses-inputs-rooms",
+              "reference/composer/tool-outputs",
+              {
+                "group": "Combinators",
+                "pages": [
+                  "reference/composer/groups/line",
+                  "reference/composer/groups/if",
+                  "reference/composer/groups/all",
+                  "reference/composer/groups/race",
+                  "reference/composer/groups/watch"
+                ]
+              },
+              {
+                "group": "Leaves",
+                "root": "reference/composer/blocks/overview",
+                "pages": [
+                  "reference/composer/blocks/wait",
+                  "reference/composer/blocks/let",
+                  "reference/composer/blocks/set",
+                  "reference/composer/blocks/call"
+                ]
+              },
+              "reference/composer/cel",
+              "reference/composer/system",
+              "reference/composer/types",
+              "reference/composer/protection",
+              "reference/composer/codes",
+              "reference/composer/runtime",
+              "reference/composer/deployments",
+              "reference/composer/missions",
+              "reference/composer/agent-channel"
+            ]
+          },
+          {
+            "group": "Wallet internals",
+            "pages": [
+              "reference/wallet/chain-types",
+              "reference/wallet/engines"
+            ]
+          },
+          {
+            "group": "The app",
+            "pages": [
+              "reference/app/screens"
+            ]
+          }
+        ],
+        "pages": []
+      },
+      {
+        "tab": "Project",
+        "groups": [
+          {
+            "group": "Project",
+            "pages": [
+              "project/roadmap",
+              "project/app-ui",
+              "project/thread-ui-plan",
+              "project/decisions",
+              "project/state-machine-checks",
+              "project/replaced-tables"
+            ]
+          }
+        ],
+        "pages": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,122 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="data">
+  <ResponseField name="kind" type={"\"data\""} required>
+    From a room: its newest list, or its error.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="room" type={"string"} required>
+    The room's name.
+  </ResponseField>
+  <ResponseField name="body" type={"any[]"}>
+    The room's newest-first list of items, index 0 the latest.
+  </ResponseField>
+  <ResponseField name="time" type={"integer"}>
+    Milliseconds since the epoch.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"}>
+    Milliseconds since the epoch, when it differs from time.
+  </ResponseField>
+  <ResponseField name="error" type={"object"}>
+    The thread's error, in place of body.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="message" type={"string"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="connection">
+  <ResponseField name="kind" type={"\"connection\""} required>
+    From a connection: a door answer, a scout tool call, or a mission event.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id.
+  </ResponseField>
+  <ResponseField name="connection" type={"string"} required>
+    The connection that carries this message (a trade connection, `scout`, or `mission`).
+  </ResponseField>
+  <ResponseField name="way" type={"\"in\""}>
+  </ResponseField>
+  <ResponseField name="time" type={"integer"}>
+    Milliseconds since the epoch.
+  </ResponseField>
+  <ResponseField name="body" type={"any"}>
+    The message body.
+  </ResponseField>
+  <ResponseField name="error" type={"object"}>
+    The thread's error, in place of body.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="message" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="code" type={"string"}>
+      </ResponseField>
+      <ResponseField name="ask" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="clock">
+  <ResponseField name="kind" type={"\"clock\""} required>
+    From a clock room: a tick.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="room" type={"string"} required>
+    The clock room, such as `clock.1s`.
+  </ResponseField>
+  <ResponseField name="time" type={"integer"} required>
+    The boundary the tick ended on.
+  </ResponseField>
+</Accordion>
+<Accordion title="scout_state">
+  <ResponseField name="kind" type={"\"scout_state\""} required>
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="scout_down" type={"boolean"} required>
+    Whether the scout is unavailable; the newest state is read at the start of each cycle.
+  </ResponseField>
+</Accordion>
+<Accordion title="deployment">
+  <ResponseField name="kind" type={"\"deployment\""} required>
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="state" type={"\"deployed\" | \"paused\" | \"winding_down\""} required>
+    The deployment's state; the newest state is read at the start of each cycle.
+  </ResponseField>
+</Accordion>
+<Accordion title="edit">
+  <ResponseField name="kind" type={"\"edit\""} required>
+    From the user, in the app: the same four tools, by hand.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="mission" type={"integer"} required>
+    The mission it acts in.
+  </ResponseField>
+  <ResponseField name="tool" type={"\"select\" | \"read\" | \"fill\" | \"set\""} required>
+    One of the four block tools.
+  </ResponseField>
+  <ResponseField name="input" type={"any"} required>
+    The tool's input.
+  </ResponseField>
+</Accordion>
+<Accordion title="venue_gone">
+  <ResponseField name="kind" type={"\"venue_gone\""} required>
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="gone" type={"object[]"} required>
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

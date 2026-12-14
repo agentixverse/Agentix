@@ -1,0 +1,57 @@
+[
+  {
+    "name": "one exploration starts, and a second never does",
+    "proves": [
+      "composer/missions.12",
+      "composer/missions.13"
+    ],
+    "strategy": {
+      "agentix": 2,
+      "name": "explore-once",
+      "directions": "One trade, then it winds itself down.",
+      "explore": "once",
+      "uses": {
+        "main": { "orb": "paper-net" }
+      },
+      "inputs": {
+        "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["paper:ETH", "paper:USDC"] },
+        "qty": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "deploy" },
+        "trigger": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "deploy" }
+      },
+      "tree": {
+        "id": "eo_0",
+        "kind": "line",
+        "title": "one trade",
+        "children": [
+          {
+            "id": "eo_buy",
+            "kind": "call",
+            "title": "buy",
+            "tags": ["entry"],
+            "tool": "main.trade",
+            "deadline": "1h",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "buy", "type": "market", "qty": { "cel": "qty" } } },
+            "as": "entry"
+          },
+          {
+            "id": "eo_stop",
+            "kind": "call",
+            "title": "stop",
+            "tags": ["stop"],
+            "tool": "main.trade",
+            "deadline": "1h",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "sell", "type": "stop_loss", "qty": { "cel": "entry.qty" }, "trigger_price": { "cel": "trigger" } } },
+            "as": "stop_ord"
+          },
+          {
+            "id": "eo_wait",
+            "kind": "wait",
+            "title": "wait stop",
+            "if": "stop_ord.state == 'filled'"
+          }
+        ]
+      }
+    },
+    "fits": true
+  }
+]

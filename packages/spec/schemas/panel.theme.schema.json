@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "panel.theme.schema.json",
+  "title": "panel.theme",
+  "description": "What the app sends a thread panel over its channel when the panel is ready and whenever the theme changes (reference/threads/panels, Theme).",
+  "type": "object",
+  "properties": {
+    "type": { "type": "string", "const": "theme" },
+    "theme": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["light", "dark"], "description": "What the app shows now. On System, what the system resolved to." },
+        "preference": { "type": "string", "enum": ["light", "dark", "system"], "description": "What you chose." },
+        "tokens": {
+          "type": "object",
+          "propertyNames": {
+            "enum": ["background", "foreground", "card", "card-foreground", "muted", "muted-foreground", "accent", "accent-foreground", "primary", "primary-foreground", "destructive", "border", "ring", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "radius", "font-sans", "font-mono"]
+          },
+          "additionalProperties": { "type": "string", "maxLength": 200 },
+          "description": "The app's colours and type, by name. Each becomes --agx-<name> on the panel's <html>."
+        }
+      },
+      "required": ["mode", "preference", "tokens"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["type", "theme"],
+  "additionalProperties": false
+}

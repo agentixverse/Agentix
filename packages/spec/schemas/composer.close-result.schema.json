@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.close-result.schema.json",
+  "title": "CloseResult",
+  "description": "Standardized output of `<orb>.close`.",
+  "type": "object",
+  "properties": {
+    "trade_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "const": "filled"
+    },
+    "price": {
+      "type": "number"
+    },
+    "qty": {
+      "type": "number"
+    },
+    "pnl_usd": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "slippage": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "trade_id",
+    "state",
+    "price",
+    "qty",
+    "pnl_usd",
+    "slippage",
+    "at"
+  ],
+  "additionalProperties": false
+}

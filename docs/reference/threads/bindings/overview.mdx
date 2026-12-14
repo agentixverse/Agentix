@@ -1,0 +1,56 @@
+---
+title: "Bindings"
+description: "What the host gives a thread. One binding per permission, each a module with its own spec."
+---
+
+<Note>**Settled, partly built.** Built today are `storage`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). `store` is built (build plan 6.2c), and the wallet is built (12.3a, 12.3e). [How to read the spec](/reference/conventions).</Note>
+
+Each permission in a thread's manifest is one binding: a module with its own spec, scoped to the thread's instance when its sandbox starts. The thread gets only what `permissions` asks for. The host chooses the impl behind each one.
+
+## Fields
+
+| Permission | Page | Gives |
+|---|---|---|
+| `storage::isolated` | [storage](/reference/threads/bindings/storage) | private storage for this instance |
+| `store` | [store](/reference/threads/bindings/store) | durable files of its own |
+| `secrets` | [secrets](/reference/threads/bindings/secrets) | a private, encrypted key-value store |
+| `journal:fills` | [fills](/reference/threads/bindings/fills) | what this orb's fills moved |
+| `wallet` | [wallet](/reference/threads/bindings/wallet) | a request to sign |
+| `agentix:trade` | [the composer](/concepts/composer) | asks the door to place an order. Granted only to the composer |
+
+A permission is written `journal:fills` in the manifest, and its module is `agentix:fills`.
+
+### Modules
+
+| Module | For | Live impl | Test impl |
+|---|---|---|---|
+| `agentix:bus` | the two verbs, `subscribe` and `call` | the host's router | the test's own router, with the threads the test names |
+| `agentix:thread` | a thread's side of the two verbs | [the kit](/reference/threads/kit/overview), over the bus | the same |
+| `agentix:trade` | [the composer](/concepts/composer) asking the door to place an order | each ask goes to [the door](/concepts/door), and the door calls the thread's `trade` tool | [the engine](/concepts/strategies#one-engine) fills it |
+| `agentix:agent` | [the composer](/concepts/composer) talking to the mission's scout | journal `block.*` entries and scout block-tool events | the test's scout channel |
+| `agentix:storage` | private state: a thread's, or the composer's commit | the host's database | memory |
+| `agentix:store` | a thread's durable files | the host's files, with a quota | read-only |
+| `agentix:fills` | what this orb's fills moved, read only | the journal | the test's own fills |
+| `agentix:secrets` | a thread's logins and keys, private to its instance (both orbs and data threads) | encrypted by the host | none |
+| `agentix:wallet` | signing, for a network thread whose custody is the wallet | the key store, only for an action the door admitted | none |
+
+### What runs in a sandbox
+
+| Kind | Runs as |
+|---|---|
+| A thread | JS, as a workerd worker, written against the kit |
+| A strategy | run by [the composer](/concepts/composer): one Rust program, built to WebAssembly, with the strategy handed to it as data |
+
+## Rules
+
+1. Each `permission` is one of the bindings above. A thread that didn't ask for one doesn't have it.
+2. A binding is scoped to the thread's instance when the sandbox starts. The sector, the instance and the rooms it may use are fixed inside the binding, and the thread can't change them. Secrets and isolated storage belong to the instance, for both orbs and data threads.
+3. The host picks the impl when it starts a sandbox.
+4. WebAssembly can call only the functions it is handed. The composer reaches nothing but its bindings.
+5. Nothing a user or an agent writes runs as a program.
+6. A thread can never reach the user's own machine or local network outside dev mode, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
+
+## See also
+
+- [The manifest](/reference/threads/manifest)
+- [Hosts](/reference/threads/hosts)

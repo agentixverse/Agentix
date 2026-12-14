@@ -1,0 +1,63 @@
+---
+title: "Rooms and tools"
+description: "Why data moves as messages in rooms and answers from tools, what the design costs, and what it copies."
+---
+
+<Note>**Settled, partly built.** The message as a list, newest first, in a fixed envelope, replaced whole, with no item ids or gaps, is decided 2026-11-14, corrected 2026-11-15, and built in build plan 6.7e. [How to read the spec](/reference/conventions).</Note>
+
+**The host is the government. Threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top. The facts of the roads are in [rooms](/reference/threads/rooms/overview) and [tools](/reference/threads/tools/overview).
+
+## Why
+
+A room works the way a bank's closing statement does. The newest one is the whole account as of its date, so a reader needs nothing older to read it. So a room's message is a list, newest first, in a fixed envelope, and each new message replaces the last list whole. A reader takes in each message once, and nothing it reads can have a part missing.
+
+Index 0 is the latest, index 1 the one before, so `sol.body[1].close` reads the bar before the newest. A listener names how many items it needs, and gets what the thread publishes. A room that needs a longer past declares a `history` tool. That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
+
+## Why a message has two times
+
+A message's `visible_at` is when the thread could first know it. A replay hands messages over in this order, so a test can't see the future.
+
+## A thread broadcasts, and listeners consume
+
+**The host doesn't poll a thread for news.** A thread whose venue pushes publishes at once. Any other listens to a clock room, reads its venue, and publishes. How it gets the news is its own business.
+
+- **The host says which rooms have listeners.** A venue with thousands of pairs publishes only the rooms somebody joined.
+- **A venue that pushes keeps its thread awake,** so it runs as a Durable Object with `preventEviction`.
+- **A thread answers quickly when a clock message arrives,** and does the reading afterwards, so a slow venue doesn't delay its next message.
+- **A statement is a room like any other.** Its lines can repeat from one statement to the next, and Agentix records each once. Its `as_of` is no later than when the read began, so one read before a fill is never compared with the record after it.
+- **Silence is noticed.** A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+- **The door's sweep still asks** about anything in flight that has gone quiet.
+
+## Seeing it
+
+Every room shows its rate and every listener its lag, so you can watch data move and see a jam where it forms.
+
+## Costs
+
+| Cost | Handled by |
+|---|---|
+| A listener is handed a message it already has | [rooms](/reference/threads/rooms/overview#rules) rule 3: a repeat does nothing |
+| One listener can't lengthen a room's message, since a list has one length in the schema | [rooms](/reference/threads/rooms/overview#rules) rule 4 |
+| A listener away a long time sees only the newest message | rules 4 and 6: the past is the `history` tool |
+| A thread could send a body that doesn't fit | rule 8 |
+| 50 coins × 4 indicators is 200 calls a bar | [tools](/reference/threads/tools/overview#rules) rule 3: one call |
+| A tool that can't answer, or a room whose venue is down | [one error shape](/reference/threads/errors) |
+| A room with no list in its shape and no `history` tool holds only its newest body | rules 4 and 10 |
+| A thread could send a wrong value that fits the schema | ⚠️ Open. The host can't know the true price. Trusting what you install is the model |
+| The bytes of long lists on busy rooms | ⚠️ Open. Not measured |
+| A thread holding a venue's socket open | ⚠️ Open. workerd allows it; nobody has tried it |
+
+## What it copies
+
+| System | Taken from it |
+|---|---|
+| A bank's closing statement | the newest statement is the whole account at its date, and the past is asked for |
+| workerd and Cloudflare bindings | a module with an impl behind it, scoped when the worker starts. KV, D1 and Queues are bindings with an impl behind them. Agentix writes its own impls, so it runs its own small Cloudflare on your machine |
+| kdb+/tick, banks' market data | a feed handler publishes to a ticker plant that fans out; history lives on disk. The market thread is the feed handler, the bus the ticker plant, its store the history |
+| NATS, MQTT | named subjects, the newest value kept on a subject, and permissions per subject |
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [Tools](/reference/threads/tools/overview)
+- [Bindings](/reference/threads/bindings/overview)

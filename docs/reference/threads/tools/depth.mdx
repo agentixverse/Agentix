@@ -1,0 +1,51 @@
+---
+title: "depth"
+description: "The order book of one list, now."
+---
+
+import Input from "/snippets/schema/tool.depth.input.mdx";
+import Output from "/snippets/schema/tool.depth.output.mdx";
+
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+
+`depth` answers the order book of one [list of assets](/reference/threads/assets), now.
+
+## Schema
+
+```ts
+call("binance.depth", { assets })   // the order book, now
+```
+
+{/* schema: tool.depth.output.json */}
+```json Two levels a side
+{ "bids": [["3117.20", "1.5"], ["3117.10", "4.2"]], "asks": [["3117.30", "0.8"], ["3117.40", "2.5"]], "as_of": 1793106000000, "simulated": true }
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.depth.input.json` and `tool.depth.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. Best price first on each side.
+2. Prices and sizes are the same strings as a quote.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.depth`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [Depth room](/reference/threads/rooms/depth)
