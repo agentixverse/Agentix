@@ -33,6 +33,32 @@ import type {
 } from "./types";
 
 type View = "home" | "composer" | "board" | "orbs" | "journal" | "threads" | "guards";
+
+/** Every page has a real URL, so back, forward, reload and shared links all work. */
+const PATH: Record<Exclude<View, "composer">, string> = {
+  home: "/",
+  board: "/strategies",
+  orbs: "/orbs",
+  journal: "/journal",
+  threads: "/threads",
+  guards: "/guardrails",
+};
+
+type Route = { view: View; strategyId?: number; orbId?: string; draft?: boolean };
+
+function parseRoute(path: string): Route {
+  const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
+  const [a, b] = parts;
+  if (!a) return { view: "home" };
+  if (a === "strategies") return b && /^\d+$/.test(b) ? { view: "composer", strategyId: Number(b) } : { view: "board" };
+  if (a === "new") return { view: "composer" };
+  if (a === "draft") return { view: "composer", draft: true };
+  if (a === "orbs") return b ? { view: "orbs", orbId: decodeURIComponent(b) } : { view: "orbs" };
+  if (a === "journal") return { view: "journal" };
+  if (a === "threads") return { view: "threads" };
+  if (a === "guardrails") return { view: "guards" };
+  return { view: "home" };
+}
 type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
 const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
@@ -40,7 +66,22 @@ const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "w
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [view, setView] = useState<View>("home");
+  const [path, setPath] = useState(() => window.location.pathname);
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const navigate = useCallback((to: string, replace = false) => {
+    if (to !== window.location.pathname) {
+      if (replace) window.history.replaceState(null, "", to);
+      else window.history.pushState(null, "", to);
+    }
+    setPath(to);
+    window.scrollTo({ top: 0 });
+  }, []);
+  const route = useMemo(() => parseRoute(path), [path]);
+  const view = route.view;
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -288,7 +329,7 @@ export function App() {
       setSaveState(opts.saved ? "saved" : "unsaved");
       setChat([]);
       undoStack.current = [];
-      setView("composer");
+      navigate(opts.saved ? `/strategies/${opts.saved.id}` : "/draft");
       if (opts.tested) {
         testSeq.current++;
         setBacktest(opts.tested);
@@ -300,8 +341,20 @@ export function App() {
         if (!opts.noReplay) void replay(s, days, opts.pool);
       }
     },
-    [days, replay],
+    [days, replay, navigate],
   );
+
+  // A strategy URL opened directly (reload, shared link, back button): load that strategy.
+  useEffect(() => {
+    if (!boot) return;
+    if (route.strategyId !== undefined && route.strategyId !== savedId) {
+      const sv = saved.find((x) => x.id === route.strategyId);
+      if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
+      else navigate(PATH.board, true);
+    } else if (route.draft && !strategy) {
+      navigate("/new", true);
+    }
+  }, [boot, route, savedId, saved, strategy, open, navigate]);
 
   const newStrategy = () => {
     setStrategy(null);
@@ -309,7 +362,7 @@ export function App() {
     setBacktest(null);
     setSavedId(null);
     setVersionId(null);
-    setView("composer");
+    navigate("/new");
   };
 
   const handleBuild = async (prompt: string) => {
@@ -397,6 +450,7 @@ export function App() {
       setVersionId(res.strategy.versionId);
       setSaved((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
       setSaveState("saved");
+      if (window.location.pathname === "/draft") navigate(`/strategies/${res.strategy.id}`, true);
     } catch (err) {
       setSaveState("unsaved");
       say(err instanceof Error ? err.message : "Could not save", true);
@@ -421,7 +475,10 @@ export function App() {
     }
     setShowStart(false);
     // A first deploy makes the container; from now on edits and runs land in it.
-    if (dep.strategyId !== undefined) setSavedId(dep.strategyId);
+    if (dep.strategyId !== undefined) {
+      setSavedId(dep.strategyId);
+      if (window.location.pathname === "/draft") navigate(`/strategies/${dep.strategyId}`, true);
+    }
     if (dep.versionId !== undefined) setVersionId(dep.versionId);
     setSaveState("saved");
     api.strategies().then((r) => setSaved(r.strategies)).catch(() => undefined);
@@ -493,7 +550,7 @@ export function App() {
   const insights: Insight[] = (() => {
     const out: Insight[] = [];
     const now = Date.now();
-    if (stopped) out.push({ key: "kill", title: "The kill switch is on", body: "No new buys until you turn it off in Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
+    if (stopped) out.push({ key: "kill", title: "The kill switch is on", body: "No new buys until you turn it off in Guardrails.", action: { label: "Guardrails", run: () => navigate(PATH.guards) } });
     for (const h of homeStrategies) {
       const r = replays[h.strategy.name];
       const name = strategyTitle(h.strategy);
@@ -509,7 +566,7 @@ export function App() {
       }
     }
     const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
-    if (refused > 0) out.push({ key: `refused:${refused}`, title: `Guardrails blocked ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each one and its reason is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `Guardrails blocked ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each one and its reason is in the Journal.", action: { label: "Journal", run: () => navigate(PATH.journal) } });
     return out.filter((i) => !dismissed.includes(i.key));
   })();
 
@@ -550,10 +607,14 @@ export function App() {
         {dock.map(({ id, label, Icon, count, alert }) => {
           const on = view === id;
           return (
-            <button
+            <a
               key={id}
-              type="button"
-              onClick={() => setView(id)}
+              href={PATH[id as Exclude<View, "composer">]}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                navigate(PATH[id as Exclude<View, "composer">]);
+              }}
               aria-label={label}
               aria-current={on ? "page" : undefined}
               className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
@@ -569,7 +630,7 @@ export function App() {
               <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
                 {label}
               </span>
-            </button>
+            </a>
           );
         })}
         <div className="mx-0.5 h-5 w-px bg-black/10 lg:mx-0 lg:my-0.5 lg:h-px lg:w-5" />
@@ -587,7 +648,7 @@ export function App() {
       </nav>
 
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
-        {/* Top bar: where you are, what is live, and the way back to the open strategy */}
+        {/* Top bar: the Agentix mark and the sector */}
         <header className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
           <SectorSelector
             sectors={boot?.sectors ?? []}
@@ -595,43 +656,23 @@ export function App() {
             onSelect={async (id) => {
               applyBoot(await api.selectSector(id));
               await loadJournal();
-              setView("home");
+              navigate(PATH.home);
             }}
             onCreate={async (name) => {
               const { sector } = await api.createSector(name);
               applyBoot(await api.selectSector(sector.id));
               await loadJournal();
-              setView("home");
+              navigate(PATH.home);
               say(`${sector.name} is ready, with its own paper orb.`);
             }}
           />
-          <div className="flex shrink-0 items-center gap-1">
-            {strategy && graph && view !== "composer" && (
-              <button type="button" onClick={() => setView("composer")} className="h-8 max-w-[220px] truncate rounded-[9px] px-2.5 text-[var(--agx-ink)] hover:bg-white/70" title="Back to the open strategy">
-                Open: {strategyTitle(strategy)} ›
-              </button>
-            )}
-            <button type="button" onClick={() => setView("board")} className="h-8 rounded-[9px] px-2.5 tabular-nums text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
-              {active.length} running
-            </button>
-            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "Receiving live updates" : "Connection lost. Reconnecting…"}>
-              {connected ? "Live" : "Reconnecting…"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setView("guards")}
-              className={`h-8 rounded-[9px] px-2.5 font-medium ${stopped ? "bg-[var(--agx-negative-soft)] text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-negative)]"}`}
-            >
-              {stopped ? "Kill switch on" : "Kill switch"}
-            </button>
-          </div>
         </header>
         {stopped && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-negative-soft)] px-3.5 py-2 text-[13px] text-[var(--agx-negative)]">
             <span className="inline-flex items-center gap-2">
               <OctagonX className="h-4 w-4" /> The kill switch is on. No new buys until you turn it off.
             </span>
-            <button type="button" onClick={() => setView("guards")} className="h-7 rounded-[8px] bg-white/70 px-3 text-[12.5px] font-medium text-[var(--agx-ink)] hover:bg-white">
+            <button type="button" onClick={() => navigate(PATH.guards)} className="h-7 rounded-[8px] bg-white/70 px-3 text-[12.5px] font-medium text-[var(--agx-ink)] hover:bg-white">
               Open Guardrails
             </button>
           </div>
@@ -651,7 +692,7 @@ export function App() {
 
         <div
           key={view}
-          className="agx-page"
+          className={`agx-page ${view === "home" ? "" : "px-1 sm:px-3 lg:px-6"}`}
           onAnimationEnd={(e) => {
             if (e.target === e.currentTarget) e.currentTarget.classList.add("agx-page-done");
           }}
@@ -690,7 +731,7 @@ export function App() {
             journal={journal}
             onBuild={handleBuild}
             onOpen={openHome}
-            onGo={(v) => setView(v)}
+            onGo={(v) => navigate(PATH[v])}
             onChangeDays={setDays}
           />
         )}
@@ -768,6 +809,8 @@ export function App() {
 
         {view === "orbs" && (
           <OrbsPage
+            openId={route.orbId ?? null}
+            onOpenOrb={(id) => navigate(id ? `/orbs/${encodeURIComponent(id)}` : PATH.orbs)}
             orbs={orbs}
             deployments={active}
             threads={boot?.threads ?? []}

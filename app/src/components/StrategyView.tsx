@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, Plus, RefreshCw, Sparkles, Square } from "lucide-react";
+import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, Plus, RefreshCw, Sparkles, Square } from "lucide-react";
 import type { AgentixStrategyFile, BacktestFill, BacktestResponse, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { baseSymbolOf, strategyTitle } from "../lib/plain";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
@@ -74,18 +74,18 @@ export function StrategyView(props: StrategyViewProps) {
   return (
     <div>
       {/* One slim bar, like the agentix-full builder */}
-      <div className="flex h-11 items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-[13.5px]">
-          <span className="text-[var(--agx-ink-3)]">Composer</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
-          <h1 className="truncate font-medium text-[var(--agx-ink)]" title={graph.directions || strategy.directions}>
+      <div className="flex min-h-14 items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[22px] leading-tight tracking-[-0.02em] text-[var(--agx-ink)]" title={graph.directions || strategy.directions}>
             {strategyTitle(strategy)}
           </h1>
-          <SaveStatus deployment={deployment} saveState={saveState} versionId={props.versionId} onSave={props.onSave} />
+          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-[var(--agx-ink-3)]">
+            <SaveStatus deployment={deployment} saveState={saveState} versionId={props.versionId} onSave={props.onSave} />
+            <span className="hidden md:inline">
+              {props.backtesting ? "· Replaying…" : props.backtestAt ? `· Replayed ${timeAgo(props.backtestAt, now)}` : ""}
+            </span>
+          </p>
         </div>
-        <span className="hidden text-[11.5px] text-[var(--agx-ink-3)] md:inline">
-          {props.backtesting ? "Replaying…" : props.backtestAt ? `Replayed ${timeAgo(props.backtestAt, now)}` : ""}
-        </span>
         <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
         <IconButton label="Replay" onClick={props.onReplay} disabled={props.backtesting}>
           <RefreshCw className={`h-4 w-4 ${props.backtesting ? "animate-spin" : ""}`} />
@@ -121,7 +121,7 @@ export function StrategyView(props: StrategyViewProps) {
 
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div className="relative h-[440px] overflow-hidden rounded-[20px] bg-white/25 lg:h-[calc(100vh-120px)] lg:min-h-[460px]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" }}>
+        <div className="relative h-[440px] overflow-hidden rounded-[20px] bg-white/25 lg:h-[calc(100vh-160px)] lg:min-h-[460px]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" }}>
           {canvas === "tree" ? (
             <TreeCanvas strategy={strategy} backtest={backtest} />
           ) : (
@@ -141,7 +141,7 @@ export function StrategyView(props: StrategyViewProps) {
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-120px)] lg:min-h-[460px]">
+          <aside className="agx-tile flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
             <div className="mb-3">
               <Segmented
                 value={tab}
@@ -165,13 +165,13 @@ export function StrategyView(props: StrategyViewProps) {
 }
 
 function SaveStatus({ deployment, saveState, versionId, onSave }: { deployment: Deployment | null; saveState: SaveState; versionId: number | null; onSave: () => void }) {
-  if (deployment && ["live", "running"].includes(deployment.status)) return <span className="shrink-0 text-[12.5px] text-[var(--agx-ink-2)]">· Running on paper</span>;
-  if (deployment?.status === "paused") return <span className="shrink-0 text-[12.5px] text-[var(--agx-warning)]">· Paused</span>;
-  if (saveState === "saving") return <span className="shrink-0 text-[12.5px] text-[var(--agx-ink-3)]">· Saving…</span>;
-  if (saveState === "saved") return <span className="shrink-0 text-[12.5px] text-[var(--agx-ink-3)]">· Saved{versionId ? ` v${versionId}` : ""}</span>;
+  if (deployment && ["live", "running"].includes(deployment.status)) return <span className="shrink-0 text-[var(--agx-ink-2)]">Running on paper</span>;
+  if (deployment?.status === "paused") return <span className="shrink-0 text-[var(--agx-warning)]">Paused</span>;
+  if (saveState === "saving") return <span className="shrink-0">Saving…</span>;
+  if (saveState === "saved") return <span className="shrink-0">Saved{versionId ? ` · v${versionId}` : ""}</span>;
   return (
-    <button type="button" onClick={onSave} className="shrink-0 text-[12.5px] text-[var(--agx-warning)] hover:underline" title="Save a version (⌘S)">
-      · Unsaved · Save ⌘S
+    <button type="button" onClick={onSave} className="shrink-0 text-[var(--agx-warning)] hover:underline" title="Save a version (⌘S)">
+      Not saved · Save ⌘S
     </button>
   );
 }

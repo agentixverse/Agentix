@@ -3,9 +3,11 @@ import { AlertTriangle, ArrowLeft, Check, GitCommitHorizontal, Loader2, Pause, P
 import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
-import { PageTitle, timeAgo, useNow } from "./ui";
+import { PageTitle, Pill, timeAgo, useNow } from "./ui";
 
 type Props = {
+  openId: string | null;
+  onOpenOrb: (id: string | null) => void;
   orbs: PaperOrb[];
   deployments: Deployment[];
   threads: ThreadStatus[];
@@ -39,32 +41,29 @@ function threadWords(t: ThreadStatus | undefined): string {
  * An orb is one account, run by one network thread for life; strategies trade on it.
  */
 export function OrbsPage(props: Props) {
-  const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const orb = props.orbs.find((o) => o.id === openId);
+  const orb = props.orbs.find((o) => o.id === props.openId);
 
-  if (orb) return <OrbView o={orb} index={props.orbs.indexOf(orb)} onBack={() => setOpenId(null)} {...props} />;
+  if (orb) return <OrbView o={orb} index={props.orbs.indexOf(orb)} onBack={() => props.onOpenOrb(null)} {...props} />;
 
   return (
     <div className="space-y-5">
-      <PageTitle title="Orbs" sub="Each orb is a paper account run by one thread. Strategies trade from its balance." />
+      <PageTitle
+        title="Orbs"
+        sub="Each orb is a paper account run by one thread. Strategies trade from its balance."
+        right={
+          !creating ? (
+            <Pill dark onClick={() => setCreating(true)}>
+              <Plus className="h-3.5 w-3.5" /> Create orb
+            </Pill>
+          ) : undefined
+        }
+      />
       {creating && <NewOrbForm threads={props.threads.filter((t) => t.kind === "network")} count={props.orbs.length} onCreate={props.onCreate} onDone={() => setCreating(false)} />}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {props.orbs.map((o, i) => (
-          <OrbCard key={o.id} o={o} index={i} lanes={props.deployments.filter((d) => d.orbId === o.id)} thread={props.threads.find((t) => t.name === o.thread)} halted={props.kills.some((k) => k.scope !== "orb" || k.orbId === o.id)} onOpen={() => setOpenId(o.id)} />
+          <OrbCard key={o.id} o={o} index={i} lanes={props.deployments.filter((d) => d.orbId === o.id)} thread={props.threads.find((t) => t.name === o.thread)} halted={props.kills.some((k) => k.scope !== "orb" || k.orbId === o.id)} onOpen={() => props.onOpenOrb(o.id)} />
         ))}
-        {!creating && (
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-black/15 text-[13px] text-[var(--agx-ink-2)] transition-colors hover:border-black/30 hover:bg-white/40 hover:text-[var(--agx-ink)]"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80">
-              <Plus className="h-4 w-4" />
-            </span>
-            New orb
-          </button>
-        )}
       </div>
     </div>
   );
