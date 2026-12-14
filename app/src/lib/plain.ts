@@ -1,0 +1,108 @@
+// Plain-language helpers: turn strategy files, fields and journal rows into words a newcomer reads.
+import type { AgentixStrategyFile, EditableField, JournalEntry, SignalNodeData, VisualGraph } from "../types";
+
+const HOUR_MS = 3_600_000;
+
+export function strategyTitle(strategy: Pick<AgentixStrategyFile, "name"> | null | undefined): string {
+  if (!strategy) return "New strategy";
+  return strategy.name
+    .split("-")
+    .filter(Boolean)
+    .map((w) => (w.length <= 3 && /^[a-z]+$/.test(w) && !["dip", "the", "and"].includes(w) ? w.toUpperCase() : w[0]!.toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
+export function signalOf(graph: VisualGraph | null | undefined): SignalNodeData | undefined {
+  return graph?.nodes.find((n) => n.kind === "signal")?.data as SignalNodeData | undefined;
+}
+
+export function baseSymbolOf(graph: VisualGraph | null | undefined): string {
+  const label = signalOf(graph)?.pairLabel;
+  return label?.split("/")[0]?.trim() || "SOL";
+}
+
+/** Fields stored in milliseconds are shown and edited in hours. */
+export function displayField(field: EditableField): { value: number | string; unit: string; step: number; min?: number; max?: number } {
+  if (field.unit === "ms" && typeof field.value === "number") {
+    return {
+      value: Math.round((field.value / HOUR_MS) * 10) / 10,
+      unit: "h",
+      step: 1,
+      min: field.min !== undefined ? Math.max(1, Math.round(field.min / HOUR_MS)) : 1,
+      max: field.max !== undefined ? Math.round(field.max / HOUR_MS) : undefined,
+    };
+  }
+  return { value: field.value, unit: unitLabel(field.unit), step: field.step ?? 1, min: field.min, max: field.max };
+}
+
+export function toStoredValue(field: EditableField, shown: number): number {
+  if (field.unit === "ms") return Math.round(shown * HOUR_MS);
+  return field.type === "integer" ? Math.round(shown) : shown;
+}
+
+function unitLabel(unit?: string): string {
+  if (!unit) return "";
+  if (unit === "USD") return "$";
+  if (unit === "bars") return "candles";
+  return unit;
+}
+
+export function formatFieldValue(field: EditableField): string {
+  const d = displayField(field);
+  if (d.unit === "$") return `$${Number(d.value).toLocaleString("en-US")}`;
+  if (d.unit === "%") return `${d.value}%`;
+  if (d.unit === "h") return `${d.value}h`;
+  return d.unit ? `${d.value} ${d.unit}` : String(d.value);
+}
+
+/** Friendly words for the labels the strategy compiler emits. */
+export function fieldLabel(field: EditableField): string {
+  const map: Record<string, string> = {
+    order_usd: "Amount",
+    stop_loss_pct: "Stop",
+    take_profit_pct: "Take profit",
+    max_hold_ms: "Sell after",
+  };
+  return map[field.inputKey] ?? field.label;
+}
+
+export function intervalWords(interval?: string): string {
+  switch (interval) {
+    case "1m":
+      return "1-minute candles";
+    case "5m":
+      return "5-minute candles";
+    case "15m":
+      return "15-minute candles";
+    case "1h":
+      return "hourly candles";
+    case "4h":
+      return "4-hour candles";
+    case "1d":
+      return "daily candles";
+    default:
+      return interval ? `${interval} candles` : "candles";
+  }
+}
+
+export function journalSentence(entry: JournalEntry): string {
+  if (entry.summary) return entry.summary;
+  const words = entry.type.replace(/[._]/g, " ");
+  return words[0]!.toUpperCase() + words.slice(1);
+}
+
+export function symbolOf(asset: string | undefined): string {
+  if (!asset) return "";
+  return (asset.split(":").pop() ?? asset).toUpperCase();
+}
+
+export function checkEveryWords(explore: AgentixStrategyFile["explore"]): string {
+  if (!explore) return "When prices change";
+  if (explore === "once") return "Once";
+  const every = explore.every;
+  const m = /^(\d+)([smhd])$/.exec(every);
+  if (!m) return `Every ${every}`;
+  const n = Number(m[1]);
+  const unit = { s: "second", m: "minute", h: "hour", d: "day" }[m[2] as "s" | "m" | "h" | "d"];
+  return n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
+}

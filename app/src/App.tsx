@@ -1,35 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  BookmarkPlus,
-  BookOpen,
-  Code2,
-  Cpu,
-  Download,
-  FolderClock,
-  Home,
-  Lightbulb,
-  Plus,
-  RefreshCw,
-  Rocket,
-  ShieldAlert,
-  Sparkles,
-  Wallet,
-  X,
-} from "lucide-react";
+import { AlertTriangle, Boxes, FolderClock, Home, OctagonX, Plus, Rocket, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
+import { BuildHome, type BuildPhase } from "./components/BuildHome";
+import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
-import { DeploymentsPanel } from "./components/DeploymentsPanel";
-import { GuardrailsPanel } from "./components/GuardrailsPanel";
-import { JournalPanel } from "./components/JournalPanel";
-import { MetricsDeck } from "./components/MetricsDeck";
-import { NewIdeaPanel } from "./components/NewIdeaPanel";
-import { PaperWalletPanel } from "./components/PaperWalletPanel";
+import { GuardrailsPage, RuntimePage, ThreadsPage, VersionsPage } from "./components/Pages";
 import { ReportSheet } from "./components/ReportSheet";
-import { StrategyFlowCanvas } from "./components/StrategyFlowCanvas";
-import { StrategyHistoryPanel } from "./components/StrategyHistoryPanel";
-import { ThreadsPanel } from "./components/ThreadsPanel";
+import { StartDialog } from "./components/StartDialog";
+import { StrategyView, type SaveState } from "./components/StrategyView";
+import { checkEveryWords, signalOf, strategyTitle } from "./lib/plain";
 import type {
   AgentixStrategyFile,
   BacktestFill,
@@ -37,922 +16,563 @@ import type {
   BootstrapResponse,
   CheckStrategyResult,
   Deployment,
-  Draft,
   JournalEntry,
   KillSwitch,
   PaperOrb,
   ReportTab,
   SavedStrategyRecord,
-  SignalNodeData,
   StrategyTemplate,
   SweepRow,
   TimeHorizonDays,
-  TradeExplanation,
   VisualGraph,
 } from "./types";
-import { formatUsd } from "./utils/format";
 
-type PrimaryView = "composer" | "history" | "wallet" | "runtime" | "threads" | "guards" | "journal";
+type View = "composer" | "versions" | "runtime" | "threads" | "guards";
+type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
-function titleFromStrategy(strategy: AgentixStrategyFile | null, graph: VisualGraph | null): string {
-  if (!strategy) return "Agentix Studio";
-  const sig = graph?.nodes.find((n) => n.kind === "signal")?.data as SignalNodeData | undefined;
-  const cleanName = strategy.name
-    .split("-")
-    .map((w) => (w.length <= 3 ? w.toUpperCase() : w[0]!.toUpperCase() + w.slice(1)))
-    .join(" ");
-  if (sig?.pairLabel && !cleanName.toUpperCase().includes(sig.pairLabel.split("/")[0]?.trim() ?? "")) {
-    return `${sig.pairLabel.split("/")[0]?.trim()} · ${cleanName}`;
-  }
-  return cleanName;
-}
+const ACTIVE = ["live", "running", "paused", "awaiting_approval", "winding_down"];
 
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [view, setView] = useState<View>("composer");
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [connected, setConnected] = useState(false);
 
-  // Active navigation & overlays
-  const [view, setView] = useState<PrimaryView>("composer");
-  const [showBuildModal, setShowBuildModal] = useState(false);
-  const [showCodeModal, setShowCodeModal] = useState(false);
-  const [reportTab, setReportTab] = useState<ReportTab | null>(null);
-  const [showInsights, setShowInsights] = useState(true);
-
-  // Composer strategy state
+  // The strategy on the Composer
   const [strategy, setStrategy] = useState<AgentixStrategyFile | null>(null);
-  const [visualGraph, setVisualGraph] = useState<VisualGraph | null>(null);
+  const [graph, setGraph] = useState<VisualGraph | null>(null);
   const [check, setCheck] = useState<CheckStrategyResult | null>(null);
+  const [poolAddress, setPoolAddress] = useState<string | undefined>();
   const [days, setDays] = useState<TimeHorizonDays>(30);
-  const [poolAddress, setPoolAddress] = useState<string | undefined>(undefined);
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const [versionId, setVersionId] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>("unsaved");
 
-  // Authoring & Replay state (guarded against stale overlapping responses)
-  const [authoring, setAuthoring] = useState(false);
-  const [authorSteps, setAuthorSteps] = useState<string[]>([]);
-  const [authorError, setAuthorError] = useState<string | null>(null);
-  const [patching, setPatching] = useState(false);
-  const [backtesting, setBacktesting] = useState(false);
+  // Replay
   const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
-  const [bannerError, setBannerError] = useState<string | null>(null);
-  const [bannerNotice, setBannerNotice] = useState<string | null>(null);
-  const replaySeqRef = useRef(0);
+  const [backtestAt, setBacktestAt] = useState<number | null>(null);
+  const [backtesting, setBacktesting] = useState(false);
+  const [backtestError, setBacktestError] = useState<string | null>(null);
+  const [patching, setPatching] = useState(false);
+  const testSeq = useRef(0);
 
-  // Selected fill & deterministic trade explanation
-  const [selectedFill, setSelectedFill] = useState<BacktestFill | null>(null);
-  const [fillExplanation, setFillExplanation] = useState<TradeExplanation | null>(null);
-  const [explainingFill, setExplainingFill] = useState(false);
+  // Build + Ask AI
+  const [buildPhase, setBuildPhase] = useState<BuildPhase>("idle");
+  const [buildError, setBuildError] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+  const undoStack = useRef<Snapshot[]>([]);
+  const msgId = useRef(0);
 
-  // Strategy History (SQLite revisions + local session drafts — strictly separate from Journal)
-  const [savedStrategies, setSavedStrategies] = useState<SavedStrategyRecord[]>([]);
-  const [sessionDrafts, setSessionDrafts] = useState<Draft[]>([]);
-  const [savingRevision, setSavingRevision] = useState(false);
-
-  // Live Paper Orb, Deployments, Kills, Journal & SSE
+  // Runtime state from the host
   const [orbs, setOrbs] = useState<PaperOrb[]>([]);
-  const [activeOrbId, setActiveOrbId] = useState<string>("");
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [kills, setKills] = useState<KillSwitch[]>([]);
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
-  const [journalHasMore, setJournalHasMore] = useState(false);
-  const [journalNextBefore, setJournalNextBefore] = useState<number | undefined>(undefined);
-  const [loadingJournal, setLoadingJournal] = useState(false);
-  const [loadingMoreJournal, setLoadingMoreJournal] = useState(false);
-  const [sseConnected, setSseConnected] = useState(false);
+  const [saved, setSaved] = useState<SavedStrategyRecord[]>([]);
+  const [journal, setJournal] = useState<JournalEntry[]>([]);
 
-  const activeOrb = useMemo(
-    () => orbs.find((o) => o.id === activeOrbId) ?? orbs[0] ?? null,
-    [orbs, activeOrbId],
+  // Overlays
+  const [showStart, setShowStart] = useState(false);
+  const [reportTab, setReportTab] = useState<ReportTab | null>(null);
+  const [showCode, setShowCode] = useState(false);
+
+  const orb = useMemo(() => orbs.find((o) => o.id === boot?.defaultOrbId) ?? orbs[0] ?? null, [orbs, boot]);
+  const active = useMemo(() => deployments.filter((d) => ACTIVE.includes(d.status)), [deployments]);
+  const thisDeployment = useMemo(
+    () => (strategy ? active.find((d) => (d.strategyName ?? d.name) === strategy.name) ?? null : null),
+    [active, strategy],
   );
+  const stopped = kills.length > 0;
 
-  const signalData = useMemo(
-    () => visualGraph?.nodes.find((n) => n.kind === "signal")?.data as SignalNodeData | undefined,
-    [visualGraph],
-  );
+  const upsertDeployment = useCallback((dep: Deployment) => {
+    setDeployments((prev) => [dep, ...prev.filter((d) => d.id !== dep.id)]);
+  }, []);
 
-  const defaultPair: [string, string] = useMemo(() => {
-    const p = signalData?.pair;
-    if (Array.isArray(p) && p.length === 2 && p[0] && p[1]) return [p[0], p[1]];
-    return ["spl:sol", "spl:usdc"];
-  }, [signalData]);
+  const say = (text: string, bad = false) => setNotice({ text, bad });
 
-  const defaultBaseSymbol = useMemo(() => {
-    const raw = signalData?.pairLabel?.split("/")[0]?.trim();
-    if (raw) return raw;
-    return defaultPair[0].split(":").pop()?.toUpperCase() ?? "SOL";
-  }, [signalData, defaultPair]);
-
-  const matchingDeployment = useMemo(() => {
-    if (!strategy) return null;
-    return (
-      deployments.find(
-        (d) =>
-          (d.strategyName === strategy.name || d.name === strategy.name) &&
-          (!activeOrb || String(d.orbId) === String(activeOrb.id)) &&
-          d.status !== "stopped",
-      ) ?? null
-    );
-  }, [deployments, strategy, activeOrb]);
-
-  // Run historical Studio backtest with race-free sequence guard
-  const runBacktest = useCallback(
-    async (
-      targetStrategy: AgentixStrategyFile,
-      horizon: TimeHorizonDays,
-      poolAddr?: string,
-    ) => {
-      const seq = ++replaySeqRef.current;
-      setBacktesting(true);
-      setBannerError(null);
-      try {
-        const res = await api.backtest({
-          strategy: targetStrategy,
-          days: horizon,
-          capitalUsdc: 10_000,
-          feeBps: 30,
-          slippageBps: 10,
-          sweep: true,
-          ...(poolAddr ? { poolAddress: poolAddr } : {}),
-        });
-        if (seq !== replaySeqRef.current) return;
-        setBacktest(res);
-        setSelectedFill(null);
-        setFillExplanation(null);
-      } catch (err) {
-        if (seq !== replaySeqRef.current) return;
-        setBannerError(err instanceof Error ? err.message : "Historical replay failed");
-      } finally {
-        if (seq === replaySeqRef.current) setBacktesting(false);
-      }
-    },
-    [],
-  );
-
-  const loadJournal = useCallback(async () => {
-    setLoadingJournal(true);
+  const replay = useCallback(async (s: AgentixStrategyFile, horizon: TimeHorizonDays, pool?: string) => {
+    const seq = ++testSeq.current;
+    setBacktesting(true);
+    setBacktestError(null);
     try {
-      const res = await api.journal(80);
-      setJournalEntries(res.entries ?? []);
-      setJournalHasMore(Boolean(res.hasMore));
-      setJournalNextBefore(res.nextBefore);
-    } catch {
-      // ignore transient error
+      const res = await api.backtest({ strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: true, ...(pool ? { poolAddress: pool } : {}) });
+      if (seq === testSeq.current) {
+        setBacktest(res);
+        setBacktestAt(Date.now());
+      }
+    } catch (err) {
+      if (seq === testSeq.current) setBacktestError(err instanceof Error ? err.message : "The replay failed");
     } finally {
-      setLoadingJournal(false);
+      if (seq === testSeq.current) setBacktesting(false);
     }
   }, []);
 
-  const loadMoreJournal = useCallback(async () => {
-    if (!journalNextBefore || loadingMoreJournal) return;
-    setLoadingMoreJournal(true);
+  const loadJournal = useCallback(async () => {
     try {
-      const res = await api.journal(80, journalNextBefore);
-      setJournalEntries((prev) => {
-        const seen = new Set(prev.map((e) => e.seq));
-        const extra = (res.entries ?? []).filter((e) => !seen.has(e.seq));
-        return [...prev, ...extra];
-      });
-      setJournalHasMore(Boolean(res.hasMore));
-      setJournalNextBefore(res.nextBefore);
-    } finally {
-      setLoadingMoreJournal(false);
+      setJournal((await api.journal(60)).entries ?? []);
+    } catch {
+      /* the journal page says when it is empty */
     }
-  }, [journalNextBefore, loadingMoreJournal]);
+  }, []);
 
-  const refreshBootstrap = useCallback(async () => {
+  const refreshBoot = useCallback(async () => {
     const data = await api.bootstrap();
     setBoot(data);
     setOrbs(data.orbs ?? []);
     setDeployments(data.deployments ?? []);
     setKills(data.kills ?? []);
-    setSavedStrategies(data.strategies ?? []);
-    setActiveOrbId((prev) =>
-      prev && data.orbs.some((o) => o.id === prev) ? prev : data.defaultOrbId || data.orbs[0]?.id || "",
-    );
+    setSaved(data.strategies ?? []);
     return data;
   }, []);
 
-  // Initial boot: open directly into populated, editable Composer and run real replay
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await refreshBootstrap();
-        if (cancelled) return;
-        const starterStrategy = data.starter?.strategy ?? data.templates[0]?.strategy;
-        const starterGraph = data.starter?.visualGraph ?? data.templates[0]?.visualGraph;
-        if (starterStrategy && starterGraph) {
-          setStrategy(starterStrategy);
-          setVisualGraph(starterGraph);
-          setCheck({ passed: true, refusals: [], warnings: [] });
-          setSessionDrafts([
-            {
-              strategy: starterStrategy,
-              visualGraph: starterGraph,
-              label: starterStrategy.name,
-              at: Date.now(),
-              days: 30,
-            },
-          ]);
-          void runBacktest(starterStrategy, 30);
-        }
-        void loadJournal();
-      } catch (err) {
-        if (!cancelled) {
-          setBootError(err instanceof Error ? err.message : "Failed to connect to Agentix host");
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshBootstrap, runBacktest, loadJournal]);
+    refreshBoot().catch((err) => setBootError(err instanceof Error ? err.message : "Could not reach the Agentix host"));
+    void loadJournal();
+  }, [refreshBoot, loadJournal]);
 
-  // Live SSE subscription (/api/stream)
+  // Live updates
   useEffect(() => {
     const es = new EventSource("/api/stream");
-    es.onopen = () => setSseConnected(true);
-    es.onerror = () => setSseConnected(false);
+    es.onopen = () => setConnected(true);
+    es.onerror = () => setConnected(false);
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type: string; data: any };
         if (msg.type === "orb" && msg.data?.id) {
-          const updated = msg.data as PaperOrb;
-          setOrbs((prev) => {
-            const idx = prev.findIndex((o) => o.id === updated.id);
-            if (idx >= 0) {
-              const copy = [...prev];
-              copy[idx] = updated;
-              return copy;
-            }
-            return [updated, ...prev];
-          });
+          setOrbs((prev) => [msg.data as PaperOrb, ...prev.filter((o) => o.id !== msg.data.id)]);
         } else if (msg.type === "deployment" && msg.data?.id) {
-          const updated = msg.data as Deployment;
-          setDeployments((prev) => {
-            const without = prev.filter((d) => d.id !== updated.id);
-            if (updated.status === "stopped") return without;
-            return [updated, ...without];
-          });
+          upsertDeployment(msg.data as Deployment);
         } else if (msg.type === "kill") {
-          const payload = msg.data as { action?: string; id?: string; kill?: KillSwitch; kills?: KillSwitch[] };
-          if (Array.isArray(payload?.kills)) {
-            setKills(payload.kills);
-          } else if (payload?.action === "raised" && payload.kill) {
-            setKills((prev) => [payload.kill!, ...prev.filter((k) => k.id !== payload.kill!.id)]);
-          } else if (payload?.action === "lifted" && payload.id) {
-            setKills((prev) => prev.filter((k) => k.id !== payload.id));
-          }
+          const p = msg.data as { action?: string; id?: string; kill?: KillSwitch; kills?: KillSwitch[] };
+          if (Array.isArray(p.kills)) setKills(p.kills);
+          else if (p.action === "raised" && p.kill) setKills((prev) => [p.kill!, ...prev.filter((k) => k.id !== p.kill!.id)]);
+          else if (p.action === "lifted" && p.id) setKills((prev) => prev.filter((k) => k.id !== p.id));
         } else if (msg.type === "journal" && msg.data?.seq !== undefined) {
-          const entry = msg.data as JournalEntry;
-          setJournalEntries((prev) => {
-            if (prev.some((e) => e.seq === entry.seq)) return prev;
-            return [entry, ...prev];
-          });
+          setJournal((prev) => (prev.some((e) => e.seq === msg.data.seq) ? prev : [msg.data as JournalEntry, ...prev]));
         }
       } catch {
-        // ignore malformed stream frame
+        /* skip a bad frame */
       }
     };
     return () => {
       es.close();
-      setSseConnected(false);
+      setConnected(false);
     };
-  }, []);
+  }, [upsertDeployment]);
 
-  const recordDraft = useCallback(
-    (s: AgentixStrategyFile, g: VisualGraph, label: string, horizon: TimeHorizonDays) => {
-      setSessionDrafts((prev) => [{ strategy: s, visualGraph: g, label, at: Date.now(), days: horizon }, ...prev].slice(0, 25));
+  /** Put a strategy on the Composer. */
+  const open = useCallback(
+    (
+      s: AgentixStrategyFile,
+      g: VisualGraph,
+      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse } = {},
+    ) => {
+      setStrategy(s);
+      setGraph(g);
+      setCheck(opts.check ?? null);
+      setPoolAddress(opts.pool);
+      setSavedId(opts.saved?.id ?? null);
+      setVersionId(opts.saved?.versionId ?? null);
+      setSaveState(opts.saved ? "saved" : "unsaved");
+      setChat([]);
+      undoStack.current = [];
+      setView("composer");
+      if (opts.tested) {
+        testSeq.current++;
+        setBacktest(opts.tested);
+        setBacktestAt(Date.now());
+        setBacktesting(false);
+        setBacktestError(null);
+      } else {
+        setBacktest(null);
+        void replay(s, days, opts.pool);
+      }
     },
-    [],
+    [days, replay],
   );
 
-  // Build Strategy handler (from New Idea modal)
-  const handleBuildStrategy = async (opts: { prompt: string; refineCurrent: boolean; poolQuery?: string }) => {
-    setAuthoring(true);
-    setAuthorError(null);
-    setAuthorSteps([
-      "Resolving verified Solana pool via coingecko workerd sandbox",
-      "Compiling deterministic agentix: 2 strategy tree",
-      "Validating protection posture through composer.wasm",
-      "Running historical replay across closed candles",
-    ]);
+  const newStrategy = () => {
+    setStrategy(null);
+    setGraph(null);
+    setBacktest(null);
+    setView("composer");
+  };
+
+  const handleBuild = async (prompt: string) => {
+    setBuildPhase("writing");
+    setBuildError(null);
     try {
-      const res = await api.author({
-        prompt: opts.prompt,
-        ...(opts.refineCurrent && strategy ? { previousStrategy: strategy } : {}),
-        days,
-        ...(opts.poolQuery ? { poolQuery: opts.poolQuery } : {}),
-      });
-      setStrategy(res.strategy);
-      setVisualGraph(res.visualGraph);
-      setCheck(res.check ?? { passed: true, refusals: [], warnings: [] });
-      const resolvedAddr = res.pool?.poolAddress ?? res.pool?.address;
-      setPoolAddress(resolvedAddr);
-      recordDraft(res.strategy, res.visualGraph, res.strategy.name, days);
-      setShowBuildModal(false);
-      setView("composer");
-      setShowInsights(true);
-      setBannerNotice(res.summary || `Built ${res.strategy.name}`);
-      await runBacktest(res.strategy, days, resolvedAddr);
+      const res = await api.author({ prompt, days });
+      setBuildPhase("testing");
+      const pool = res.pool?.poolAddress ?? res.pool?.address;
+      const tested = await api
+        .backtest({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: true, ...(pool ? { poolAddress: pool } : {}) })
+        .catch(() => undefined);
+      open(res.strategy, res.visualGraph, { pool, check: res.check ?? null, tested });
+      setChat([
+        { id: ++msgId.current, role: "you", text: prompt },
+        { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps },
+      ]);
     } catch (err) {
-      setAuthorError(err instanceof Error ? err.message : "Could not build strategy");
+      setBuildError(err instanceof Error ? err.message : "Could not build that idea");
     } finally {
-      setAuthoring(false);
+      setBuildPhase("idle");
     }
   };
 
-  // Inline Composer field edit -> patch + re-replay immediately
-  const handlePatchField = async (inputKey: string, value: number | string) => {
-    if (!strategy) return;
-    setPatching(true);
-    setBannerError(null);
+  const handleAsk = async (text: string) => {
+    if (!strategy || !graph) return;
+    setChat((c) => [...c, { id: ++msgId.current, role: "you", text }]);
+    setChatBusy(true);
     try {
-      const res = await api.patch({
-        strategy,
-        inputKey,
-        value,
-        meta: {
-          latestPrice: backtest?.pool?.latestPrice,
-          priceChangePct: backtest?.pool?.priceChangePct,
-        },
-      });
+      const res = await api.author({ prompt: text, previousStrategy: strategy, days });
+      undoStack.current.push({ strategy, graph });
+      const pool = res.pool?.poolAddress ?? res.pool?.address ?? poolAddress;
       setStrategy(res.strategy);
-      setVisualGraph(res.visualGraph);
+      setGraph(res.visualGraph);
       setCheck(res.check ?? null);
-      recordDraft(res.strategy, res.visualGraph, `${res.strategy.name} (${inputKey}=${value})`, days);
-      await runBacktest(res.strategy, days, poolAddress);
+      setPoolAddress(pool);
+      setSaveState("unsaved");
+      setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps, canUndo: true }]);
+      await replay(res.strategy, days, pool);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : "Could not update parameter");
+      setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: err instanceof Error ? err.message : "That change did not work", error: true }]);
     } finally {
-      setPatching(false);
+      setChatBusy(false);
     }
   };
 
-  const handleApplySweep = (row: SweepRow) => {
-    if (!row.paramKey || row.paramValue === undefined) return;
-    void handlePatchField(row.paramKey, row.paramValue);
+  const handleUndo = () => {
+    const prev = undoStack.current.pop();
+    if (!prev) return;
+    setStrategy(prev.strategy);
+    setGraph(prev.graph);
+    setSaveState("unsaved");
+    setChat((c) => [...c.map((m) => ({ ...m, canUndo: false })), { id: ++msgId.current, role: "agentix", text: "Undone. Back to the previous rules." }]);
+    void replay(prev.strategy, days, poolAddress);
   };
 
-  const handleLoadTemplate = (tpl: StrategyTemplate) => {
-    setStrategy(tpl.strategy);
-    setVisualGraph(tpl.visualGraph);
-    setCheck({ passed: true, refusals: [], warnings: [] });
-    setPoolAddress(undefined);
-    recordDraft(tpl.strategy, tpl.visualGraph, tpl.displayName, days);
-    setView("composer");
-    setBannerNotice(`Loaded ${tpl.displayName}`);
-    void runBacktest(tpl.strategy, days);
-  };
+  const handlePatch = useCallback(
+    async (inputKey: string, value: number) => {
+      if (!strategy || !graph) return;
+      setPatching(true);
+      try {
+        const res = await api.patch({ strategy, inputKey, value, meta: { latestPrice: backtest?.pool?.latestPrice, priceChangePct: backtest?.pool?.priceChangePct } });
+        undoStack.current.push({ strategy, graph });
+        setStrategy(res.strategy);
+        setGraph(res.visualGraph);
+        setCheck(res.check ?? null);
+        setSaveState("unsaved");
+        await replay(res.strategy, days, poolAddress);
+      } catch (err) {
+        say(err instanceof Error ? err.message : "Could not change that number", true);
+      } finally {
+        setPatching(false);
+      }
+    },
+    [strategy, graph, backtest, days, poolAddress, replay],
+  );
 
-  const handleRestoreStrategy = async (target: AgentixStrategyFile, label?: string) => {
-    // Recompute visualGraph via lightweight patch or bootstrap fallback
+  const handleSave = async () => {
+    if (!strategy) return;
+    setSaveState("saving");
     try {
-      const res = await api.saveStrategy({ strategy: target, name: label ?? target.name });
-      setStrategy(target);
-      if (res.strategy.visualGraph) setVisualGraph(res.strategy.visualGraph);
-      setSavedStrategies((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
-      setPoolAddress(undefined);
-      setView("composer");
-      setBannerNotice(`Restored ${label ?? target.name} into Composer`);
-      void runBacktest(target, days);
-    } catch {
-      setStrategy(target);
-      setView("composer");
-      void runBacktest(target, days);
-    }
-  };
-
-  const handleSaveSnapshot = async (label?: string) => {
-    if (!strategy || savingRevision) return;
-    setSavingRevision(true);
-    setBannerError(null);
-    try {
-      const res = await api.saveStrategy({
-        strategy,
-        name: label ?? strategy.name,
-      });
-      setSavedStrategies((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
-      setBannerNotice(`Saved revision v${res.strategy.versionId} of ${res.strategy.name} to Strategy History.`);
+      const res = await api.saveStrategy({ ...(savedId ? { id: savedId } : {}), strategy, name: strategy.name });
+      setSavedId(res.strategy.id);
+      setVersionId(res.strategy.versionId);
+      setSaved((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
+      setSaveState("saved");
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : "Could not save revision");
-    } finally {
-      setSavingRevision(false);
+      setSaveState("unsaved");
+      say(err instanceof Error ? err.message : "Could not save", true);
     }
   };
 
-  const handleChangeHorizon = (nextDays: TimeHorizonDays) => {
-    setDays(nextDays);
-    if (strategy) void runBacktest(strategy, nextDays, poolAddress);
+  const stopDeployment = async (d: Deployment) => {
+    upsertDeployment((await api.undeploy(d.id, true)).deployment);
   };
 
-  const handleSelectFill = async (fill: BacktestFill) => {
-    setSelectedFill(fill);
-    setFillExplanation(null);
-    setView("composer");
-    if (!strategy) return;
-    setExplainingFill(true);
+  const handleDeploy = async () => {
+    if (!strategy || !orb) throw new Error("The host has no paper venue ready");
+    for (const d of active) await stopDeployment(d);
+    const staged = await api.deploy({ strategy, orbId: orb.id, name: strategy.name, review: true });
+    upsertDeployment(staged.deployment);
+    let dep = staged.deployment;
+    if (dep.status === "awaiting_approval" && dep.valuesHash) {
+      dep = (await api.approve(dep.id, dep.valuesHash)).deployment;
+      upsertDeployment(dep);
+    }
+    setShowStart(false);
+    say(`${strategyTitle(strategy)} is running on paper. Watch it in Runtime.`);
+  };
+
+  const confirmStop = async (d: Deployment) => {
+    if (!window.confirm(`Stop ${strategyTitle(d.strategy ?? d)}? Anything it holds will be sold.`)) return;
     try {
-      const exp = await api.explain({
-        strategy,
-        fill,
-        context: {
-          poolName: backtest?.pool?.name,
-          interval: signalData?.interval,
-        },
-      });
-      setFillExplanation(exp);
-    } catch {
-      // deterministic summary already displayed
-    } finally {
-      setExplainingFill(false);
+      await stopDeployment(d);
+      say(`${strategyTitle(d.strategy ?? d)} stopped.`);
+    } catch (err) {
+      say(err instanceof Error ? err.message : "Could not stop it", true);
     }
   };
 
-  const handleExportJson = () => {
+  const act = async (fn: () => Promise<{ deployment: Deployment }>) => {
+    try {
+      upsertDeployment((await fn()).deployment);
+    } catch (err) {
+      say(err instanceof Error ? err.message : "That did not work", true);
+    }
+  };
+
+  const pullKill = async (level: "reduce" | "flatten") => {
+    const words = level === "flatten" ? "Sell everything and stop all strategies?" : "Stop all new buys?";
+    if (!window.confirm(words)) return;
+    try {
+      const res = await api.createKill({ level, reason: "Pulled from the app", scope: "sector" });
+      setKills((prev) => [res.kill, ...prev.filter((k) => k.id !== res.kill.id)]);
+      await refreshBoot();
+    } catch (err) {
+      say(err instanceof Error ? err.message : "Could not pull the kill switch", true);
+    }
+  };
+
+  const liftKill = async (k: KillSwitch) => {
+    try {
+      await api.liftKill(k.id);
+      setKills((prev) => prev.filter((x) => x.id !== k.id));
+    } catch (err) {
+      say(err instanceof Error ? err.message : "Could not lift it", true);
+    }
+  };
+
+  const explain = async (fill: BacktestFill) => {
+    if (!strategy) return null;
+    try {
+      return await api.explain({ strategy, fill, context: { poolName: backtest?.pool?.name, interval: signalOf(graph)?.interval } });
+    } catch {
+      return null;
+    }
+  };
+
+  const download = () => {
     if (!strategy) return;
-    const blob = new Blob([JSON.stringify(strategy, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(strategy, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${strategy.name || "strategy"}.agentix.json`;
+    a.download = `${strategy.name}.agentix.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  // Dock items matching the floating left icon rail in the references
-  const navItems: { id: PrimaryView; label: string; icon: typeof Home; badge?: number }[] = [
-    { id: "composer", label: "Composer", icon: Home },
-    { id: "history", label: "Strategy History", icon: FolderClock, badge: savedStrategies.length || undefined },
-    { id: "wallet", label: "Paper Wallet", icon: Wallet },
-    { id: "runtime", label: "Deployments & Runtime", icon: Rocket, badge: deployments.length || undefined },
-    { id: "threads", label: "Threads & Sandboxes", icon: Cpu },
-    { id: "guards", label: "Guardrails & Kill Switch", icon: ShieldAlert, badge: kills.length || undefined },
-    { id: "journal", label: "Execution Journal", icon: BookOpen },
-  ];
 
   if (bootError) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="agx-sheet max-w-md rounded-[20px] p-6 text-center">
           <AlertTriangle className="mx-auto h-7 w-7 text-[var(--agx-negative)]" />
-          <h1 className="mt-3 text-[20px] font-medium text-[var(--agx-ink)]">Agentix host unreachable</h1>
+          <h1 className="mt-3 text-[20px] text-[var(--agx-ink)]">The Agentix host is not reachable</h1>
           <p className="mt-1.5 text-[13px] text-[var(--agx-ink-2)]">{bootError}</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="agx-pill-dark mt-4 h-9 rounded-[10px] px-4 text-[13px] font-medium"
-          >
-            Retry Connection
+          <button type="button" onClick={() => window.location.reload()} className="agx-pill-dark mt-4 h-9 rounded-[10px] px-4 text-[13px] font-medium">
+            Try again
           </button>
         </div>
       </div>
     );
   }
 
-  const pageTitle = titleFromStrategy(strategy, visualGraph);
-  const orbEquity = activeOrb?.statement?.equityUsd ?? activeOrb?.statement?.cashUsdc ?? activeOrb?.startingUsdc ?? 10_000;
-  const reconStatus = activeOrb?.reconciliation?.status;
+  const dock: { id: View; label: string; Icon: typeof Home; count?: number; alert?: boolean }[] = [
+    { id: "composer", label: "Composer", Icon: Home },
+    { id: "versions", label: "Versions", Icon: FolderClock },
+    { id: "runtime", label: "Runtime", Icon: Rocket, count: active.length || undefined },
+    { id: "threads", label: "Threads", Icon: Boxes },
+    { id: "guards", label: "Guardrails", Icon: ShieldAlert, alert: stopped },
+  ];
+
+  const venueThread = boot?.threads.find((t) => t.name === orb?.thread);
 
   return (
-    <div className="relative min-h-screen w-full pb-10">
-      {/* ─── FLOATING LEFT VERTICAL NAVIGATION DOCK (Reference Signature) ─── */}
+    <div className="relative min-h-screen w-full">
+      {/* Floating dock */}
       <nav
-        aria-label="Workspace Navigation"
+        aria-label="Agentix"
         className="fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-[16px] bg-white/75 p-1.5 shadow-lg backdrop-blur-xl lg:bottom-auto lg:left-4 lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 lg:flex-col"
         style={{ border: "1px solid rgba(255,255,255,0.75)" }}
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = view === item.id;
+        {dock.map(({ id, label, Icon, count, alert }) => {
+          const on = view === id;
           return (
             <button
-              key={item.id}
+              key={id}
               type="button"
-              onClick={() => setView(item.id)}
-              title={item.label}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              className={`relative flex h-10 w-10 items-center justify-center rounded-[11px] transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
-                active
-                  ? "bg-[var(--agx-ink)] text-white shadow-sm"
-                  : "text-[var(--agx-ink-2)] hover:bg-white hover:text-[var(--agx-ink)]"
+              onClick={() => setView(id)}
+              aria-label={label}
+              aria-current={on ? "page" : undefined}
+              className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
+                on ? "bg-[var(--agx-ink)] text-white shadow-sm" : alert ? "text-[var(--agx-negative)] hover:bg-white" : "text-[var(--agx-ink-2)] hover:bg-white hover:text-[var(--agx-ink)]"
               }`}
             >
-              <Icon className="h-[17px] w-[17px]" strokeWidth={active ? 1.9 : 1.55} />
-              {item.badge !== undefined && item.badge > 0 && (
-                <span
-                  className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9.5px] font-semibold tabular-nums"
-                  style={{
-                    background:
-                      item.id === "guards"
-                        ? "var(--agx-negative)"
-                        : active
-                          ? "#ffffff"
-                          : "var(--agx-ink)",
-                    color: item.id === "guards" ? "#ffffff" : active ? "var(--agx-ink)" : "#ffffff",
-                  }}
-                >
-                  {item.badge}
+              <Icon className="h-[17px] w-[17px]" strokeWidth={on ? 1.9 : 1.55} />
+              {count !== undefined && (
+                <span className={`pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9.5px] font-semibold tabular-nums ${on ? "bg-white text-[var(--agx-ink)]" : "bg-[var(--agx-ink)] text-white"}`}>
+                  {count}
                 </span>
               )}
+              <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
+                {label}
+              </span>
             </button>
           );
         })}
-
         <div className="mx-0.5 h-5 w-px bg-black/10 lg:mx-0 lg:my-0.5 lg:h-px lg:w-5" />
-
         <button
           type="button"
-          onClick={() => setShowBuildModal(true)}
-          title="Build Strategy (New Idea)"
-          aria-label="Build Strategy"
-          className="flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.96]"
+          onClick={newStrategy}
+          aria-label="New strategy"
+          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.96]"
         >
           <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
+          <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
+            New strategy
+          </span>
         </button>
       </nav>
 
-      {/* ─── MAIN ARCHITECTURAL WORKSPACE ─── */}
-      <main className="mx-auto w-full max-w-[1400px] px-4 pt-5 pb-16 sm:px-6 lg:pl-20 lg:pr-8 lg:pt-7 lg:pb-8">
-        {/* TOP HEADER ROW */}
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setView("composer")}
-              title="Back to Composer"
-              aria-label="Agentix Composer Home"
-              className="agx-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--agx-ink)]"
-            >
-              {view === "composer" ? (
-                <img src="/mark.svg" alt="Agentix" className="h-4 w-4" />
-              ) : (
-                <ArrowLeft className="h-4 w-4" strokeWidth={1.7} />
-              )}
-            </button>
-
-            <div className="min-w-0">
-              <h1 className="truncate text-[28px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[34px]">
-                {pageTitle}
-              </h1>
-            </div>
-          </div>
-
-          {/* Right Selectors: Paper Orb Status + Horizon */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setView("wallet")}
-              className="agx-pill inline-flex h-9 items-center gap-2 rounded-[10px] px-3 text-[12.5px] text-[var(--agx-ink)] tabular-nums"
-            >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{
-                  background:
-                    reconStatus === "mismatch"
-                      ? "var(--agx-negative)"
-                      : reconStatus === "matched"
-                        ? "var(--agx-positive)"
-                        : "var(--agx-ink-3)",
-                }}
-              />
-              <span className="font-medium">{activeOrb?.name ?? "Paper Orb"}</span>
-              <span className="text-black/15">|</span>
-              <span>{formatUsd(orbEquity, 0)}</span>
-            </button>
-
-            <div className="agx-pill inline-flex h-9 items-center gap-0.5 rounded-[10px] p-1">
-              {([7, 30, 90] as TimeHorizonDays[]).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => handleChangeHorizon(d)}
-                  className={`h-7 rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-                    days === d
-                      ? "bg-[var(--agx-ink)] text-white"
-                      : "text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]"
-                  }`}
-                >
-                  {d}d
-                </button>
-              ))}
-            </div>
-          </div>
-        </header>
-
-        {/* SECONDARY FROSTED ACTION TOOLBAR (mirrors reference File / Export / Share / Insights / Edit strip) */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowBuildModal(true)}
-            className="agx-pill-dark inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3.5 text-[12.5px] font-medium"
-          >
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span>Build Strategy</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={savingRevision || !strategy}
-            onClick={() => handleSaveSnapshot()}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]"
-          >
-            <BookmarkPlus className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" strokeWidth={1.6} />
-            <span>{savingRevision ? "Saving..." : "Save Revision"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={backtesting || !strategy}
-            onClick={() => strategy && void runBacktest(strategy, days, poolAddress)}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 text-[var(--agx-ink-2)] ${backtesting ? "animate-spin" : ""}`}
-              strokeWidth={1.6}
-            />
-            <span>Replay</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setView("composer");
-              setShowInsights((s) => !s);
-            }}
-            className={`inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors ${
-              showInsights && view === "composer"
-                ? "bg-white text-[var(--agx-ink)] font-medium shadow-xs"
-                : "agx-pill text-[var(--agx-ink)]"
-            }`}
-          >
-            <Lightbulb className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" strokeWidth={1.6} />
-            <span>Get Insights</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setView("runtime")}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]"
-          >
-            <Rocket className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" strokeWidth={1.6} />
-            <span>
-              {deployments.some((d) => d.status === "live")
-                ? `Paper Live (${deployments.filter((d) => d.status === "live").length})`
-                : "Deploy"}
+      <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-5 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-7">
+        {stopped && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-negative-soft)] px-3.5 py-2 text-[13px] text-[var(--agx-negative)]">
+            <span className="inline-flex items-center gap-2">
+              <OctagonX className="h-4 w-4" /> The kill switch is on. Nothing will buy until you lift it.
             </span>
-          </button>
+            <button type="button" onClick={() => setView("guards")} className="h-7 rounded-[8px] bg-white/70 px-3 text-[12.5px] font-medium text-[var(--agx-ink)] hover:bg-white">
+              Open Guardrails
+            </button>
+          </div>
+        )}
 
-          <button
-            type="button"
-            disabled={!strategy}
-            onClick={() => setShowCodeModal(true)}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]"
-          >
-            <Code2 className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" strokeWidth={1.6} />
-            <span>JSON</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!strategy}
-            onClick={handleExportJson}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]"
-          >
-            <Download className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" strokeWidth={1.6} />
-            <span>Export</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setView("guards")}
-            className="agx-pill inline-flex h-8.5 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px]"
-            style={{
-              color: kills.length > 0 ? "var(--agx-negative)" : "var(--agx-ink)",
-              background: kills.length > 0 ? "var(--agx-negative-soft)" : undefined,
-            }}
-          >
-            <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.7} />
-            <span>{kills.length > 0 ? `Kill Active (${kills.length})` : "Kill Switch"}</span>
-          </button>
-        </div>
-
-        {/* Truthful Error / Notice Banner */}
-        {(bannerError || bannerNotice) && (
+        {notice && (
           <div
-            className="mt-3.5 flex items-center justify-between gap-3 rounded-[11px] px-3.5 py-2 text-[12.5px]"
-            style={{
-              background: bannerError ? "var(--agx-negative-soft)" : "rgba(255,255,255,0.72)",
-              color: bannerError ? "var(--agx-negative)" : "var(--agx-ink)",
-            }}
+            className="mb-4 flex items-center justify-between gap-3 rounded-[12px] px-3.5 py-2 text-[13px] agx-enter"
+            style={{ background: notice.bad ? "var(--agx-negative-soft)" : "rgba(255,255,255,0.72)", color: notice.bad ? "var(--agx-negative)" : "var(--agx-ink)" }}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              {bannerError && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-              <span className="truncate">{bannerError ?? bannerNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setBannerError(null);
-                setBannerNotice(null);
-              }}
-              aria-label="Dismiss notice"
-              className="rounded p-1 opacity-70 hover:opacity-100"
-            >
+            <span>{notice.text}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="rounded p-1 opacity-70 hover:opacity-100">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
-        {/* ─── ACTIVE VIEW CONTENT ─── */}
-        <div className="mt-4">
-          {view === "composer" && strategy && visualGraph && (
-            <div className="space-y-4">
-              <StrategyFlowCanvas
-                strategy={strategy}
-                visualGraph={visualGraph}
-                backtest={backtest}
-                check={check}
-                templates={boot?.templates ?? []}
-                activeOrb={activeOrb}
-                matchingDeployment={matchingDeployment}
-                patching={patching}
-                backtesting={backtesting}
-                showInsights={showInsights}
-                selectedFill={selectedFill}
-                fillExplanation={fillExplanation}
-                explainingFill={explainingFill}
-                onDismissInsights={() => setShowInsights(false)}
-                onPatchField={handlePatchField}
-                onApplySweep={handleApplySweep}
-                onLoadTemplate={handleLoadTemplate}
-                onOpenDeploy={() => setView("runtime")}
-                onOpenWallet={() => setView("wallet")}
-                onOpenReportTab={(t) => setReportTab(t)}
-                onOpenCode={() => setShowCodeModal(true)}
-                onClearFill={() => {
-                  setSelectedFill(null);
-                  setFillExplanation(null);
-                }}
-              />
+        {view === "composer" && (!strategy || !graph) && (
+          <BuildHome
+            templates={boot?.templates ?? []}
+            days={days}
+            phase={buildPhase}
+            error={buildError}
+            onBuild={handleBuild}
+            onOpenExample={(tpl: StrategyTemplate) => open(tpl.strategy, tpl.visualGraph)}
+          />
+        )}
 
-              <MetricsDeck
-                backtest={backtest}
-                orb={activeOrb}
-                pairLabel={signalData?.pairLabel ?? "SOL / USDC"}
-                loading={backtesting}
-                onOpenReportTab={(t) => setReportTab(t)}
-                onOpenWallet={() => setView("wallet")}
-                onSelectFill={handleSelectFill}
-              />
-            </div>
-          )}
+        {view === "composer" && strategy && graph && (
+          <StrategyView
+            strategy={strategy}
+            graph={graph}
+            backtest={backtest}
+            backtestAt={backtestAt}
+            backtesting={backtesting}
+            backtestError={backtestError}
+            patching={patching}
+            days={days}
+            saveState={saveState}
+            versionId={versionId}
+            deployment={thisDeployment}
+            chat={chat}
+            chatBusy={chatBusy}
+            onChangeDays={(d) => {
+              setDays(d);
+              void replay(strategy, d, poolAddress);
+            }}
+            onReplay={() => void replay(strategy, days, poolAddress)}
+            onPatch={handlePatch}
+            onSave={handleSave}
+            onStart={() => setShowStart(true)}
+            onPause={() => thisDeployment && act(() => api.pauseDeployment(thisDeployment.id))}
+            onResume={() => thisDeployment && act(() => api.resumeDeployment(thisDeployment.id))}
+            onStop={() => thisDeployment && confirmStop(thisDeployment)}
+            onNew={newStrategy}
+            onOpenReport={() => setReportTab("Overview")}
+            onOpenCode={() => setShowCode(true)}
+            onDownload={download}
+            onExplain={explain}
+            onAsk={handleAsk}
+            onUndo={handleUndo}
+          />
+        )}
 
-          {view === "history" && strategy && (
-            <StrategyHistoryPanel
-              currentStrategy={strategy}
-              savedRevisions={savedStrategies}
-              sessionDrafts={sessionDrafts}
-              templates={boot?.templates ?? []}
-              saving={savingRevision}
-              onSaveSnapshot={handleSaveSnapshot}
-              onRestoreStrategy={handleRestoreStrategy}
-              onLoadTemplate={handleLoadTemplate}
-              onOpenNewIdea={() => setShowBuildModal(true)}
-            />
-          )}
-
-          {view === "wallet" && (
-            <PaperWalletPanel
-              orbs={orbs}
-              activeOrb={activeOrb}
-              kills={kills}
-              defaultPair={defaultPair}
-              defaultBaseSymbol={defaultBaseSymbol}
-              onSelectOrb={(id) => setActiveOrbId(id)}
-              onCreateOrb={async (opts) => {
-                const res = await api.createOrb(opts);
-                setOrbs((prev) => [res.orb, ...prev.filter((o) => o.id !== res.orb.id)]);
-                setActiveOrbId(res.orb.id);
-              }}
-              onExecuteTrade={async (opts) => {
-                const res = await api.tradeOrb(opts.orbId, {
-                  assets: opts.assets,
-                  side: opts.side,
-                  ...(opts.quoteUsd !== undefined ? { quoteUsd: opts.quoteUsd } : {}),
-                  ...(opts.stopLossPct !== undefined ? { stopLossPct: opts.stopLossPct } : {}),
-                  ...(opts.missionId !== undefined ? { missionId: opts.missionId } : {}),
-                  commandId: opts.commandId,
-                });
-                setOrbs((prev) => prev.map((o) => (o.id === res.orb.id ? res.orb : o)));
-                return {
-                  fillPrice: res.fill?.price,
-                  protection: res.action.protection,
-                  state: res.action.state,
-                };
-              }}
-              onRefresh={async () => {
-                if (activeOrb) {
-                  const res = await api.reconcileOrb(activeOrb.id);
-                  if (res.orb) {
-                    setOrbs((prev) => prev.map((o) => (o.id === res.orb!.id ? res.orb! : o)));
-                  }
-                } else {
-                  await refreshBootstrap();
+        {view === "versions" && (
+          <VersionsPage
+            saved={saved}
+            currentId={savedId}
+            onOpen={(s) => {
+              if (s.visualGraph) open(s.strategy, s.visualGraph, { saved: s });
+              else say("This version was saved without its picture, so it cannot open in the Composer.", true);
+            }}
+            onDelete={async (s) => {
+              if (!window.confirm(`Delete ${strategyTitle(s.strategy)}?`)) return;
+              try {
+                await api.deleteStrategy(s.id);
+                setSaved((prev) => prev.filter((x) => x.id !== s.id));
+                if (savedId === s.id) {
+                  setSavedId(null);
+                  setVersionId(null);
+                  setSaveState("unsaved");
                 }
-              }}
-            />
-          )}
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not delete", true);
+              }
+            }}
+            onNew={newStrategy}
+          />
+        )}
 
-          {view === "runtime" && strategy && (
-            <DeploymentsPanel
-              strategy={strategy}
-              check={check}
-              orbs={orbs}
-              activeOrb={activeOrb}
-              deployments={deployments}
-              onStageDeploy={async (opts) => {
-                const res = await api.deploy({
-                  strategy: opts.strategy,
-                  orbId: opts.orbId,
-                  name: opts.name,
-                  review: true,
-                });
-                setDeployments((prev) => [res.deployment, ...prev.filter((d) => d.id !== res.deployment.id)]);
-                return res.deployment;
-              }}
-              onApproveDeployment={async (id, valuesHash) => {
-                const res = await api.approve(id, valuesHash);
-                setDeployments((prev) => [res.deployment, ...prev.filter((d) => d.id !== res.deployment.id)]);
-              }}
-              onPause={async (id) => {
-                const res = await api.pauseDeployment(id);
-                setDeployments((prev) => [res.deployment, ...prev.filter((d) => d.id !== res.deployment.id)]);
-              }}
-              onResume={async (id) => {
-                const res = await api.resumeDeployment(id);
-                setDeployments((prev) => [res.deployment, ...prev.filter((d) => d.id !== res.deployment.id)]);
-              }}
-              onUndeploy={async (id, close) => {
-                const res = await api.undeploy(id, close);
-                setDeployments((prev) =>
-                  res.deployment.status === "stopped"
-                    ? prev.filter((d) => d.id !== id)
-                    : [res.deployment, ...prev.filter((d) => d.id !== id)],
-                );
-              }}
-              onLoadDeploymentStrategy={(s, label) => {
-                void handleRestoreStrategy(s, label);
-              }}
-            />
-          )}
+        {view === "runtime" && (
+          <RuntimePage
+            deployments={active}
+            journal={journal}
+            connected={connected}
+            onOpen={(d) => {
+              if (d.strategy && d.visualGraph) open(d.strategy, d.visualGraph);
+            }}
+            onPause={(d) => act(() => api.pauseDeployment(d.id))}
+            onResume={(d) => act(() => api.resumeDeployment(d.id))}
+            onStop={confirmStop}
+            onNew={newStrategy}
+          />
+        )}
 
-          {view === "threads" && <ThreadsPanel threads={boot?.threads ?? []} />}
+        {view === "threads" && <ThreadsPage threads={boot?.threads ?? []} />}
 
-          {view === "guards" && (
-            <GuardrailsPanel
-              kills={kills}
-              orbs={orbs}
-              activeOrb={activeOrb}
-              sectorPolicy={boot?.sector?.policy}
-              onRaiseKill={async (opts) => {
-                const res = await api.createKill(opts);
-                setKills((prev) => [res.kill, ...prev.filter((k) => k.id !== res.kill.id)]);
-                await refreshBootstrap();
-              }}
-              onLiftKill={async (id) => {
-                await api.liftKill(id);
-                setKills((prev) => prev.filter((k) => k.id !== id));
-              }}
-            />
-          )}
-
-          {view === "journal" && (
-            <JournalPanel
-              entries={journalEntries}
-              loading={loadingJournal}
-              loadingMore={loadingMoreJournal}
-              hasMore={journalHasMore}
-              sseConnected={sseConnected}
-              onRefresh={loadJournal}
-              onLoadMore={loadMoreJournal}
-            />
-          )}
-        </div>
+        {view === "guards" && (
+          <GuardrailsPage
+            kills={kills}
+            sectorName={boot?.sector?.name}
+            sectorMode={boot?.status?.mode}
+            policy={boot?.sector?.policy}
+            running={active.length}
+            onKill={pullKill}
+            onLift={liftKill}
+          />
+        )}
       </main>
 
-      {/* ─── MODALS & SHEETS ─── */}
-      {showBuildModal && strategy && (
-        <NewIdeaPanel
-          currentStrategy={strategy}
-          templates={boot?.templates ?? []}
-          days={days}
-          authoring={authoring}
-          steps={authorSteps}
-          error={authorError}
-          onChangeDays={handleChangeHorizon}
-          onBuild={handleBuildStrategy}
-          onSelectTemplate={handleLoadTemplate}
-          onClose={() => setShowBuildModal(false)}
+      {showStart && strategy && graph && (
+        <StartDialog
+          title={strategyTitle(strategy)}
+          graph={graph}
+          venue={venueThread ? `${venueThread.name} thread${venueThread.simulated ? " · simulated fills" : ""}` : orb?.thread ?? "paper"}
+          checkEvery={checkEveryWords(strategy.explore)}
+          running={active.find((d) => d.id !== thisDeployment?.id) ?? null}
+          onConfirm={handleDeploy}
+          onClose={() => setShowStart(false)}
         />
       )}
 
@@ -961,21 +581,17 @@ export function App() {
           tab={reportTab}
           backtest={backtest}
           check={check}
-          selectedFillId={selectedFill?.id}
           onChangeTab={setReportTab}
-          onSelectFill={handleSelectFill}
-          onApplySweep={handleApplySweep}
+          onSelectFill={() => undefined}
+          onApplySweep={(row: SweepRow) => {
+            if (row.paramKey && row.paramValue !== undefined) void handlePatch(row.paramKey, Number(row.paramValue));
+            setReportTab(null);
+          }}
           onClose={() => setReportTab(null)}
         />
       )}
 
-      {showCodeModal && strategy && (
-        <CodeInspectorSheet
-          strategy={strategy}
-          check={check}
-          onClose={() => setShowCodeModal(false)}
-        />
-      )}
+      {showCode && strategy && <CodeInspectorSheet strategy={strategy} check={check} onClose={() => setShowCode(false)} />}
     </div>
   );
 }

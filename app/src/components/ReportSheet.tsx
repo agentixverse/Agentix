@@ -236,7 +236,7 @@ export function ReportSheet({
           ) : tab === "Fills" ? (
             <div className="space-y-3">
               <div className="text-[12.5px] text-[var(--agx-ink-2)]">
-                Click any fill to trace its exact Composer block and open the deterministic trade explanation.
+                Every order the replay filled. The Trades tab on the Composer explains why each one happened.
               </div>
               {backtest.fills.length === 0 ? (
                 <div className="rounded-[12px] bg-white/75 p-8 text-center text-[13px] text-[var(--agx-ink-2)]">
@@ -261,16 +261,7 @@ export function ReportSheet({
                       {backtest.fills.map((f) => {
                         const active = selectedFillId === f.id;
                         return (
-                          <tr
-                            key={f.id}
-                            onClick={() => {
-                              onSelectFill(f);
-                              onClose();
-                            }}
-                            className={`cursor-pointer transition-colors ${
-                              active ? "bg-black/[0.07]" : "hover:bg-black/[0.035]"
-                            }`}
-                          >
+                          <tr key={f.id} className={active ? "bg-black/[0.07]" : undefined}>
                             <td className="px-3.5 py-2.5 text-[var(--agx-ink-2)]">{formatDateTime(f.at)}</td>
                             <td className="px-3.5 py-2.5">
                               <span
@@ -432,13 +423,17 @@ export function ReportSheet({
               {/* Composer Check */}
               <div className="rounded-[14px] bg-white/80 p-4">
                 <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--agx-ink)]">
-                  {refusals.length === 0 ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--agx-positive)]" />
-                  ) : (
+                  {refusals.length > 0 ? (
                     <AlertTriangle className="h-4 w-4 text-[var(--agx-negative)]" />
-                  )}
+                  ) : check ? (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--agx-positive)]" />
+                  ) : null}
                   <span>
-                    Composer WASM Check ({refusals.length === 0 ? "Passed · 0 refusals" : `${refusals.length} refusal(s)`})
+                    {refusals.length > 0
+                      ? `Composer check: ${refusals.length} refusal(s)`
+                      : check
+                        ? "Composer check passed · 0 refusals"
+                        : "Composer check has not run for this version. It runs when Composer writes or edits the rules."}
                   </span>
                 </div>
                 {refusals.length > 0 && (
