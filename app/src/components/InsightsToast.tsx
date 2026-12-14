@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 
 export type Insight = {
   key: string;
@@ -10,45 +10,16 @@ export type Insight = {
 
 /**
  * Insights, fixed in the corner. The card has one fixed size, so moving between insights never
- * changes its shape, and it floats over the page, so the page never moves either. It folds into a
- * small pill when you want it out of the way, and is gone when there is nothing to say.
+ * changes its shape, and it floats over the page, so the page never moves either. It is gone when
+ * there is nothing to say.
  */
 export function InsightsToast({ insights, onDismiss }: { insights: Insight[]; onDismiss: (key: string) => void }) {
   const [i, setI] = useState(0);
-  const [folded, setFolded] = useState(() => {
-    try {
-      return localStorage.getItem("agx.insights.folded") === "1";
-    } catch {
-      return false;
-    }
-  });
   useEffect(() => {
     if (i >= insights.length) setI(Math.max(0, insights.length - 1));
   }, [insights.length, i]);
-  const fold = (v: boolean) => {
-    setFolded(v);
-    try {
-      localStorage.setItem("agx.insights.folded", v ? "1" : "0");
-    } catch {
-      /* folding still works for this visit */
-    }
-  };
   const item = insights[i];
   if (!item) return null;
-
-  if (folded) {
-    return (
-      <button
-        type="button"
-        onClick={() => fold(false)}
-        aria-label={`Show ${insights.length} insights`}
-        className="agx-insights-card fixed bottom-20 right-4 z-40 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium transition-transform duration-150 active:scale-[0.97] lg:bottom-5 lg:right-5"
-      >
-        <Sparkles className="h-3.5 w-3.5" strokeWidth={1.8} />
-        {insights.length} {insights.length === 1 ? "insight" : "insights"}
-      </button>
-    );
-  }
 
   return (
     <aside aria-live="polite" aria-label="Insights" className="agx-insights-card fixed bottom-20 right-4 z-40 flex h-[184px] w-[320px] flex-col rounded-[18px] p-4 lg:bottom-5 lg:right-5">
@@ -70,9 +41,6 @@ export function InsightsToast({ insights, onDismiss }: { insights: Insight[]; on
               </button>
             </>
           )}
-          <button type="button" aria-label="Fold insights away" title="Fold away" onClick={() => fold(true)} className="ml-1 rounded p-0.5 hover:bg-white/15">
-            <ChevronDown className="h-3.5 w-3.5" />
-          </button>
         </span>
       </div>
       <div key={item.key} className="agx-fade mt-2.5 min-h-0 flex-1">

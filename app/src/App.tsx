@@ -649,8 +649,15 @@ export function App() {
           </div>
         )}
 
+        <div
+          key={view}
+          className="agx-page"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.classList.add("agx-page-done");
+          }}
+        >
         {view === "composer" && (!strategy || !graph) && (
-          <div className="agx-enter">
+          <div>
             <div className="flex h-9 items-center gap-1.5 text-[13px]">
               <span className="text-[var(--agx-ink-3)]">Composer</span>
               <span className="text-[var(--agx-ink-3)]">›</span>
@@ -764,6 +771,7 @@ export function App() {
             orbs={orbs}
             deployments={active}
             threads={boot?.threads ?? []}
+            kills={kills}
             onCreate={async (o) => {
               const res = await api.createOrb({ ...o, fresh: true });
               setOrbs((prev) => [...prev.filter((x) => x.id !== res.orb.id), res.orb]);
@@ -815,6 +823,7 @@ export function App() {
             onLift={liftKill}
           />
         )}
+        </div>
       </main>
 
       <InsightsToast insights={insights} onDismiss={(k) => setDismissed((d) => [...d, k])} />

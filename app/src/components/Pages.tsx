@@ -33,7 +33,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 export function ThreadsPage({ threads }: { threads: ThreadStatus[] }) {
   return (
-    <div className="agx-enter space-y-6">
+    <div className="space-y-6">
       <PageTitle title="Threads" sub="Every market and data source is a thread. Each one runs in its own sandbox and can only reach the hosts it declares." />
       {threads.length === 0 ? (
         <EmptyState title="No threads installed" body="The host reported no threads. Strategies need at least one price thread to run." />
@@ -123,7 +123,7 @@ export function GuardrailsPage({
   const now = useNow();
   const limits = Object.entries(policy ?? {});
   return (
-    <div className="agx-enter space-y-6">
+    <div className="space-y-6">
       <PageTitle title="Guardrails" sub="Rules above every strategy. Every order is checked against them before it goes out." />
 
       <section className="agx-tile rounded-[18px] p-5">

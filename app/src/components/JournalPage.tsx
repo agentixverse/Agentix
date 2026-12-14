@@ -50,7 +50,7 @@ export function JournalPage(props: {
   }, [shown, now]);
 
   return (
-    <div className="agx-enter space-y-5">
+    <div className="space-y-5">
       <PageTitle
         title="Journal"
         sub="Everything that happened and why, newest first. Nothing in it is ever edited or removed."

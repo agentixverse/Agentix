@@ -59,7 +59,7 @@ export function BuildHome(props: BuildHomeProps) {
   }, [day, now]);
 
   return (
-    <div className="agx-enter mx-auto max-w-[1080px] pb-10">
+    <div className="mx-auto max-w-[1080px] pb-10">
       <IdeaPrompt days={days} phase={phase} error={props.error} onBuild={props.onBuild} onChangeDays={props.onChangeDays} />
 
       {/* All strategies, aggregated */}

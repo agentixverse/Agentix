@@ -56,7 +56,7 @@ export function StrategiesBoard(props: {
   }, [props.columns, sort]);
 
   return (
-    <div className="agx-enter">
+    <div>
       <PageTitle
         title="Strategies"
         sub="Each strategy keeps one column. Its rules change by version, each deploy is a run, and several strategies can run at once."

@@ -51,6 +51,12 @@
     border-color: var(--agx-hairline);
   }
 
+  html {
+    /* Same width whether a page scrolls or not, so nothing at the top shifts between pages */
+    scrollbar-gutter: stable;
+    overflow-y: scroll;
+  }
+
   html,
   body,
   #root {
@@ -304,5 +310,47 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .agx-fade {
     animation: none;
+  }
+}
+
+/* Page change: the new page comes in out of a blur, revealed left to right. Nothing moves or scales. */
+@keyframes agx-page-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+.agx-page {
+  -webkit-mask-image: linear-gradient(90deg, #000 40%, rgba(0, 0, 0, 0) 60%);
+  mask-image: linear-gradient(90deg, #000 40%, rgba(0, 0, 0, 0) 60%);
+  -webkit-mask-size: 260% 100%;
+  mask-size: 260% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: agx-page-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Once in, drop the mask and filter so fixed and sticky children behave normally */
+.agx-page-done {
+  -webkit-mask-image: none;
+  mask-image: none;
+  animation: none;
+  filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agx-page {
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }

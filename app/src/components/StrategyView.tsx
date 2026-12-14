@@ -72,7 +72,7 @@ export function StrategyView(props: StrategyViewProps) {
   }, [onSave, saveState]);
 
   return (
-    <div className="agx-enter">
+    <div>
       {/* One slim bar, like the agentix-full builder */}
       <div className="flex h-11 items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 text-[13.5px]">
