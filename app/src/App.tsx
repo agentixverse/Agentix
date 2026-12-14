@@ -617,7 +617,7 @@ export function App() {
               }}
               aria-label={label}
               aria-current={on ? "page" : undefined}
-              className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
+              className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] outline-none transition-[background-color,color,transform] duration-150 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgba(25,23,24,0.35)] active:scale-[0.96] ${
                 on ? "bg-[var(--agx-ink)] text-white shadow-sm" : alert ? "text-[var(--agx-negative)] hover:bg-white" : "text-[var(--agx-ink-2)] hover:bg-white hover:text-[var(--agx-ink)]"
               }`}
             >
@@ -638,7 +638,7 @@ export function App() {
           type="button"
           onClick={newStrategy}
           aria-label="New strategy"
-          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.96]"
+          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgba(25,23,24,0.35)] active:scale-[0.96]"
         >
           <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
           <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
@@ -666,6 +666,21 @@ export function App() {
               say(`${sector.name} is ready, with its own paper orb.`);
             }}
           />
+          <div className="flex shrink-0 items-center gap-1 text-[12.5px]">
+            <button type="button" onClick={() => navigate(PATH.board)} className="h-8 rounded-[9px] px-2.5 tabular-nums text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
+              {active.length} running
+            </button>
+            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "Receiving live updates" : "Connection lost. Reconnecting…"}>
+              {connected ? "Live" : "Reconnecting…"}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate(PATH.guards)}
+              className={`h-8 rounded-[9px] px-2.5 font-medium ${stopped ? "bg-[var(--agx-negative-soft)] text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-negative)]"}`}
+            >
+              {stopped ? "Kill switch on" : "Kill switch"}
+            </button>
+          </div>
         </header>
         {stopped && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-negative-soft)] px-3.5 py-2 text-[13px] text-[var(--agx-negative)]">
