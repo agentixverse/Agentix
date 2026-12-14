@@ -218,7 +218,7 @@ export const api = {
   },
 
   journal(limit = 100, before?: number) {
-    return request<{ entries: JournalEntry[]; hasMore?: boolean; nextBefore?: number }>(
+    return request<{ entries: JournalEntry[]; missions?: { id: number; state: string; deployment_id: number; created_at: number }[]; hasMore?: boolean; nextBefore?: number }>(
       `/api/journal?limit=${limit}${before ? `&before=${before}` : ""}`,
     );
   },

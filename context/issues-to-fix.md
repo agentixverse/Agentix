@@ -22,13 +22,14 @@ Each line says where it was seen. "Checked" = reproduced by me in this session.
 7. **Journal wording is raw.** Entries like `chat` and `Composer block root: idle → listening` reach the UI as-is. The host `summary` field needs plain sentences.
 8. **Examples carry no USD order size, stop or take-profit in `visualGraph`.** Their action node only has `max_hold_ms`, so the cards can't show size or risk.
 9. **`strategyToVisualGraph` mislabels EVM pairs.** ETH Pullback (pair `eip155:8453/erc20:…`) shows "EIP155 / EIP155". It splits on the first `:`.
+9c. **The host doesn't enforce "one strategy, one run at a time".** The `deployments` table has no uniqueness on the strategy and deploy has no check, so two runs of the same strategy can be created. The app stops the old run before deploying again (App.tsx handleDeploy), but the host should refuse it, or replace the run itself. Different strategies running side by side is allowed.
 9b. **Sector policy is empty** (`policy: {}`), so Guardrails has no limits to show.
 
 ## UI (app/)
 
 10. **The strategy canvas is a lossy summary** (see the section below). It only draws Signal → When → Do from `strategyToVisualGraph`. Nested `line/if/race/watch/let/set/call` blocks (Scout calls, protection races, state writes) are not drawn.
 11. **Ask AI and patching only work on the fields** the 3-node graph exposes.
-12. **The Versions page shows only the latest version per strategy.** The API returns `versionId`/`versionCount` but no list of older versions to open or compare.
+12. **A strategy column shows only the latest saved version.** The API returns `versionId`/`versionCount` but no list of older versions to open or compare.
 13. **Sweep "apply" in the full report** re-patches via the field key. It is untested on strategies whose field isn't in the graph.
 14. **The kill switch lift** uses one DELETE per kill. It is not verified against a host with several kills.
 15. **Not tested on mobile widths** (the dock moves to the bottom; the canvas is 440 px high).

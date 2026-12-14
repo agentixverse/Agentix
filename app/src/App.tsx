@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Boxes, FolderClock, Home, OctagonX, Plus, Rocket, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, Workflow, X } from "lucide-react";
 import { api } from "./api";
+import { StrategiesBoard, type BoardColumn } from "./components/Board";
 import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
-import { GuardrailsPage, RuntimePage, ThreadsPage, VersionsPage } from "./components/Pages";
+import { GuardrailsPage, OrbsPage, ThreadsPage } from "./components/Pages";
+import { EmptyState, PageTitle, Pill } from "./components/ui";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
@@ -28,7 +30,7 @@ import type {
   VisualGraph,
 } from "./types";
 
-type View = "composer" | "versions" | "runtime" | "threads" | "guards";
+type View = "home" | "composer" | "board" | "orbs" | "threads" | "guards";
 type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
 const ACTIVE = ["live", "running", "paused", "awaiting_approval", "winding_down"];
@@ -36,7 +38,7 @@ const ACTIVE = ["live", "running", "paused", "awaiting_approval", "winding_down"
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [view, setView] = useState<View>("composer");
+  const [view, setView] = useState<View>("home");
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -72,6 +74,9 @@ export function App() {
   const [kills, setKills] = useState<KillSwitch[]>([]);
   const [saved, setSaved] = useState<SavedStrategyRecord[]>([]);
   const [journal, setJournal] = useState<JournalEntry[]>([]);
+  // Which deployment each mission belongs to, so the journal can be split per strategy
+  const [missionDep, setMissionDep] = useState<Record<string, string>>({});
+  const [askingName, setAskingName] = useState<string | null>(null);
 
   // Overlays
   const [showStart, setShowStart] = useState(false);
@@ -126,6 +131,29 @@ export function App() {
 
   const [dismissed, setDismissed] = useState<string[]>([]);
 
+  // Strategies board: one column per strategy, holding its latest deployment and its own journal
+  const boardColumns = useMemo<BoardColumn[]>(() => {
+    const byName = new Map<string, BoardColumn>();
+    const newest = [...deployments].sort((a, b) => Number(new Date(b.createdAt ?? 0)) - Number(new Date(a.createdAt ?? 0)));
+    for (const d of newest) {
+      if (!d.strategy || byName.has(d.strategy.name)) continue;
+      byName.set(d.strategy.name, { key: `dep:${d.id}`, strategy: d.strategy, graph: d.visualGraph, deployment: d, feed: [], orbName: orbs.find((o) => o.id === d.orbId)?.name });
+    }
+    for (const sv of saved) {
+      const col = byName.get(sv.strategy.name);
+      if (col) col.saved = sv;
+      else byName.set(sv.strategy.name, { key: `saved:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv, feed: [] });
+    }
+    const nameOfDep = new Map(deployments.map((d) => [String(d.id), d.strategy?.name ?? d.strategyName ?? d.name]));
+    for (const e of journal) {
+      const dep = e.missionId ? missionDep[e.missionId] : undefined;
+      const name = dep ? nameOfDep.get(dep) : undefined;
+      if (name) byName.get(name)?.feed.push(e);
+    }
+    for (const col of byName.values()) col.feed.sort((a, b) => b.seq - a.seq);
+    return [...byName.values()];
+  }, [deployments, saved, journal, missionDep, orbs]);
+
   const upsertDeployment = useCallback((dep: Deployment) => {
     setDeployments((prev) => [dep, ...prev.filter((d) => d.id !== dep.id)]);
   }, []);
@@ -155,7 +183,13 @@ export function App() {
 
   const loadJournal = useCallback(async () => {
     try {
-      setJournal((await api.journal(60)).entries ?? []);
+      const res = await api.journal(200);
+      setJournal(res.entries ?? []);
+      setMissionDep((m) => {
+        const next = { ...m };
+        for (const x of res.missions ?? []) next[String(x.id)] = String(x.deployment_id);
+        return next;
+      });
     } catch {
       /* the journal page says when it is empty */
     }
@@ -194,7 +228,12 @@ export function App() {
           else if (p.action === "raised" && p.kill) setKills((prev) => [p.kill!, ...prev.filter((k) => k.id !== p.kill!.id)]);
           else if (p.action === "lifted" && p.id) setKills((prev) => prev.filter((k) => k.id !== p.id));
         } else if (msg.type === "journal" && msg.data?.seq !== undefined) {
-          setJournal((prev) => (prev.some((e) => e.seq === msg.data.seq) ? prev : [msg.data as JournalEntry, ...prev]));
+          const entry = msg.data as JournalEntry;
+          setJournal((prev) => (prev.some((e) => e.seq === entry.seq) ? prev : [entry, ...prev]));
+          const depId = (entry.detail as { deployment_id?: number } | undefined)?.deployment_id;
+          if (entry.type === "mission.started" && entry.missionId && depId !== undefined) {
+            setMissionDep((m) => ({ ...m, [entry.missionId!]: String(depId) }));
+          }
         }
       } catch {
         /* skip a bad frame */
@@ -211,7 +250,7 @@ export function App() {
     (
       s: AgentixStrategyFile,
       g: VisualGraph,
-      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse } = {},
+      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse; noReplay?: boolean } = {},
     ) => {
       setStrategy(s);
       setGraph(g);
@@ -231,7 +270,7 @@ export function App() {
         setBacktestError(null);
       } else {
         setBacktest(null);
-        void replay(s, days, opts.pool);
+        if (!opts.noReplay) void replay(s, days, opts.pool);
       }
     },
     [days, replay],
@@ -241,7 +280,7 @@ export function App() {
     setStrategy(null);
     setGraph(null);
     setBacktest(null);
-    setView("composer");
+    setView("home");
   };
 
   const handleBuild = async (prompt: string) => {
@@ -266,14 +305,15 @@ export function App() {
     }
   };
 
-  const handleAsk = async (text: string) => {
-    if (!strategy || !graph) return;
+  const handleAsk = async (text: string, base?: Snapshot & { pool?: string }) => {
+    const from = base ?? (strategy && graph ? { strategy, graph, pool: poolAddress } : null);
+    if (!from) return;
     setChat((c) => [...c, { id: ++msgId.current, role: "you", text }]);
     setChatBusy(true);
     try {
-      const res = await api.author({ prompt: text, previousStrategy: strategy, days });
-      undoStack.current.push({ strategy, graph });
-      const pool = res.pool?.poolAddress ?? res.pool?.address ?? poolAddress;
+      const res = await api.author({ prompt: text, previousStrategy: from.strategy, days });
+      undoStack.current.push({ strategy: from.strategy, graph: from.graph });
+      const pool = res.pool?.poolAddress ?? res.pool?.address ?? from.pool;
       setStrategy(res.strategy);
       setGraph(res.visualGraph);
       setCheck(res.check ?? null);
@@ -340,7 +380,9 @@ export function App() {
 
   const handleDeploy = async () => {
     if (!strategy || !orb) throw new Error("The host has no paper venue ready");
-    for (const d of active) await stopDeployment(d);
+    // Many strategies can run side by side, but one strategy never has two runs at once:
+    // deploying it again replaces its current run.
+    for (const d of active) if ((d.strategy?.name ?? d.strategyName ?? d.name) === strategy.name) await stopDeployment(d);
     const staged = await api.deploy({ strategy, orbId: orb.id, name: strategy.name, review: true });
     upsertDeployment(staged.deployment);
     let dep = staged.deployment;
@@ -349,7 +391,7 @@ export function App() {
       upsertDeployment(dep);
     }
     setShowStart(false);
-    say(`${strategyTitle(strategy)} is running on paper. Watch it in Runtime.`);
+    say(`${strategyTitle(strategy)} is running on paper. Its column in Strategies shows what it does.`);
   };
 
   const confirmStop = async (d: Deployment) => {
@@ -433,7 +475,7 @@ export function App() {
       }
     }
     const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
-    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the Runtime journal.", action: { label: "Runtime", run: () => setView("runtime") } });
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the journal under Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
     return out.filter((i) => !dismissed.includes(i.key));
   })();
 
@@ -453,9 +495,10 @@ export function App() {
   }
 
   const dock: { id: View; label: string; Icon: typeof Home; count?: number; alert?: boolean }[] = [
-    { id: "composer", label: "Composer", Icon: Home },
-    { id: "versions", label: "Versions", Icon: FolderClock },
-    { id: "runtime", label: "Runtime", Icon: Rocket, count: active.length || undefined },
+    { id: "home", label: "Home", Icon: Home },
+    { id: "composer", label: strategy ? `Composer · ${strategyTitle(strategy)}` : "Composer", Icon: Workflow },
+    { id: "board", label: "Strategies", Icon: Columns3, count: active.length || undefined },
+    { id: "orbs", label: "Orbs", Icon: Orbit },
     { id: "threads", label: "Threads", Icon: Boxes },
     { id: "guards", label: "Guardrails", Icon: ShieldAlert, alert: stopped },
   ];
@@ -534,6 +577,22 @@ export function App() {
         )}
 
         {view === "composer" && (!strategy || !graph) && (
+          <div className="agx-enter space-y-6">
+            <PageTitle title="Composer" sub="Where one strategy is drawn, replayed and deployed." />
+            <EmptyState
+              title="No strategy is open"
+              body="Describe a trade idea on Home, or open one from Strategies. It opens here as a tree of blocks you can replay and deploy."
+              action={
+                <div className="flex justify-center gap-2">
+                  <Pill dark onClick={() => setView("home")}>Describe an idea</Pill>
+                  <Pill onClick={() => setView("board")}>Open from Strategies</Pill>
+                </div>
+              }
+            />
+          </div>
+        )}
+
+        {view === "home" && (
           <BuildHome
             days={days}
             phase={buildPhase}
@@ -587,44 +646,38 @@ export function App() {
           />
         )}
 
-        {view === "versions" && (
-          <VersionsPage
-            saved={saved}
-            currentId={savedId}
-            onOpen={(s) => {
-              if (s.visualGraph) open(s.strategy, s.visualGraph, { saved: s });
-              else say("This version was saved without its picture, so it cannot open in the Composer.", true);
+        {view === "board" && (
+          <StrategiesBoard
+            columns={boardColumns}
+            loading={!boot}
+            replays={replays}
+            asking={askingName}
+            onOpen={openHome}
+            onAsk={async (c, text) => {
+              if (!c.graph) return say("This strategy has no picture to show in the Composer.", true);
+              setAskingName(c.strategy.name);
+              open(c.strategy, c.graph, { ...(c.saved ? { saved: c.saved } : {}), noReplay: true });
+              await handleAsk(text, { strategy: c.strategy, graph: c.graph });
+              setAskingName(null);
             }}
-            onDelete={async (s) => {
-              if (!window.confirm(`Delete ${strategyTitle(s.strategy)}?`)) return;
-              try {
-                await api.deleteStrategy(s.id);
-                setSaved((prev) => prev.filter((x) => x.id !== s.id));
-                if (savedId === s.id) {
-                  setSavedId(null);
-                  setVersionId(null);
-                  setSaveState("unsaved");
-                }
-              } catch (err) {
-                say(err instanceof Error ? err.message : "Could not delete", true);
-              }
-            }}
+            onPause={(c) => c.deployment && act(() => api.pauseDeployment(c.deployment!.id))}
+            onResume={(c) => c.deployment && act(() => api.resumeDeployment(c.deployment!.id))}
+            onStop={(c) => c.deployment && confirmStop(c.deployment)}
             onNew={newStrategy}
           />
         )}
 
-        {view === "runtime" && (
-          <RuntimePage
+        {view === "orbs" && (
+          <OrbsPage
+            orbs={orbs}
             deployments={active}
-            journal={journal}
-            connected={connected}
+            threads={boot?.threads ?? []}
             onOpen={(d) => {
               if (d.strategy && d.visualGraph) open(d.strategy, d.visualGraph);
             }}
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
             onStop={confirmStop}
-            onNew={newStrategy}
           />
         )}
 
@@ -637,6 +690,7 @@ export function App() {
             sectorMode={boot?.status?.mode}
             policy={boot?.sector?.policy}
             running={active.length}
+            journal={journal}
             onKill={pullKill}
             onLift={liftKill}
           />
@@ -651,7 +705,7 @@ export function App() {
           graph={graph}
           venue={venueThread ? `${venueThread.name} thread${venueThread.simulated ? " · simulated fills" : ""}` : orb?.thread ?? "paper"}
           checkEvery={checkEveryWords(strategy.explore)}
-          running={active.find((d) => d.id !== thisDeployment?.id) ?? null}
+          running={thisDeployment}
           onConfirm={handleDeploy}
           onClose={() => setShowStart(false)}
         />

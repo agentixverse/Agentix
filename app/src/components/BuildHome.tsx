@@ -35,7 +35,7 @@ interface BuildHomeProps {
   journal: JournalEntry[];
   onBuild: (prompt: string) => void;
   onOpen: (s: HomeStrategy) => void;
-  onGo: (view: "runtime" | "threads" | "versions") => void;
+  onGo: (view: "board" | "orbs" | "threads" | "guards") => void;
 }
 
 export function BuildHome(props: BuildHomeProps) {
@@ -138,17 +138,17 @@ export function BuildHome(props: BuildHomeProps) {
               badge="All"
               caption={props.loading ? "Asking the host…" : `${paused.length} paused · ${saved.length} saved`}
               value={props.loading ? "…" : `${running.length} running`}
-              onClick={() => props.onGo("runtime")}
+              onClick={() => props.onGo("board")}
             />
-            <MetricTile title="Orders filled" badge="Running" caption="By deployed strategies" value={props.loading ? "…" : String(orders)} onClick={() => props.onGo("runtime")} />
+            <MetricTile title="Orders filled" badge="Running" caption="By deployed strategies" value={props.loading ? "…" : String(orders)} onClick={() => props.onGo("board")} />
             <MetricTile
               title="Paper P&L"
               badge="Since start"
               caption={props.loading ? "Asking the host…" : pnl !== undefined && start ? `${formatPct((pnl / start) * 100)} on paper` : "Not reported"}
               value={props.loading ? "…" : pnl !== undefined ? `${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : "—"}
-              onClick={() => props.onGo("runtime")}
+              onClick={() => props.onGo("orbs")}
             />
-            <MetricTile title="Door refusals" badge="Last 24 h" caption="Orders the Door stopped" value={props.loading ? "…" : String(refusals.length)} onClick={() => props.onGo("runtime")} />
+            <MetricTile title="Door refusals" badge="Last 24 h" caption="Orders the Door stopped" value={props.loading ? "…" : String(refusals.length)} onClick={() => props.onGo("guards")} />
             <MetricTile
               title="Threads"
               badge="Sandboxed"
@@ -162,7 +162,7 @@ export function BuildHome(props: BuildHomeProps) {
               caption="Everything written down"
               value={props.loading ? "…" : `${day.length} entries`}
               spark={day.length > 0 ? hourly : undefined}
-              onClick={() => props.onGo("runtime")}
+              onClick={() => props.onGo("guards")}
             />
           </div>
         </div>
@@ -170,8 +170,8 @@ export function BuildHome(props: BuildHomeProps) {
         <div className="agx-tile mt-3 rounded-[18px] p-4">
           <div className="flex items-center justify-between">
             <h2 className="text-[13px] font-medium text-[var(--agx-ink)]">Your strategies</h2>
-            <button type="button" onClick={() => props.onGo("versions")} className="text-[12px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
-              All versions
+            <button type="button" onClick={() => props.onGo("board")} className="text-[12px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
+              Open the board
             </button>
           </div>
           {props.loading ? (

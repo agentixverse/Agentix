@@ -85,7 +85,19 @@ export function intervalWords(interval?: string): string {
   }
 }
 
+const spaced = (id: string) => id.replace(/[_.-]+/g, " ").trim();
+
+/** The journal in plain words. Unknown entries keep the host's own summary. */
 export function journalSentence(entry: JournalEntry): string {
+  const d = (entry.detail ?? {}) as Record<string, unknown>;
+  if (entry.type === "block.moved" && typeof d.to === "string") {
+    const block = typeof d.block === "string" ? d.block : String(d.id ?? "");
+    const what = block === "root" ? "The strategy" : `Block “${spaced(block)}”`;
+    if (d.to === "listening") return `${what} is listening`;
+    return `${what}: ${spaced(String(d.from ?? "?"))} → ${spaced(d.to)}`;
+  }
+  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "You" : entry.by ?? "Agent"}: ${d.text}`;
+  if (entry.type === "reconcile.baseline") return "The orb's balances were checked against its venue";
   if (entry.summary) return entry.summary;
   const words = entry.type.replace(/[._]/g, " ");
   return words[0]!.toUpperCase() + words.slice(1);

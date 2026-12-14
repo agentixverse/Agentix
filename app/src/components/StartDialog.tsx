@@ -59,8 +59,8 @@ export function StartDialog({ title, graph, venue, checkEvery, running, onConfir
           <div className="mt-3 flex gap-2 rounded-[12px] bg-[var(--agx-warning-soft)] px-3 py-2.5 text-[12.5px] leading-relaxed text-[var(--agx-warning)]">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              Only one strategy runs at a time. <b className="font-medium">{strategyTitle(running.strategy ?? running)}</b> will be
-              stopped first and its open positions sold.
+              <b className="font-medium">{strategyTitle(running.strategy ?? running)}</b> is already running. One strategy runs once at a
+              time, so its current run stops first and sells what it holds. Your other strategies keep running.
             </span>
           </div>
         )}
@@ -73,7 +73,7 @@ export function StartDialog({ title, graph, venue, checkEvery, running, onConfir
           </button>
           <button type="button" onClick={confirm} disabled={busy} className="agx-pill-dark inline-flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13px] font-medium">
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {running ? "Stop the other and deploy" : "Approve and deploy"}
+            {running ? "Replace the run and deploy" : "Approve and deploy"}
           </button>
         </div>
       </div>
