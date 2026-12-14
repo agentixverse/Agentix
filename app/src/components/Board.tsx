@@ -77,7 +77,7 @@ export function StrategiesBoard(props: {
           />
         </div>
       ) : (
-        <div className="-mx-4 mt-5 flex snap-x gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
+        <div className="-mx-4 mt-5 flex snap-x gap-5 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
           {columns.map((c) => (
             <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
           ))}
