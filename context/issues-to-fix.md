@@ -21,7 +21,8 @@ Each line says where it was seen. "Checked" = reproduced by me in this session.
 6. **The deployment never reports `lastEvalAt`.** Runtime has to show "Not reported" even after 4 h live. Checked: bootstrap deployment fields.
 7. **Journal wording is raw.** Entries like `chat` and `Composer block root: idle → listening` reach the UI as-is. The host `summary` field needs plain sentences.
 8. **Examples carry no USD order size, stop or take-profit in `visualGraph`.** Their action node only has `max_hold_ms`, so the cards can't show size or risk.
-9. **Sector policy is empty** (`policy: {}`), so Guardrails has no limits to show.
+9. **`strategyToVisualGraph` mislabels EVM pairs.** ETH Pullback (pair `eip155:8453/erc20:…`) shows "EIP155 / EIP155". It splits on the first `:`.
+9b. **Sector policy is empty** (`policy: {}`), so Guardrails has no limits to show.
 
 ## UI (app/)
 

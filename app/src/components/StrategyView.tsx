@@ -4,6 +4,7 @@ import type { AgentixStrategyFile, BacktestFill, BacktestResponse, Deployment, T
 import { baseSymbolOf, strategyTitle } from "../lib/plain";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
+import { TreeCanvas } from "./TreeCanvas";
 import { ReplaySummary, TradesList } from "./ResultsDeck";
 import { Pill, Segmented, timeAgo, useNow } from "./ui";
 
@@ -45,6 +46,7 @@ export function StrategyView(props: StrategyViewProps) {
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
   const [tab, setTab] = useState<"replay" | "trades" | "ai">("replay");
+  const [canvas, setCanvas] = useState<"tree" | "summary">("tree");
   const base = baseSymbolOf(graph);
   const running = Boolean(deployment && ["live", "running"].includes(deployment.status));
   const paused = deployment?.status === "paused";
@@ -120,13 +122,22 @@ export function StrategyView(props: StrategyViewProps) {
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
         <div className="relative h-[440px] overflow-hidden rounded-[20px] bg-white/25 lg:h-[calc(100vh-120px)] lg:min-h-[460px]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" }}>
-          <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} onPatch={props.onPatch} />
+          {canvas === "tree" ? (
+            <TreeCanvas strategy={strategy} backtest={backtest} />
+          ) : (
+            <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} />
+          )}
+          <div className="absolute left-3 top-3 z-10">
+            <Segmented value={canvas} options={["tree", "summary"] as ("tree" | "summary")[]} labels={{ tree: "Full tree", summary: "Summary" }} onChange={setCanvas} />
+          </div>
           {props.patching && (
             <div className="pointer-events-none absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">
               Replaying with the new rules…
             </div>
           )}
-          <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">Click a number on a card to change it</div>
+          <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
+            {canvas === "tree" ? "Every block of the strategy, in the order Composer runs it" : "Click a number on a card to change it"}
+          </div>
         </div>
 
         {aiOpen && (

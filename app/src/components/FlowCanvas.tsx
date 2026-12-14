@@ -148,10 +148,11 @@ interface FlowCanvasProps {
   backtest: BacktestResponse | null;
   days: number;
   busy: boolean;
+  failed?: boolean;
   onPatch: PatchFn;
 }
 
-export function FlowCanvas({ graph, backtest, days, busy, onPatch }: FlowCanvasProps) {
+export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: FlowCanvasProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const { nodes, edges } = useMemo(() => {
     const signalNode = graph.nodes.find((n) => n.kind === "signal");
@@ -219,7 +220,7 @@ export function FlowCanvas({ graph, backtest, days, busy, onPatch }: FlowCanvasP
               </>
             ) : (
               <div className="py-2 text-[11.5px] text-[var(--agx-ink-3)]">
-                {tested ? "No candles came back for this pair." : `Loading ${intervalWords(signal?.interval)}…`}
+                {tested ? "No candles came back for this pair." : failed ? "No candles: the replay failed." : `Loading ${intervalWords(signal?.interval)}…`}
               </div>
             )}
           </div>
@@ -294,7 +295,7 @@ export function FlowCanvas({ graph, backtest, days, busy, onPatch }: FlowCanvasP
       nodes: nodesOut,
       edges: [edge("s-e", "signal", "entry", 9), edge("e-b", "entry", "buy", 9), edge("s-x", "signal", "exit", 6), edge("x-s", "exit", "sell", 6)],
     };
-  }, [graph, backtest, days, busy, onPatch]);
+  }, [graph, backtest, days, busy, failed, onPatch]);
 
   return (
     <div ref={boxRef} className="h-full w-full">

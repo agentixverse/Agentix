@@ -1,0 +1,392 @@
+import { memo, useEffect, useMemo, useRef } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  Handle,
+  MarkerType,
+  Position,
+  ReactFlow,
+  useNodesInitialized,
+  useReactFlow,
+  type Edge,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  Braces,
+  Clock,
+  GitBranch,
+  Layers,
+  MessageSquare,
+  NotebookPen,
+  PenLine,
+  Radio,
+  ShieldAlert,
+  ShoppingCart,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+  Wrench,
+  XCircle,
+} from "lucide-react";
+import type { AgentixNode, AgentixStrategyFile, BacktestResponse } from "../types";
+
+/*
+ * The whole strategy tree, block by block — the same layout as the agentix-full builder
+ * (agentix-full/app/src/components/strategy-builder/live-flow.tsx, layoutStrategyTree):
+ * a top-level `line` runs left to right and wide groups drop to a second row; `if` shows THEN/ELSE frames;
+ * `race`/`all` lay children side by side (squarest grid from 4); `watch` and stateful `line` are frames.
+ */
+
+const CARD_W = 236;
+const CARD_H = 112;
+const GAP_X = 34;
+const GAP_Y = 30;
+const GRID_GAP_X = 22;
+const GRID_GAP_Y = 24;
+
+type CardData = { node: AgentixNode; number: string; fired?: number };
+type FrameData = { node?: AgentixNode; number?: string; branch?: "THEN" | "ELSE"; w: number; h: number };
+
+function gridColumns(count: number): number {
+  if (count < 4) return Math.max(1, count);
+  return Math.ceil(Math.sqrt(count));
+}
+
+function iconFor(n: AgentixNode) {
+  if (n.kind === "call") {
+    const tool = n.tool ?? "";
+    if (tool.endsWith(".trade")) {
+      const t = String((n.input as { spot?: { type?: string } })?.spot?.type ?? "market");
+      return t.startsWith("stop_loss") || t === "oco" ? ShieldAlert : ShoppingCart;
+    }
+    if (tool.endsWith(".amend")) return SlidersHorizontal;
+    if (tool.endsWith(".cancel") || tool.endsWith(".close")) return XCircle;
+    if (tool.startsWith("sys.scout.")) return Sparkles;
+    if (tool.startsWith("sys.journal.")) return NotebookPen;
+    if (tool.startsWith("sys.user.")) return UserRound;
+    if (/\.(send|ask|notify)$/.test(tool)) return MessageSquare;
+    return Wrench;
+  }
+  if (n.kind === "wait") return Clock;
+  if (n.kind === "let") return Braces;
+  if (n.kind === "set") return PenLine;
+  if (n.kind === "watch") return Radio;
+  if (n.kind === "if") return GitBranch;
+  return Layers;
+}
+
+/** One plain sentence for a block. Titles written in the strategy win; otherwise say what the block does. */
+function describe(n: AgentixNode): string {
+  switch (n.kind) {
+    case "wait":
+      return `Wait until ${shorten(n.if)}`;
+    case "let":
+      return `Name ${Object.keys(n.values).join(", ")}`;
+    case "set":
+      return `Update ${Object.keys(n.values).join(", ")}`;
+    case "call": {
+      const tool = n.tool;
+      if (tool.endsWith(".trade")) {
+        const spot = (n.input as { spot?: { side?: string; type?: string } })?.spot;
+        const type = String(spot?.type ?? "market").replace(/_/g, " ");
+        return `${spot?.side === "sell" ? "Sell" : "Buy"} at ${type}`;
+      }
+      if (tool.endsWith(".close")) return "Close the whole position";
+      if (tool.endsWith(".cancel")) return "Cancel the resting order";
+      if (tool.endsWith(".amend")) return "Move the resting order";
+      if (tool.startsWith("sys.scout.")) return "Ask the Scout";
+      if (tool.startsWith("sys.journal.")) return "Write it in the journal";
+      if (tool.startsWith("sys.user.")) return "Ask you";
+      return `Call ${tool}`;
+    }
+    case "if":
+      return `If ${shorten(n.if)}`;
+    case "race":
+      return "First one to finish wins";
+    case "all":
+      return "All run together";
+    case "watch":
+      return `On every ${shorten(n.on)}`;
+    default:
+      return "Steps in order";
+  }
+}
+
+function footer(n: AgentixNode): string {
+  if (n.kind === "call") return [n.tool, n.as ? `as ${n.as}` : "", n.deadline ?? "", n.retries ? `×${n.retries}` : ""].filter(Boolean).join(" · ");
+  if (n.kind === "let" || n.kind === "set") return `${Object.keys(n.values).length} ${n.kind === "set" ? "state write" : "binding"}${Object.keys(n.values).length === 1 ? "" : "s"}`;
+  if (n.kind === "wait") return n.commit ? "wait · commits" : "wait condition";
+  return n.kind;
+}
+
+function isMoney(n: AgentixNode): boolean {
+  return n.kind === "call" && /\.(trade|close|cancel|amend)$/.test(n.tool);
+}
+
+function shorten(expr: string, max = 70): string {
+  const s = expr.replace(/\s+/g, " ").trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
+  const n = data.node;
+  const Icon = iconFor(n);
+  const money = isMoney(n);
+  return (
+    <div
+      className="flex flex-col rounded-[14px] border border-white/80 bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)]"
+      style={{ width: CARD_W, height: CARD_H }}
+    >
+      <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <div className="flex items-center gap-1.5 px-3 pt-2.5 text-[11px]">
+        <span className="font-mono-code text-[10px] text-[var(--agx-ink-3)]">{data.number}</span>
+        <Icon className="h-3 w-3 shrink-0 text-[var(--agx-ink-2)]" strokeWidth={1.8} />
+        <span className="min-w-0 flex-1 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id}</span>
+        <span className={`shrink-0 rounded-[5px] px-1.5 py-px text-[10px] ${money ? "bg-[var(--agx-ink)] text-white" : "bg-black/[0.06] text-[var(--agx-ink-2)]"}`}>
+          {money ? "order" : n.kind}
+        </span>
+      </div>
+      <p className="line-clamp-2 px-3 pt-1.5 text-[12px] leading-snug text-[var(--agx-ink-2)]" title={n.kind === "wait" ? n.if : undefined}>
+        {describe(n)}
+      </p>
+      <div className="mt-auto flex items-center justify-between border-t border-[var(--agx-hairline)] px-3 py-1.5 text-[10.5px] text-[var(--agx-ink-3)]">
+        <span className="truncate font-mono-code">{footer(n)}</span>
+        {data.fired !== undefined && <span className="shrink-0 tabular-nums">{data.fired === 0 ? "never in replay" : `${data.fired}× in replay`}</span>}
+      </div>
+      <Handle type="source" position={Position.Right} id="right" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <Handle type="source" position={Position.Bottom} id="bottom" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+    </div>
+  );
+});
+
+const FRAME_TONE: Record<string, { border: string; bg: string; label: string }> = {
+  THEN: { border: "rgba(25,23,24,0.22)", bg: "rgba(255,255,255,0.22)", label: "Then" },
+  ELSE: { border: "rgba(25,23,24,0.14)", bg: "rgba(25,23,24,0.025)", label: "Else" },
+  race: { border: "rgba(164,97,19,0.42)", bg: "rgba(164,97,19,0.045)", label: "Race · first wins" },
+  all: { border: "rgba(63,111,216,0.38)", bg: "rgba(63,111,216,0.04)", label: "All · together" },
+  watch: { border: "rgba(29,122,88,0.4)", bg: "rgba(29,122,88,0.045)", label: "Watch · reacts" },
+  if: { border: "rgba(25,23,24,0.18)", bg: "transparent", label: "If" },
+  line: { border: "rgba(25,23,24,0.14)", bg: "rgba(255,255,255,0.18)", label: "Sequence" },
+};
+
+const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) {
+  const key = data.branch ?? data.node?.kind ?? "line";
+  const tone = FRAME_TONE[key] ?? FRAME_TONE.line!;
+  const n = data.node;
+  const state = n && "state" in n && n.state ? Object.keys(n.state) : [];
+  return (
+    <div className="rounded-[16px] border border-dashed" style={{ width: data.w, height: data.h, borderColor: tone.border, background: tone.bg }}>
+      <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px]">
+        {data.number && <span className="font-mono-code text-[10px] text-[var(--agx-ink-3)]">{data.number}</span>}
+        <span className="shrink-0 whitespace-nowrap rounded-[5px] bg-white/80 px-1.5 py-px text-[10px] font-medium text-[var(--agx-ink-2)]">{tone.label}</span>
+        {n && <span className="min-w-0 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id}</span>}
+        {n && (n.kind === "if" || n.kind === "watch") && (
+          <span className="min-w-0 truncate text-[var(--agx-ink-3)]" title={n.kind === "if" ? n.if : n.on}>
+            · {describe(n)}
+          </span>
+        )}
+        {state.length > 0 && <span className="shrink-0 font-mono-code text-[10px] text-[var(--agx-ink-3)]">state: {state.join(", ")}</span>}
+      </div>
+      <Handle type="source" position={Position.Right} id="right" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <Handle type="source" position={Position.Bottom} id="bottom" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+    </div>
+  );
+});
+
+const nodeTypes = { card: TreeCard, frame: TreeFrame };
+
+function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined): { nodes: Node[]; edges: Edge[] } {
+  const nodes: Node[] = [];
+  const edges: Edge[] = [];
+  let frameZ = 0;
+  const stroke = "rgba(25,23,24,0.42)";
+  const arrow = { type: MarkerType.ArrowClosed, width: 11, height: 11, color: stroke };
+  const style = { stroke, strokeWidth: 1.4 };
+  const firedBy = new Map<string, number>();
+  for (const f of fills ?? []) if (f.blockId) firedBy.set(f.blockId, (firedBy.get(f.blockId) ?? 0) + 1);
+
+  const link = (a: string, b: string, vertical: boolean, step = false) =>
+    edges.push({
+      id: `e-${a}-${b}`,
+      source: a,
+      sourceHandle: vertical ? "bottom" : "right",
+      target: b,
+      targetHandle: vertical ? "top" : "left",
+      type: step ? "smoothstep" : "default",
+      markerEnd: arrow,
+      style,
+    });
+
+  const frame = (id: string, x: number, y: number, data: FrameData) =>
+    nodes.push({ id, type: "frame", position: { x, y }, data, zIndex: --frameZ, selectable: false, draggable: false });
+
+  const seq = (kids: AgentixNode[], x: number, y: number, num: (i: number) => string) => {
+    let cy = y;
+    let w = CARD_W;
+    let first: string | null = null;
+    let last: string | null = null;
+    kids.forEach((k, i) => {
+      const box = place(k, x, cy, num(i));
+      if (i === 0) first = box.entry;
+      if (last) link(last, box.entry, true);
+      last = box.exit;
+      cy += box.h + GAP_Y;
+      w = Math.max(w, box.w);
+    });
+    return { w, h: Math.max(CARD_H, cy - y - GAP_Y), entry: first, exit: last };
+  };
+
+  function place(n: AgentixNode, x: number, y: number, number: string): { w: number; h: number; entry: string; exit: string } {
+    const padX = 20;
+    const padTop = 34;
+    const padBottom = 16;
+    const fid = `frame-${n.id}`;
+
+    if (n.kind === "all" || n.kind === "race") {
+      const kids = n.children;
+      const cols = gridColumns(kids.length);
+      const boxes = kids.map((k, i) => {
+        const from = nodes.length;
+        const b = place(k, 0, 0, `${number}·${i + 1}`);
+        return { ...b, from, to: nodes.length };
+      });
+      const colW = Array.from({ length: cols }, (_, c) => Math.max(CARD_W, ...boxes.filter((_, i) => i % cols === c).map((b) => b.w)));
+      const rows = Math.max(1, Math.ceil(boxes.length / cols));
+      const rowH = Array.from({ length: rows }, (_, r) => Math.max(CARD_H, ...boxes.filter((_, i) => Math.floor(i / cols) === r).map((b) => b.h)));
+      boxes.forEach((b, i) => {
+        const dx = x + padX + colW.slice(0, i % cols).reduce((a, w) => a + w + GRID_GAP_X, 0);
+        const dy = y + padTop + rowH.slice(0, Math.floor(i / cols)).reduce((a, h) => a + h + GRID_GAP_Y, 0);
+        for (let k = b.from; k < b.to; k++) {
+          const p = nodes[k]!.position;
+          nodes[k]!.position = { x: p.x + dx, y: p.y + dy };
+        }
+      });
+      const w = Math.max(CARD_W + padX * 2, colW.reduce((a, c) => a + c, 0) + GRID_GAP_X * (cols - 1) + padX * 2);
+      const h = padTop + rowH.reduce((a, c) => a + c, 0) + GRID_GAP_Y * (rows - 1) + padBottom;
+      frame(fid, x, y, { node: n, number, w, h });
+      return { w, h, entry: fid, exit: fid };
+    }
+
+    if (n.kind === "watch" || (n.kind === "line" && ((n.state && Object.keys(n.state).length > 0) || n.each))) {
+      const s = seq(n.children, x + padX, y + padTop, (i) => `${number}.${i + 1}`);
+      const w = Math.max(CARD_W + padX * 2, s.w + padX * 2);
+      const h = padTop + s.h + padBottom;
+      frame(fid, x, y, { node: n, number, w, h });
+      return { w, h, entry: fid, exit: fid };
+    }
+
+    if (n.kind === "if") {
+      let cy = y + padTop + 4;
+      let maxW = CARD_W + 28;
+      const branches: { label: "THEN" | "ELSE"; kids: AgentixNode[]; tag: string }[] = [{ label: "THEN", kids: n.then, tag: "a" }];
+      if (n.else && n.else.length > 0) branches.push({ label: "ELSE", kids: n.else, tag: "b" });
+      for (const b of branches) {
+        const s = seq(b.kids, x + padX + 14, cy + 30, (i) => `${number}${b.tag}.${i + 1}`);
+        const bw = Math.max(CARD_W + 28, s.w + 28);
+        const bh = 30 + s.h + 14;
+        frame(`${fid}-${b.tag}`, x + padX, cy, { branch: b.label, w: bw, h: bh });
+        maxW = Math.max(maxW, bw);
+        cy += bh + 18;
+      }
+      const w = maxW + padX * 2;
+      const h = cy - y - 18 + padBottom;
+      frame(fid, x, y, { node: n, number, w, h });
+      return { w, h, entry: fid, exit: fid };
+    }
+
+    if (n.kind === "line") {
+      const s = seq(n.children, x, y, (i) => `${number}.${i + 1}`);
+      return { w: s.w, h: s.h, entry: s.entry ?? n.id, exit: s.exit ?? n.id };
+    }
+
+    const fired = n.kind === "call" && isMoney(n) && fills ? firedBy.get(n.id) ?? 0 : undefined;
+    nodes.push({
+      id: n.id,
+      type: "card",
+      position: { x, y },
+      zIndex: 1,
+      draggable: false,
+      selectable: false,
+      data: { node: n, number, ...(fired !== undefined ? { fired } : {}) },
+    });
+    return { w: CARD_W, h: CARD_H, entry: n.id, exit: n.id };
+  }
+
+  // Top level: a `line` runs left to right; wide groups after the second step drop to a row below.
+  if (tree.kind === "line") {
+    let cx = 0;
+    let row1H = CARD_H;
+    let prev: string | null = null;
+    let row2Y: number | null = null;
+    tree.children.forEach((child, i) => {
+      const wide = child.kind === "if" || child.kind === "all" || child.kind === "race" || child.kind === "watch" || (child.kind === "line" && child.children.length > 2);
+      const drop = wide && i >= 2;
+      if (drop && row2Y === null) row2Y = row1H + 70;
+      const box = place(child, drop ? 0 : cx, drop ? row2Y! : 0, `1.${i + 1}`);
+      if (prev) link(prev, box.entry, drop, drop);
+      prev = box.exit;
+      if (drop) row2Y = row2Y! + box.h + 50;
+      else {
+        cx += box.w + GAP_X;
+        row1H = Math.max(row1H, box.h);
+      }
+    });
+  } else {
+    place(tree, 0, 0, "1");
+  }
+  return { nodes, edges };
+}
+
+function AutoFit({ box }: { box: React.RefObject<HTMLDivElement | null> }) {
+  const { fitView } = useReactFlow();
+  const ready = useNodesInitialized();
+  useEffect(() => {
+    if (!ready) return;
+    const fit = () => void fitView({ padding: 0.08, maxZoom: 1 });
+    const t = window.setTimeout(fit, 60);
+    if (!box.current) return () => window.clearTimeout(t);
+    const ro = new ResizeObserver(() => window.setTimeout(fit, 60));
+    ro.observe(box.current);
+    return () => {
+      window.clearTimeout(t);
+      ro.disconnect();
+    };
+  }, [ready, fitView, box]);
+  return null;
+}
+
+export function TreeCanvas({ strategy, backtest }: { strategy: AgentixStrategyFile; backtest: BacktestResponse | null }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const { nodes, edges } = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
+  return (
+    <div ref={boxRef} className="h-full w-full">
+      <ReactFlow
+        key={strategy.name}
+        style={{ background: "transparent" }}
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        fitView
+        fitViewOptions={{ padding: 0.08, maxZoom: 1 }}
+        minZoom={0.2}
+        maxZoom={1.6}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        elementsSelectable={false}
+        panOnScroll
+        zoomOnScroll={false}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
+        <Controls showInteractive={false} position="bottom-left" />
+        <AutoFit box={boxRef} />
+      </ReactFlow>
+    </div>
+  );
+}
