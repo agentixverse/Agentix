@@ -196,7 +196,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
     const nodesOut: Node<CardData>[] = [
       card("signal", 0, 95, {
         kind: "signal",
-        source: `From the ${priceThread} thread · runs in its own sandbox`,
+        source: `From the ${priceThread} thread, in its own sandbox`,
         title: `${signal?.pairLabel ?? base} price`,
         fields: signalNode?.fields ?? [],
         hasIn: false,
@@ -220,7 +220,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
               </>
             ) : (
               <div className="py-2 text-[11.5px] text-[var(--agx-ink-3)]">
-                {tested ? "No candles came back for this pair." : failed ? "No candles: the replay failed." : `Loading ${intervalWords(signal?.interval)}…`}
+                {tested ? "No price data for this pair." : failed ? "The replay failed." : `Loading ${intervalWords(signal?.interval)}…`}
               </div>
             )}
           </div>
@@ -228,7 +228,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
       }),
       card("entry", 330, 0, {
         kind: "when",
-        source: usesIndicators ? `Computed by the indicators thread · ${(signal?.indicators ?? []).join(", ")}` : "Checked by Composer on every candle",
+        source: usesIndicators ? `Indicators: ${(signal?.indicators ?? []).join(", ")}` : "Checked on every candle",
         title: <>Buy when {lowerFirst(entryRule?.label ?? "the entry rule is met")}</>,
         status: tested ? { label: timesLabel(buys), tone: buys > 0 ? "on" : "off" } : undefined,
         fields: entryRule?.pills ?? [],
@@ -237,7 +237,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
       }),
       card("buy", 660, 0, {
         kind: "do",
-        source: "Every order is checked against your guardrails first",
+        source: "Checked against your guardrails before it goes out",
         title: (
           action?.orderUsd ? (
             <>
@@ -258,7 +258,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
       }),
       card("exit", 330, 205, {
         kind: "when",
-        source: "Checked by Composer on every candle",
+        source: "Checked on every candle",
         title: <>Sell when {lowerFirst(exitRule?.label ?? "the exit rule is met")}</>,
         status: tested ? { label: timesLabel(sells.length), tone: sells.length > 0 ? "on" : "off" } : undefined,
         fields: exitRule?.pills ?? [],
@@ -344,7 +344,7 @@ function protectionWords(posture?: ActionNodeData["protectionPosture"]): string 
   switch (posture) {
     case "venue_and_harness":
     case "venue":
-      return "A stop-loss order is placed on the exchange right after the buy.";
+      return "Places a stop-loss order right after it buys.";
     case "harness_only":
       return "Agentix watches the price and sells if it hits the stop.";
     default:

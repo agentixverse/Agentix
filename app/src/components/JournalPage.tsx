@@ -6,7 +6,7 @@ import { EmptyState, PageTitle, Segmented, clockTime, timeAgo, useNow } from "./
 
 const FILTERS = ["all", "orders", "missions", "guards", "composer"] as const;
 type Filter = (typeof FILTERS)[number];
-const LABELS: Record<Filter, string> = { all: "Everything", orders: "Orders", missions: "Missions", guards: "Kills & refusals", composer: "Composer" };
+const LABELS: Record<Filter, string> = { all: "All", orders: "Orders", missions: "Missions", guards: "Guardrails", composer: "Steps" };
 
 function kindOf(t: string): Exclude<Filter, "all"> | "other" {
   if (t === "fill" || t.startsWith("action.") || t.startsWith("order.")) return "orders";
@@ -16,7 +16,24 @@ function kindOf(t: string): Exclude<Filter, "all"> | "other" {
   return "other";
 }
 
-const KIND_WORD: Record<string, string> = { orders: "Order", missions: "Mission", guards: "Guardrail", composer: "Composer", other: "Host" };
+/** Who wrote an entry, in plain words. */
+function byWords(by: string | undefined): string {
+  switch (by) {
+    case "user":
+      return "you";
+    case "host":
+    case undefined:
+      return "Agentix";
+    case "composer":
+      return "the strategy";
+    case "policy":
+      return "guardrails";
+    default:
+      return by;
+  }
+}
+
+const KIND_WORD: Record<string, string> = { orders: "Order", missions: "Mission", guards: "Guardrail", composer: "Step", other: "System" };
 
 /**
  * The journal: the one append-only record of what happened and why, for every strategy, orb and kill.
@@ -53,14 +70,14 @@ export function JournalPage(props: {
     <div className="space-y-5">
       <PageTitle
         title="Journal"
-        sub="Everything that happened and why, newest first. Nothing in it is ever edited or removed."
+        sub="Every order, check and guardrail event, newest first. Nothing is ever edited or removed."
         right={<Segmented value={filter} options={[...FILTERS]} labels={LABELS} onChange={setFilter} />}
       />
 
       {shown.length === 0 ? (
         <EmptyState
           title={filter === "all" ? "Nothing written yet" : `No ${LABELS[filter].toLowerCase()} entries`}
-          body="Deploy a strategy, or pull the kill switch, and every step lands here as it happens."
+          body="Deploy a strategy or pull the kill switch, and events show up here as they happen."
         />
       ) : (
         groups.map((g) => (
@@ -91,7 +108,7 @@ export function JournalPage(props: {
                             {KIND_WORD[kind]}
                             {strategy ? ` · ${strategy}` : ""}
                             {e.missionId ? ` · mission #${e.missionId}` : ""}
-                            {` · by ${e.by ?? e.by_kind ?? "host"}`}
+                            {` · by ${byWords(e.by ?? e.by_kind)}`}
                           </span>
                         </span>
                         <ChevronDown className={`h-3.5 w-3.5 self-center text-[var(--agx-ink-3)] transition-transform duration-150 ${expanded ? "rotate-180" : ""}`} />

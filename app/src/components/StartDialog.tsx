@@ -35,7 +35,7 @@ export function StartDialog({ title, graph, venue, checkEvery, running, onConfir
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-[20px] font-normal tracking-[-0.02em] text-[var(--agx-ink)]">Deploy to paper?</h2>
-            <p className="mt-0.5 text-[13px] text-[var(--agx-ink-2)]">{title} will run on its own with simulated money. Review the rules, then approve them.</p>
+            <p className="mt-0.5 text-[13px] text-[var(--agx-ink-2)]">{title} will trade on its own with paper money. Review the rules, then approve them.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-[8px] p-1.5 text-[var(--agx-ink-2)] hover:bg-black/5">
             <X className="h-4 w-4" />

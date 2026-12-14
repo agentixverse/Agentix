@@ -42,7 +42,7 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
         {messages.length === 0 && (
           <div className="pt-1">
             <p className="text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-              Ask for a change in plain words. Agentix rewrites the rules and tests them again on past prices.
+              Ask for a change in plain words. Agentix rewrites the rules and replays them.
             </p>
             <div className="mt-3 flex flex-wrap gap-1.5">
               {SUGGESTIONS.map((s) => (
@@ -90,7 +90,7 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
         )}
         {busy && (
           <div className="flex items-center gap-2 text-[12.5px] text-[var(--agx-ink-2)]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Rewriting the rules and testing again…
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Rewriting the rules and replaying…
           </div>
         )}
         <div ref={endRef} />

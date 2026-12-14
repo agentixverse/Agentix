@@ -70,15 +70,15 @@ export function BuildHome(props: BuildHomeProps) {
             <MetricTile
               title="Strategies"
               badge="All"
-              caption={props.loading ? "Asking the host…" : `${paused.length} paused · ${saved.length} saved`}
+              caption={props.loading ? "Loading…" : `${paused.length} paused · ${saved.length} saved`}
               value={props.loading ? "…" : `${running.length} running`}
               onClick={() => props.onGo("board")}
             />
-            <MetricTile title="Orders filled" badge="Running" caption="By deployed strategies" value={props.loading ? "…" : String(orders)} onClick={() => props.onGo("board")} />
+            <MetricTile title="Orders filled" badge="Running" caption="By running strategies" value={props.loading ? "…" : String(orders)} onClick={() => props.onGo("board")} />
             <MetricTile
               title="Paper P&L"
               badge="Since start"
-              caption={props.loading ? "Asking the host…" : pnl !== undefined && start ? `${formatPct((pnl / start) * 100)} on paper` : "Not reported"}
+              caption={props.loading ? "Loading…" : pnl !== undefined && start ? `${formatPct((pnl / start) * 100)} on paper` : "No balance yet"}
               value={props.loading ? "…" : pnl !== undefined ? `${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : "—"}
               onClick={() => props.onGo("orbs")}
             />
@@ -86,7 +86,7 @@ export function BuildHome(props: BuildHomeProps) {
             <MetricTile
               title="Threads"
               badge="Sandboxed"
-              caption={props.loading ? "Asking the host…" : props.threads.map((t) => t.name).join(" · ") || "None installed"}
+              caption={props.loading ? "Loading…" : props.threads.map((t) => t.name).join(" · ") || "None installed"}
               value={props.loading ? "…" : String(props.threads.length)}
               onClick={() => props.onGo("threads")}
             />
@@ -131,7 +131,7 @@ function JournalHeatmap({ journal, now }: { journal: JournalEntry[]; now: number
           {shown ? `${shown.c} ${shown.c === 1 ? "entry" : "entries"} · ${new Date(shown.at).toLocaleString("en-US", { weekday: "short", hour: "numeric" })}` : `${total} entries · last 3 days`}
         </span>
       </div>
-      <p className="mt-0.5 text-[11px] text-[var(--agx-ink-3)]">Every journal entry across all strategies, by hour</p>
+      <p className="mt-0.5 text-[11px] text-[var(--agx-ink-3)]">Journal entries by hour</p>
       <div className="mt-3 grid gap-[4px]" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }} onMouseLeave={() => setHover(null)}>
         {cells.map((cell, i) => (
           <div
@@ -232,7 +232,7 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
                 <button
                   type="button"
                   onClick={() => props.onChangeDays!(days === 7 ? 30 : days === 30 ? 90 : 7)}
-                  title="How far back Composer replays the idea. Click to change."
+                  title="How many days of past prices to test on. Click to change."
                   className="h-7 rounded-[8px] px-2 text-[12.5px] text-[var(--agx-ink-2)] transition-colors hover:bg-black/[0.05] hover:text-[var(--agx-ink)]"
                 >
                   Replay {days} days

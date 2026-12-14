@@ -33,6 +33,9 @@ import {
 } from "lucide-react";
 import type { AgentixNode, AgentixStrategyFile, BacktestResponse } from "../types";
 
+/** Step kinds in plain words. */
+const KIND_WORDS: Record<string, string> = { call: "action", let: "value", set: "update", wait: "wait", if: "if", line: "steps", race: "first wins", all: "all at once", watch: "watch" };
+
 /*
  * The whole strategy tree, block by block — the same layout as the agentix-full builder
  * (agentix-full/app/src/components/strategy-builder/live-flow.tsx, layoutStrategyTree):
@@ -95,10 +98,10 @@ function describe(n: AgentixNode): string {
         return `${spot?.side === "sell" ? "Sell" : "Buy"} at ${type}`;
       }
       if (tool.endsWith(".close")) return "Close the whole position";
-      if (tool.endsWith(".cancel")) return "Cancel the resting order";
-      if (tool.endsWith(".amend")) return "Move the resting order";
+      if (tool.endsWith(".cancel")) return "Cancel the open order";
+      if (tool.endsWith(".amend")) return "Change the open order";
       if (tool.startsWith("sys.scout.")) return "Ask the Scout";
-      if (tool.startsWith("sys.journal.")) return "Write it in the journal";
+      if (tool.startsWith("sys.journal.")) return "Note it in the Journal";
       if (tool.startsWith("sys.user.")) return "Ask you";
       return `Call ${tool}`;
     }
@@ -116,8 +119,8 @@ function describe(n: AgentixNode): string {
 }
 
 function footer(n: AgentixNode): string {
-  if (n.kind === "call") return [n.tool, n.as ? `as ${n.as}` : "", n.deadline ?? "", n.retries ? `×${n.retries}` : ""].filter(Boolean).join(" · ");
-  if (n.kind === "let" || n.kind === "set") return `${Object.keys(n.values).length} ${n.kind === "set" ? "state write" : "binding"}${Object.keys(n.values).length === 1 ? "" : "s"}`;
+  if (n.kind === "call") return [n.tool.split(".").pop() ?? n.tool, n.deadline ? `within ${n.deadline}` : "", n.retries ? `up to ${n.retries} tries` : ""].filter(Boolean).join(" · ");
+  if (n.kind === "let" || n.kind === "set") return `${Object.keys(n.values).length} ${n.kind === "set" ? "update" : "value"}${Object.keys(n.values).length === 1 ? "" : "s"}`;
   if (n.kind === "wait") return n.commit ? "wait · commits" : "wait condition";
   return n.kind;
 }
@@ -145,9 +148,9 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
       <div className="flex items-center gap-1.5 px-3 pt-2.5 text-[11px]">
         <span className="font-mono-code text-[10px] text-[var(--agx-ink-3)]">{data.number}</span>
         <Icon className="h-3 w-3 shrink-0 text-[var(--agx-ink-2)]" strokeWidth={1.8} />
-        <span className="min-w-0 flex-1 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id}</span>
+        <span className="min-w-0 flex-1 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id.replace(/[_-]+/g, " ")}</span>
         <span className={`shrink-0 rounded-[5px] px-1.5 py-px text-[10px] ${money ? "bg-[var(--agx-ink)] text-white" : "bg-black/[0.06] text-[var(--agx-ink-2)]"}`}>
-          {money ? "order" : n.kind}
+          {money ? "order" : (KIND_WORDS[n.kind] ?? n.kind)}
         </span>
       </div>
       <p className="line-clamp-2 px-3 pt-1.5 text-[12px] leading-snug text-[var(--agx-ink-2)]" title={n.kind === "wait" ? n.if : undefined}>
@@ -166,9 +169,9 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
 const FRAME_TONE: Record<string, { border: string; bg: string; label: string }> = {
   THEN: { border: "rgba(25,23,24,0.22)", bg: "rgba(255,255,255,0.22)", label: "Then" },
   ELSE: { border: "rgba(25,23,24,0.14)", bg: "rgba(25,23,24,0.025)", label: "Else" },
-  race: { border: "rgba(164,97,19,0.42)", bg: "rgba(164,97,19,0.045)", label: "Race · first wins" },
-  all: { border: "rgba(63,111,216,0.38)", bg: "rgba(63,111,216,0.04)", label: "All · together" },
-  watch: { border: "rgba(29,122,88,0.4)", bg: "rgba(29,122,88,0.045)", label: "Watch · reacts" },
+  race: { border: "rgba(164,97,19,0.42)", bg: "rgba(164,97,19,0.045)", label: "First to happen wins" },
+  all: { border: "rgba(63,111,216,0.38)", bg: "rgba(63,111,216,0.04)", label: "All at once" },
+  watch: { border: "rgba(29,122,88,0.4)", bg: "rgba(29,122,88,0.045)", label: "Watch" },
   if: { border: "rgba(25,23,24,0.18)", bg: "transparent", label: "If" },
   line: { border: "rgba(25,23,24,0.14)", bg: "rgba(255,255,255,0.18)", label: "Sequence" },
 };
@@ -185,13 +188,13 @@ const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) 
       <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px]">
         {data.number && <span className="font-mono-code text-[10px] text-[var(--agx-ink-3)]">{data.number}</span>}
         <span className="shrink-0 whitespace-nowrap rounded-[5px] bg-white/80 px-1.5 py-px text-[10px] font-medium text-[var(--agx-ink-2)]">{tone.label}</span>
-        {n && <span className="min-w-0 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id}</span>}
+        {n && <span className="min-w-0 truncate font-medium text-[var(--agx-ink)]">{n.title || n.id.replace(/[_-]+/g, " ")}</span>}
         {n && (n.kind === "if" || n.kind === "watch") && (
           <span className="min-w-0 truncate text-[var(--agx-ink-3)]" title={n.kind === "if" ? n.if : n.on}>
             · {describe(n)}
           </span>
         )}
-        {state.length > 0 && <span className="shrink-0 font-mono-code text-[10px] text-[var(--agx-ink-3)]">state: {state.join(", ")}</span>}
+        {state.length > 0 && <span className="shrink-0 font-mono-code text-[10px] text-[var(--agx-ink-3)]">Tracks {state.join(", ")}</span>}
       </div>
       <Handle type="source" position={Position.Right} id="right" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       <Handle type="source" position={Position.Bottom} id="bottom" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />

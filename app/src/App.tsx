@@ -144,7 +144,7 @@ export function App() {
           const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
           setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
         } catch (err) {
-          setReplays((r) => ({ ...r, [name]: { state: "error", error: err instanceof Error ? err.message : "The replay failed", at: Date.now() } }));
+          setReplays((r) => ({ ...r, [name]: { state: "error", error: err instanceof Error ? err.message : "Replay failed", at: Date.now() } }));
         }
       }
       replayBusy.current = false;
@@ -175,7 +175,7 @@ export function App() {
         setReplays((r) => ({ ...r, [s.name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
       }
     } catch (err) {
-      if (seq === testSeq.current) setBacktestError(err instanceof Error ? err.message : "The replay failed");
+      if (seq === testSeq.current) setBacktestError(err instanceof Error ? err.message : "Replay failed");
     } finally {
       if (seq === testSeq.current) setBacktesting(false);
     }
@@ -230,7 +230,7 @@ export function App() {
   }, [applyBoot]);
 
   useEffect(() => {
-    refreshBoot().catch((err) => setBootError(err instanceof Error ? err.message : "Could not reach the Agentix host"));
+    refreshBoot().catch((err) => setBootError(err instanceof Error ? err.message : "Could not connect to Agentix"));
     void loadJournal();
   }, [refreshBoot, loadJournal]);
 
@@ -408,7 +408,7 @@ export function App() {
   };
 
   const handleDeploy = async () => {
-    if (!strategy || !orb) throw new Error("The host has no paper venue ready");
+    if (!strategy || !orb) throw new Error("No paper orb is ready yet");
     // Many strategies can run side by side, but one strategy never has two runs at once:
     // deploying it again replaces its current run.
     if (thisDeployment) await stopDeployment(thisDeployment);
@@ -425,7 +425,7 @@ export function App() {
     if (dep.versionId !== undefined) setVersionId(dep.versionId);
     setSaveState("saved");
     api.strategies().then((r) => setSaved(r.strategies)).catch(() => undefined);
-    say(`${strategyTitle(strategy)} is running on paper. Its column in Strategies shows what it does.`);
+    say(`${strategyTitle(strategy)} is running on paper. Follow it in Strategies.`);
   };
 
   const confirmStop = async (d: Deployment) => {
@@ -450,7 +450,7 @@ export function App() {
     const words = level === "flatten" ? "Sell everything and stop all strategies?" : "Stop all new buys?";
     if (!window.confirm(words)) return;
     try {
-      const res = await api.createKill({ level, reason: "Pulled from the app", scope: "sector" });
+      const res = await api.createKill({ level, reason: "Pulled by you", scope: "sector" });
       setKills((prev) => [res.kill, ...prev.filter((k) => k.id !== res.kill.id)]);
       await refreshBoot();
     } catch (err) {
@@ -488,12 +488,12 @@ export function App() {
 
   const openHome = (h: HomeStrategy) => {
     if (h.graph) open(h.strategy, h.graph, h.saved ? { saved: h.saved } : {});
-    else say("This strategy has no picture to show in the Composer.", true);
+    else say("This strategy can't be opened in the Composer.", true);
   };
   const insights: Insight[] = (() => {
     const out: Insight[] = [];
     const now = Date.now();
-    if (stopped) out.push({ key: "kill", title: "The kill switch is on", body: "Nothing will buy until you lift it in Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
+    if (stopped) out.push({ key: "kill", title: "The kill switch is on", body: "No new buys until you turn it off in Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
     for (const h of homeStrategies) {
       const r = replays[h.strategy.name];
       const name = strategyTitle(h.strategy);
@@ -502,14 +502,14 @@ export function App() {
       const started = d?.createdAt ? Number(new Date(d.createdAt)) : undefined;
       if (d && ["live", "running"].includes(d.status) && (d.fillsCount ?? 0) === 0 && started && now - started > 3_600_000) {
         const hours = Math.round((now - started) / 3_600_000);
-        out.push({ key: `idle:${h.key}`, title: `${name} hasn't traded yet`, body: `It has run for ${hours} h without its buy rule triggering. A looser number on the "Buy when" card would make it trade more.`, action: { label: "Open", run: () => openHome(h) } });
+        out.push({ key: `idle:${h.key}`, title: `${name} hasn't traded yet`, body: `Running for ${hours} h with no trades. Try loosening its buy rule.`, action: { label: "Open", run: () => openHome(h) } });
       }
       if (r?.state === "done" && r.hold !== undefined && r.ret < r.hold - 1) {
-        out.push({ key: `trail:${h.key}`, title: `${name} trails holding`, body: `On the last 30 days it made ${r.ret.toFixed(2)}% while just holding made ${r.hold.toFixed(2)}%.`, action: { label: "Open", run: () => openHome(h) } });
+        out.push({ key: `trail:${h.key}`, title: `${name} trails holding`, body: `${r.ret.toFixed(2)}% over 30 days, against ${r.hold.toFixed(2)}% for just holding.`, action: { label: "Open", run: () => openHome(h) } });
       }
     }
     const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
-    if (refused > 0) out.push({ key: `refused:${refused}`, title: `Your guardrails blocked ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each one, and why, is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `Guardrails blocked ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each one and its reason is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
     return out.filter((i) => !dismissed.includes(i.key));
   })();
 
@@ -518,7 +518,7 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="agx-sheet max-w-md rounded-[20px] p-6 text-center">
           <AlertTriangle className="mx-auto h-7 w-7 text-[var(--agx-negative)]" />
-          <h1 className="mt-3 text-[20px] text-[var(--agx-ink)]">The Agentix host is not reachable</h1>
+          <h1 className="mt-3 text-[20px] text-[var(--agx-ink)]">Can't connect to Agentix</h1>
           <p className="mt-1.5 text-[13px] text-[var(--agx-ink-2)]">{bootError}</p>
           <button type="button" onClick={() => window.location.reload()} className="agx-pill-dark mt-4 h-9 rounded-[10px] px-4 text-[13px] font-medium">
             Try again
@@ -607,14 +607,14 @@ export function App() {
           />
           <div className="flex shrink-0 items-center gap-1">
             {strategy && graph && view !== "composer" && (
-              <button type="button" onClick={() => setView("composer")} className="h-8 max-w-[220px] truncate rounded-[9px] px-2.5 text-[var(--agx-ink)] hover:bg-white/70" title="Back to the strategy you have open">
+              <button type="button" onClick={() => setView("composer")} className="h-8 max-w-[220px] truncate rounded-[9px] px-2.5 text-[var(--agx-ink)] hover:bg-white/70" title="Back to the open strategy">
                 Open: {strategyTitle(strategy)} ›
               </button>
             )}
             <button type="button" onClick={() => setView("board")} className="h-8 rounded-[9px] px-2.5 tabular-nums text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
               {active.length} running
             </button>
-            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "The host is streaming updates" : "Lost the host's update stream; trying again"}>
+            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "Receiving live updates" : "Connection lost. Reconnecting…"}>
               {connected ? "Live" : "Reconnecting…"}
             </span>
             <button
@@ -629,7 +629,7 @@ export function App() {
         {stopped && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-negative-soft)] px-3.5 py-2 text-[13px] text-[var(--agx-negative)]">
             <span className="inline-flex items-center gap-2">
-              <OctagonX className="h-4 w-4" /> The kill switch is on. Nothing will buy until you lift it.
+              <OctagonX className="h-4 w-4" /> The kill switch is on. No new buys until you turn it off.
             </span>
             <button type="button" onClick={() => setView("guards")} className="h-7 rounded-[8px] bg-white/70 px-3 text-[12.5px] font-medium text-[var(--agx-ink)] hover:bg-white">
               Open Guardrails
@@ -670,7 +670,7 @@ export function App() {
                 error={buildError}
                 onBuild={handleBuild}
                 title="A blank strategy."
-                sub="Say what to trade and when. You will see it as steps you can read, tested on real prices."
+                sub="Say what to trade and when. You get steps you can read, tested on past prices."
               />
             </div>
           </div>
@@ -739,7 +739,7 @@ export function App() {
             asking={askingName}
             onOpen={openHome}
             onAsk={async (c, text) => {
-              if (!c.graph) return say("This strategy has no picture to show in the Composer.", true);
+              if (!c.graph) return say("This strategy can't be opened in the Composer.", true);
               setAskingName(c.strategy.name);
               open(c.strategy, c.graph, { ...(c.saved ? { saved: c.saved } : {}), noReplay: true });
               await handleAsk(text, { strategy: c.strategy, graph: c.graph });
@@ -782,7 +782,7 @@ export function App() {
                 const res = await api.reconcileOrb(o.id);
                 if (res.orb) setOrbs((prev) => prev.map((x) => (x.id === res.orb!.id ? res.orb! : x)));
               } catch (err) {
-                say(err instanceof Error ? err.message : "Could not check the orb", true);
+                say(err instanceof Error ? err.message : "Could not check the orb's balances", true);
               }
             }}
             onOpen={(d) => {
@@ -832,7 +832,7 @@ export function App() {
         <StartDialog
           title={strategyTitle(strategy)}
           graph={graph}
-          venue={venueThread ? `${venueThread.name} thread${venueThread.simulated ? " · simulated fills" : ""}` : orb?.thread ?? "paper"}
+          venue={venueThread ? `${venueThread.name}${venueThread.simulated ? " · paper trades" : ""}` : orb?.thread ?? "paper"}
           checkEvery={checkEveryWords(strategy.explore)}
           running={thisDeployment}
           onConfirm={handleDeploy}

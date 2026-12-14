@@ -59,7 +59,7 @@ export function StrategiesBoard(props: {
     <div>
       <PageTitle
         title="Strategies"
-        sub="Each strategy keeps one column. Its rules change by version, each deploy is a run, and several strategies can run at once."
+        sub="One column per strategy, with its runs and what each one did. Several can run at once."
         right={
           props.columns.length > 1 ? (
             <Segmented value={sort} options={["recent", "name", "orders"] as Sort[]} labels={{ recent: "Latest", name: "Name", orders: "Orders" }} onChange={setSort} />
@@ -67,12 +67,12 @@ export function StrategiesBoard(props: {
         }
       />
       {props.loading ? (
-        <p className="mt-6 text-[13px] text-[var(--agx-ink-3)]">Asking the host…</p>
+        <p className="mt-6 text-[13px] text-[var(--agx-ink-3)]">Loading strategies…</p>
       ) : columns.length === 0 ? (
         <div className="mt-6">
           <EmptyState
             title="No strategies yet"
-            body="Press + to start a blank strategy. Once you save or deploy it, it gets its own column here."
+            body="Press + to start one. Once you save or deploy it, it gets a column here."
             action={<Pill dark onClick={props.onNew}>New strategy</Pill>}
           />
         </div>
@@ -157,7 +157,7 @@ function Column({
             {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · run #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
             {vWords(d.versionId) ? ` · ${vWords(d.versionId)}` : ""}
             {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
-              <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to switch</span>
+              <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to use it</span>
             ) : null}
           </p>
         )}
@@ -168,7 +168,7 @@ function Column({
           <Stat
             label="Replay 30d"
             value={!replay ? "—" : replay.state === "loading" ? "…" : replay.state === "error" ? "Failed" : `${replay.ret >= 0 ? "+" : ""}${replay.ret.toFixed(2)}%`}
-            title={replay?.state === "error" ? replay.error : replay?.state === "done" && replay.hold !== undefined ? `Holding made ${replay.hold.toFixed(2)}%` : "Replay of the latest rules on the last 30 days"}
+            title={replay?.state === "error" ? replay.error : replay?.state === "done" && replay.hold !== undefined ? `Just holding: ${replay.hold.toFixed(2)}%` : "The latest rules, tested on the last 30 days"}
           />
         </dl>
 
@@ -189,7 +189,7 @@ function Column({
               <Square className="h-3 w-3" /> Stop
             </Pill>
           )}
-          {!isLatest && <Pill onClick={() => setPicked(null)}>Back to the latest run</Pill>}
+          {!isLatest && <Pill onClick={() => setPicked(null)}>Latest run</Pill>}
           {c.saved && !c.deployment && (
             <button
               type="button"
@@ -208,7 +208,7 @@ function Column({
         {!run ? (
           <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">No runs yet.</p>
         ) : run.feed.length === 0 ? (
-          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">This run wrote nothing yet. Its checks, orders and refusals land here as they happen.</p>
+          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing yet. Checks, orders and blocked orders show up here as they happen.</p>
         ) : (
           <Feed entries={run.feed} now={now} />
         )}
@@ -253,8 +253,8 @@ function Column({
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Ask to change its rules…"
-            title="Opens it in the Composer with the change. Saving or deploying makes it the strategy's next version."
+            placeholder="Ask AI to change its rules…"
+            title="Opens in the Composer with this change as a draft. Save or deploy to keep it."
             aria-label={`Ask to change ${strategyTitle(c.strategy)}`}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
           />
@@ -322,7 +322,7 @@ function FeedItem({ e, now }: { e: JournalEntry; now: number }) {
     return (
       <li className="rounded-[12px] bg-white/80 px-3 py-2">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.by_kind === "user" ? "Your brief for this mission" : e.by ?? "Agent"}</span>
+          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.by_kind === "user" ? "Your prompt" : e.by ?? "Agent"}</span>
           {time}
         </div>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--agx-ink)]">{chat}</p>

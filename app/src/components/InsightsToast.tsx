@@ -60,7 +60,7 @@ export function InsightsToast({ insights, onDismiss }: { insights: Insight[]; on
           </button>
         )}
         <button type="button" onClick={() => onDismiss(item.key)} className="h-8 rounded-[10px] px-2.5 text-[12.5px] text-white/85 hover:bg-white/15 hover:text-white">
-          Got it
+          Dismiss
         </button>
       </div>
     </aside>

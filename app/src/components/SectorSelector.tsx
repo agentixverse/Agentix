@@ -103,7 +103,7 @@ export function SectorSelector({
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Name it, e.g. Momentum"
+                placeholder="Sector name, e.g. Momentum"
                 maxLength={48}
                 className="h-8 min-w-0 flex-1 rounded-[8px] border border-black/[0.08] bg-white/90 px-2.5 text-[13px] outline-none focus:border-black/20"
                 style={{ outline: "none" }}

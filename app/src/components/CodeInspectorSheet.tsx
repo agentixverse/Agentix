@@ -34,7 +34,7 @@ export function CodeInspectorSheet({ strategy, check, onClose }: CodeInspectorSh
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Inspect Agentix Strategy JSON"
+      aria-label="Strategy file"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[6px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -44,7 +44,7 @@ export function CodeInspectorSheet({ strategy, check, onClose }: CodeInspectorSh
         <div className="flex items-center justify-between gap-3 border-b border-black/[0.07] px-6 py-4">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--agx-ink-3)]">
-              Compiled Specification · agentix: 2
+              Strategy file
             </div>
             <h2 className="mt-0.5 text-[19px] font-normal tracking-[-0.02em] text-[var(--agx-ink)]">
               {strategy.name}.json
@@ -59,7 +59,7 @@ export function CodeInspectorSheet({ strategy, check, onClose }: CodeInspectorSh
                 color: check?.passed !== false ? "var(--agx-positive)" : "var(--agx-negative)",
               }}
             >
-              {check?.passed !== false ? "composer_check passed" : `${check?.refusals?.length ?? 1} refusal(s)`}
+              {check?.passed !== false ? "Rules check out" : `${check?.refusals?.length ?? 1} refusal(s)`}
             </span>
             <button
               type="button"

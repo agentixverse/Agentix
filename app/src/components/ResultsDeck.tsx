@@ -17,7 +17,7 @@ interface ResultsDeckProps {
 
 /** Replay summary for the side panel. Every number comes from the replay response; nothing shows before it arrives. */
 export function ReplaySummary({ backtest, loading, error, days, base, onOpenReport }: Omit<ResultsDeckProps, "onExplain">) {
-  if (error && !backtest) return <p className="text-[13px] leading-relaxed text-[var(--agx-negative)]">The replay failed: {error}</p>;
+  if (error && !backtest) return <p className="text-[13px] leading-relaxed text-[var(--agx-negative)]">Replay failed: {error}</p>;
   if (!backtest) {
     return (
       <p className="flex items-center gap-2 text-[13px] text-[var(--agx-ink-2)]">
@@ -85,11 +85,11 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
 }
 
 export function TradesList({ backtest, days, base, onExplain }: Pick<ResultsDeckProps, "backtest" | "days" | "base" | "onExplain">) {
-  if (!backtest) return <p className="text-[13px] text-[var(--agx-ink-3)]">Trades show up after the replay finishes.</p>;
+  if (!backtest) return <p className="text-[13px] text-[var(--agx-ink-3)]">Trades appear once the replay finishes.</p>;
   if (backtest.fills.length === 0) {
     return (
       <p className="text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-        The buy rule never triggered in these {days} days, so nothing was bought. Try a longer replay or loosen the number on the “Buy when” card.
+        No trades in the last {days} days. Try a longer window or loosen the buy rule.
       </p>
     );
   }
@@ -144,7 +144,7 @@ function TradeRow({ fill, base, onExplain }: { fill: BacktestFill; base: string;
       </button>
       {open && (
         <div className="mt-1.5 rounded-[10px] bg-black/[0.04] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-2)]">
-          {loading ? "Reading the rules…" : why?.summary ?? fill.reason ?? "No explanation came back."}
+          {loading ? "Explaining this trade…" : why?.summary ?? fill.reason ?? "No explanation available."}
         </div>
       )}
     </li>

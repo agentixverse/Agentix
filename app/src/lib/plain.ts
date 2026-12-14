@@ -59,7 +59,7 @@ export function formatFieldValue(field: EditableField): string {
 export function fieldLabel(field: EditableField): string {
   const map: Record<string, string> = {
     order_usd: "Amount",
-    stop_loss_pct: "Stop",
+    stop_loss_pct: "Stop-loss",
     take_profit_pct: "Take profit",
     max_hold_ms: "Sell after",
   };
@@ -92,12 +92,12 @@ export function journalSentence(entry: JournalEntry): string {
   const d = (entry.detail ?? {}) as Record<string, unknown>;
   if (entry.type === "block.moved" && typeof d.to === "string") {
     const block = typeof d.block === "string" ? d.block : String(d.id ?? "");
-    const what = block === "root" ? "The strategy" : `Block “${spaced(block)}”`;
-    if (d.to === "listening") return `${what} is listening`;
+    const what = block === "root" ? "The strategy" : `Step “${spaced(block)}”`;
+    if (d.to === "listening") return `${what} is watching prices`;
     return `${what}: ${spaced(String(d.from ?? "?"))} → ${spaced(d.to)}`;
   }
-  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "Your brief" : entry.by ?? "Agent"}: ${d.text}`;
-  if (entry.type === "reconcile.baseline") return "The orb's balances were checked against its venue";
+  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "Your prompt" : entry.by ?? "Agent"}: ${d.text}`;
+  if (entry.type === "reconcile.baseline") return "Orb balances checked";
   if (entry.summary) return entry.summary;
   const words = entry.type.replace(/[._]/g, " ");
   return words[0]!.toUpperCase() + words.slice(1);

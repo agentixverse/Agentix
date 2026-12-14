@@ -31,7 +31,7 @@ function compactUsd(v: number | undefined): string {
 
 function threadWords(t: ThreadStatus | undefined): string {
   if (!t) return "";
-  return !t.hosts?.length ? "simulated prices and fills" : t.simulated ? "real prices, simulated fills" : "real orders";
+  return !t.hosts?.length ? "simulated prices and trades" : t.simulated ? "real prices, paper trades" : "live trades";
 }
 
 /**
@@ -47,7 +47,7 @@ export function OrbsPage(props: Props) {
 
   return (
     <div className="space-y-5">
-      <PageTitle title="Orbs" sub="Each orb is one paper account. Strategies trade on it; its money stays with the thread that runs it." />
+      <PageTitle title="Orbs" sub="Each orb is a paper account run by one thread. Strategies trade from its balance." />
       {creating && <NewOrbForm threads={props.threads.filter((t) => t.kind === "network")} count={props.orbs.length} onCreate={props.onCreate} onDone={() => setCreating(false)} />}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {props.orbs.map((o, i) => (
@@ -93,7 +93,7 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
         </div>
         {halted ? (
           <p className="flex items-start gap-2 text-[12.5px] text-[var(--agx-negative)]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> The kill switch is on. Nothing new will buy here.
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> The kill switch is on. No new buys.
           </p>
         ) : (
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
@@ -119,7 +119,7 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
           {lanes.length > 1 && <span className="shrink-0 text-[var(--agx-ink-3)]">+{lanes.length - 1}</span>}
         </div>
       ) : (
-        <div className="border-t border-[var(--agx-hairline)] bg-black/[0.025] px-5 py-2.5 text-[12px] text-[var(--agx-ink-3)]">No strategy trading here</div>
+        <div className="border-t border-[var(--agx-hairline)] bg-black/[0.025] px-5 py-2.5 text-[12px] text-[var(--agx-ink-3)]">No strategies trading here</div>
       )}
     </button>
   );
@@ -193,7 +193,7 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
               </div>
             </div>
             <button type="button" onClick={check} disabled={checking} className="agx-pill inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] text-[var(--agx-ink)]">
-              <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} /> Check against venue
+              <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} /> Check balances
             </button>
           </div>
         </div>
@@ -216,7 +216,7 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
           ))}
           <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-[var(--agx-ink-3)]">
             {rec?.status === "mismatch" ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--agx-negative)]" /> : <Check className="h-3.5 w-3.5" />}
-            {!rec ? "Not checked yet" : rec.status === "matched" ? `Matches the venue · ${timeAgo(rec.at, now)}` : rec.status === "mismatch" ? "Differs from the venue" : "Venue unreachable"}
+            {!rec ? "Not checked yet" : rec.status === "matched" ? `Balances match · ${timeAgo(rec.at, now)}` : rec.status === "mismatch" ? "Balances don't match" : "Couldn't reach the market"}
           </span>
         </nav>
       </header>
@@ -226,7 +226,7 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
           <section aria-label="Holdings">
             <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Holdings</h2>
             {balances.length === 0 ? (
-              <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">The venue reported nothing.</p>
+              <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No balances yet.</p>
             ) : (
               <ul className="mt-3 space-y-2.5">
                 {balances.map((b) => (
@@ -248,7 +248,7 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
             <section>
               <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Positions · {positions.length}</h2>
               {positions.length === 0 ? (
-                <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">Holding nothing right now.</p>
+                <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No open positions.</p>
               ) : (
                 <ul className="mt-3 space-y-2">
                   {positions.map((p, i) => (
@@ -267,9 +267,9 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
               )}
             </section>
             <section>
-              <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Waiting orders · {resting.length}</h2>
+              <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Open orders · {resting.length}</h2>
               {resting.length === 0 ? (
-                <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No stops or limits waiting.</p>
+                <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No open stop or limit orders.</p>
               ) : (
                 <ul className="mt-3 space-y-2">
                   {resting.map((r) => (
@@ -293,7 +293,7 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
       {tab === "strategies" && (
         <section className="px-1">
           {lanes.length === 0 ? (
-            <p className="text-[13px] text-[var(--agx-ink-3)]">No strategy trades here yet. Deploy one and it shows up here.</p>
+            <p className="text-[13px] text-[var(--agx-ink-3)]">No strategies trading here yet.</p>
           ) : (
             <ul className="space-y-2">
               {lanes.map((d) => {
@@ -335,11 +335,11 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
             <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Thread</h2>
             <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">{o.thread}</p>
             <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">
-              {thread?.hosts?.length ? `Prices from ${thread.hosts.map((h) => h.replace(/^https?:\/\//, "")).join(", ")}. Fills are simulated.` : "Prices and fills are simulated."} An orb keeps its thread for life.
+              {thread?.hosts?.length ? `Prices from ${thread.hosts.map((h) => h.replace(/^https?:\/\//, "")).join(", ")}. Trades are simulated.` : "Prices and trades are simulated."} It can't be changed later.
             </p>
           </div>
           <div>
-            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Its own limits</h2>
+            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Orb limits</h2>
             <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">
               {limits.length === 0 ? "None. The sector's guardrails apply." : limits.map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ")}
             </p>
@@ -394,7 +394,7 @@ function NewOrbForm({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[15px] text-[var(--agx-ink)]">New orb</h2>
-          <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-2)]">A paper account with its own money. Nothing touches real funds.</p>
+          <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-2)]">A paper account with its own balance. No real money is used.</p>
         </div>
         <button type="button" onClick={onDone} className="h-8 rounded-[9px] px-2.5 text-[12.5px] text-[var(--agx-ink-2)] hover:bg-black/5">
           Cancel
@@ -421,10 +421,10 @@ function NewOrbForm({
         </label>
         <button type="submit" disabled={busy} className="agx-pill-dark inline-flex h-10 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-medium">
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Open orb
+          Create orb
         </button>
       </div>
-      {t && <p className="mt-2 text-[12px] text-[var(--agx-ink-3)]">{t.hosts?.length ? "Real prices, simulated fills." : "Prices and fills are both simulated."}</p>}
+      {t && <p className="mt-2 text-[12px] text-[var(--agx-ink-3)]">{t.hosts?.length ? "Real prices, paper trades." : "Simulated prices and trades."}</p>}
       {error && <p className="mt-2 text-[12.5px] text-[var(--agx-negative)]">{error}</p>}
     </form>
   );

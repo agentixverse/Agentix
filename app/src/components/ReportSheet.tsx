@@ -67,7 +67,7 @@ export function ReportSheet({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Backtest Report"
+      aria-label="Replay report"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 p-3 backdrop-blur-[6px] sm:items-center sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -78,19 +78,14 @@ export function ReportSheet({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-6 py-4">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--agx-ink-3)]">
-              Studio Replay Report · {backtest?.pool?.name ?? "Solana"} ({backtest?.pool?.source ?? "CoinGecko"})
+              Replay report · {backtest?.pool?.name ?? "Solana"} ({backtest?.pool?.source ?? "CoinGecko"})
             </div>
             <h2 className="mt-0.5 text-[21px] font-normal tracking-[-0.025em] text-[var(--agx-ink)]">
-              Historical Backtest &amp; Diagnostics
+              Full replay report
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
-            {backtest?.hash && (
-              <span className="font-mono-code hidden rounded-[7px] bg-black/[0.05] px-2.5 py-1 text-[11px] text-[var(--agx-ink-2)] sm:inline-block">
-                hash {backtest.hash.slice(0, 12)}
-              </span>
-            )}
             <button
               type="button"
               onClick={onClose}
@@ -131,19 +126,19 @@ export function ReportSheet({
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {!backtest ? (
             <div className="py-12 text-center text-[13px] text-[var(--agx-ink-2)]">
-              No replay data available yet. Build or run a backtest first.
+              No replay yet. Run a replay first.
             </div>
           ) : tab === "Overview" ? (
             <div className="space-y-5">
               {/* Summary Ribbon */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
                 {[
-                  { label: "Total Return", val: formatPct(s?.totalReturnPct) },
-                  { label: "SOL Benchmark", val: formatPct(s?.benchmarkReturnPct) },
-                  { label: "Max Drawdown", val: s ? `-${Math.abs(s.maxDrawdownPct).toFixed(2)}%` : "—" },
-                  { label: "Win Rate", val: s ? `${s.winRatePct.toFixed(1)}%` : "—" },
-                  { label: "Ending Equity", val: formatUsd(s?.endingEquityUsd) },
-                  { label: "Total Fees", val: formatUsd(s?.feesUsd) },
+                  { label: "Total return", val: formatPct(s?.totalReturnPct) },
+                  { label: "Just holding", val: formatPct(s?.benchmarkReturnPct) },
+                  { label: "Biggest drop", val: s ? `-${Math.abs(s.maxDrawdownPct).toFixed(2)}%` : "—" },
+                  { label: "Win rate", val: s ? `${s.winRatePct.toFixed(1)}%` : "—" },
+                  { label: "Ending balance", val: formatUsd(s?.endingEquityUsd) },
+                  { label: "Total fees", val: formatUsd(s?.feesUsd) },
                 ].map((item) => (
                   <div key={item.label} className="rounded-[12px] bg-white/75 p-3">
                     <div className="text-[11px] text-[var(--agx-ink-3)]">{item.label}</div>
@@ -159,7 +154,7 @@ export function ReportSheet({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--agx-ink)]">
-                      Cumulative Return (%) vs SOL Benchmark
+                      Strategy return vs just holding
                     </div>
                     <div className="text-[11.5px] text-[var(--agx-ink-3)]">
                       {backtest.bars.length} closed candles · solid obsidian = strategy · dashed warm grey = SOL/USD
@@ -208,7 +203,7 @@ export function ReportSheet({
                         }}
                         formatter={(val: unknown, name: unknown) => [
                           `${Number(val).toFixed(2)}%`,
-                          name === "strategy" ? "Strategy" : "SOL Benchmark",
+                          name === "strategy" ? "Strategy" : "Just holding",
                         ]}
                       />
                       <Area
@@ -236,11 +231,11 @@ export function ReportSheet({
           ) : tab === "Fills" ? (
             <div className="space-y-3">
               <div className="text-[12.5px] text-[var(--agx-ink-2)]">
-                Every order the replay filled. The Trades tab on the Composer explains why each one happened.
+                Every order filled in the replay. The Trades tab in the Composer explains each one.
               </div>
               {backtest.fills.length === 0 ? (
                 <div className="rounded-[12px] bg-white/75 p-8 text-center text-[13px] text-[var(--agx-ink-2)]">
-                  No fills triggered over this window. Try loosening the entry threshold inline on the Composer or widening to 30d / 90d.
+                  No trades in this window. Loosen the buy rule in the Composer, or try 30d or 90d.
                 </div>
               ) : (
                 <div className="overflow-x-auto rounded-[12px] bg-white/80">
@@ -250,11 +245,11 @@ export function ReportSheet({
                         <th className="px-3.5 py-2.5 font-medium">Time</th>
                         <th className="px-3.5 py-2.5 font-medium">Side</th>
                         <th className="px-3.5 py-2.5 font-medium">Price</th>
-                        <th className="px-3.5 py-2.5 font-medium">Notional</th>
+                        <th className="px-3.5 py-2.5 font-medium">Amount</th>
                         <th className="px-3.5 py-2.5 font-medium">Fee</th>
-                        <th className="px-3.5 py-2.5 font-medium">PnL</th>
+                        <th className="px-3.5 py-2.5 font-medium">P&amp;L</th>
                         <th className="px-3.5 py-2.5 font-medium">Hold</th>
-                        <th className="px-3.5 py-2.5 font-medium">Reason / Block</th>
+                        <th className="px-3.5 py-2.5 font-medium">Reason</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-black/[0.05]">
@@ -294,11 +289,6 @@ export function ReportSheet({
                             <td className="px-3.5 py-2.5 text-[var(--agx-ink-2)]">{formatHoldMs(f.holdMs)}</td>
                             <td className="px-3.5 py-2.5 text-[var(--agx-ink-2)]">
                               <span>{f.reason ?? f.exitCause ?? "—"}</span>
-                              {f.blockId && (
-                                <span className="font-mono-code ml-1.5 text-[10.5px] text-[var(--agx-ink-3)]">
-                                  #{f.blockId}
-                                </span>
-                              )}
                             </td>
                           </tr>
                         );
@@ -311,7 +301,7 @@ export function ReportSheet({
           ) : tab === "Stress test" ? (
             <div className="space-y-3">
               <div className="text-[12.5px] text-[var(--agx-ink-2)]">
-                Parallel Studio replays measuring how sensitive the strategy is to higher DEX fees and slippage.
+                How the strategy holds up when fees and slippage are higher.
               </div>
               <div className="overflow-x-auto rounded-[12px] bg-white/80">
                 <table className="w-full text-left text-[12.5px] tabular-nums">
@@ -320,10 +310,10 @@ export function ReportSheet({
                       <th className="px-4 py-2.5 font-medium">Scenario</th>
                       <th className="px-4 py-2.5 font-medium">Fee</th>
                       <th className="px-4 py-2.5 font-medium">Slippage</th>
-                      <th className="px-4 py-2.5 font-medium">Net Return</th>
-                      <th className="px-4 py-2.5 font-medium">Delta vs Base</th>
+                      <th className="px-4 py-2.5 font-medium">Net return</th>
+                      <th className="px-4 py-2.5 font-medium">Vs baseline</th>
                       <th className="px-4 py-2.5 font-medium">Max Drawdown</th>
-                      <th className="px-4 py-2.5 font-medium">Fees Paid</th>
+                      <th className="px-4 py-2.5 font-medium">Fees paid</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/[0.05]">
@@ -356,14 +346,14 @@ export function ReportSheet({
           ) : tab === "Parameter sweep" ? (
             <div className="space-y-3">
               <div className="text-[12.5px] text-[var(--agx-ink-2)]">
-                Adjacent valid parameter values replayed over the exact same closed candles. Apply any row directly to the Composer.
+                Nearby values for the same rule, replayed on the same prices. Apply a row to use it.
               </div>
               <div className="overflow-x-auto rounded-[12px] bg-white/80">
                 <table className="w-full text-left text-[12.5px] tabular-nums">
                   <thead>
                     <tr className="border-b border-black/[0.07] text-[11px] uppercase tracking-wider text-[var(--agx-ink-3)]">
-                      <th className="px-4 py-2.5 font-medium">Candidate</th>
-                      <th className="px-4 py-2.5 font-medium">Net Return</th>
+                      <th className="px-4 py-2.5 font-medium">Setting</th>
+                      <th className="px-4 py-2.5 font-medium">Net return</th>
                       <th className="px-4 py-2.5 font-medium">Max Drawdown</th>
                       <th className="px-4 py-2.5 font-medium">Win Rate</th>
                       <th className="px-4 py-2.5 font-medium">Trades</th>
@@ -430,18 +420,17 @@ export function ReportSheet({
                   ) : null}
                   <span>
                     {refusals.length > 0
-                      ? `Composer check: ${refusals.length} refusal(s)`
+                      ? `Rule check: ${refusals.length} ${refusals.length === 1 ? "issue" : "issues"}`
                       : check
-                        ? "Composer check passed · 0 refusals"
-                        : "Composer check has not run for this version. It runs when Composer writes or edits the rules."}
+                        ? "Rule check passed"
+                        : "The rule check hasn't run for this version yet."}
                   </span>
                 </div>
                 {refusals.length > 0 && (
                   <ul className="mt-2.5 space-y-1.5 text-[12px] text-[var(--agx-negative)]">
                     {refusals.map((r, i) => (
                       <li key={i} className="rounded-[8px] bg-[var(--agx-negative-soft)] px-3 py-2">
-                        <span className="font-mono-code font-semibold">{r.code}</span>
-                        {r.block ? ` [${r.block}]` : ""}: {r.reason}
+                        <span title={[r.code, r.block].filter(Boolean).join(" · ")}>{r.reason}</span>
                       </li>
                     ))}
                   </ul>
@@ -452,7 +441,7 @@ export function ReportSheet({
               {warnings.length > 0 && (
                 <div className="rounded-[14px] bg-white/80 p-4">
                   <div className="text-[13px] font-medium text-[var(--agx-warning)]">
-                    Market &amp; Strategy Warnings ({warnings.length})
+                    Warnings ({warnings.length})
                   </div>
                   <ul className="mt-2 space-y-1.5 text-[12px] text-[var(--agx-ink-2)]">
                     {warnings.map((w, i) => (
@@ -467,7 +456,7 @@ export function ReportSheet({
               {/* Fidelity Gaps */}
               <div className="rounded-[14px] bg-white/80 p-4">
                 <div className="text-[13px] font-medium text-[var(--agx-ink)]">
-                  Replay Fidelity &amp; Market Provenance
+                  Price data and replay notes
                 </div>
                 <div className="mt-2 grid grid-cols-1 gap-2 text-[12px] text-[var(--agx-ink-2)] sm:grid-cols-2">
                   <div>
@@ -483,7 +472,7 @@ export function ReportSheet({
                     <span className="font-medium text-[var(--agx-ink)]">{backtest.pool?.dex ?? "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[var(--agx-ink-3)]">Pool Address:</span>{" "}
+                    <span className="text-[var(--agx-ink-3)]">Pool address:</span>{" "}
                     <span className="font-mono-code text-[11px] text-[var(--agx-ink)]">
                       {backtest.pool?.poolAddress ?? backtest.pool?.address ?? "—"}
                     </span>

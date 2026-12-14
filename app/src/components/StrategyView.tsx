@@ -132,11 +132,11 @@ export function StrategyView(props: StrategyViewProps) {
           </div>
           {props.patching && (
             <div className="pointer-events-none absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">
-              Replaying with the new rules…
+              Replaying the new rules…
             </div>
           )}
           <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-            {canvas === "tree" ? "Every block of the strategy, in the order Composer runs it" : "Click a number on a card to change it"}
+            {canvas === "tree" ? "Every step, in the order it runs" : "Click any number to change it"}
           </div>
         </div>
 

@@ -34,9 +34,9 @@ function Fact({ label, value }: { label: string; value: string }) {
 export function ThreadsPage({ threads }: { threads: ThreadStatus[] }) {
   return (
     <div className="space-y-6">
-      <PageTitle title="Threads" sub="Every market and data source is a thread. Each one runs in its own sandbox and can only reach the hosts it declares." />
+      <PageTitle title="Threads" sub="Every market and data source is a thread. Each runs in its own sandbox and can only reach the sites it lists." />
       {threads.length === 0 ? (
-        <EmptyState title="No threads installed" body="The host reported no threads. Strategies need at least one price thread to run." />
+        <EmptyState title="No threads installed" body="No threads are installed. Strategies need at least one price thread to run." />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {threads.map((t) => (
@@ -65,7 +65,7 @@ function ThreadCard({ t }: { t: ThreadStatus }) {
       <ul className="mt-4 space-y-2 text-[12.5px] text-[var(--agx-ink)]">
         <li className="flex items-start gap-2">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
-          <span>Sandboxed{t.runtime ? ` in ${t.runtime}` : ""}</span>
+          <span>Sandboxed</span>
         </li>
         <li className="flex items-start gap-2">
           <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
@@ -76,7 +76,7 @@ function ThreadCard({ t }: { t: ThreadStatus }) {
         {t.kind === "network" && (
           <li className="flex items-start gap-2">
             <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
-            <span>{hosts.length === 0 ? "Simulated prices and fills" : t.simulated ? "Real prices, simulated fills" : "Real prices, real fills"}{t.network ? ` · ${t.network}` : ""}</span>
+            <span>{hosts.length === 0 ? "Simulated prices and trades" : t.simulated ? "Real prices, paper trades" : "Real prices, live trades"}{t.network ? ` · ${t.network}` : ""}</span>
           </li>
         )}
       </ul>
@@ -124,7 +124,7 @@ export function GuardrailsPage({
   const limits = Object.entries(policy ?? {});
   return (
     <div className="space-y-6">
-      <PageTitle title="Guardrails" sub="Rules above every strategy. Every order is checked against them before it goes out." />
+      <PageTitle title="Guardrails" sub="Limits above every strategy. Every order is checked against them before it goes out." />
 
       <section className="agx-tile rounded-[18px] p-5">
         <div className="flex items-start gap-3">
@@ -134,11 +134,11 @@ export function GuardrailsPage({
             {kills.length === 0 ? (
               <>
                 <p className="mt-1 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-                  Off. {running > 0 ? `${running} ${running === 1 ? "strategy is" : "strategies are"} running.` : "Nothing is running right now."} Pull it to stop trading for everything in this sector.
+                  Off. {running > 0 ? `${running} ${running === 1 ? "strategy is" : "strategies are"} running.` : "Nothing is running."} Pull it to stop trading across this sector.
                 </p>
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   <KillChoice title="Stop new buys" body="Running strategies keep what they hold, but cannot open anything new." onClick={() => onKill("reduce")} />
-                  <KillChoice title="Sell everything" body="Every position is closed at market and all strategies stop." onClick={() => onKill("flatten")} danger />
+                  <KillChoice title="Sell everything" body="Sells every open position now and stops every strategy." onClick={() => onKill("flatten")} danger />
                 </div>
               </>
             ) : (
@@ -150,7 +150,7 @@ export function GuardrailsPage({
                       {k.createdAt ? ` · ${timeAgo(k.createdAt, now)}` : ""}
                     </span>
                     <button type="button" onClick={() => onLift(k)} className="h-8 rounded-[9px] bg-white/80 px-3 text-[12.5px] font-medium text-[var(--agx-ink)] hover:bg-white">
-                      Lift
+                      Turn off
                     </button>
                   </li>
                 ))}
@@ -163,11 +163,11 @@ export function GuardrailsPage({
       <section className="agx-tile rounded-[18px] p-5">
         <h2 className="text-[17px] text-[var(--agx-ink)]">Sector</h2>
         <p className="mt-1 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-          {sectorName ?? "This sector"} is a <b className="font-medium">{sectorMode ?? "paper"}</b> sector. Its mode is fixed for life: paper never touches real money.
+          {sectorName ?? "This sector"} is a <b className="font-medium">{sectorMode ?? "paper"}</b> sector, for good. Paper never uses real money.
         </p>
         <h3 className="mt-4 text-[13px] text-[var(--agx-ink-2)]">Limits</h3>
         {limits.length === 0 ? (
-          <p className="mt-1 text-[13px] text-[var(--agx-ink-3)]">No extra limits are set on this sector.</p>
+          <p className="mt-1 text-[13px] text-[var(--agx-ink-3)]">No extra limits on this sector.</p>
         ) : (
           <dl className="mt-2 grid gap-2 sm:grid-cols-2">
             {limits.map(([k, v]) => (
