@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -77,6 +77,8 @@ import {
   deleteTemplate,
   ensureDefaultOrb,
   ensureDefaultPaperSector,
+  createSector,
+  listSectors,
   ensureOpeningPosted,
   evaluateThreshold,
   fillsOf,
@@ -130,7 +132,7 @@ import { loadToken } from "./infrastructure/token";
 import { createPureIndicatorInvoker } from "./indicators-wasm";
 
 export type SseEvent = {
-  type: "journal" | "orb" | "deployment" | "kill" | "ping";
+  type: "journal" | "orb" | "deployment" | "kill" | "ping" | "sector";
   data: unknown;
 };
 
@@ -1128,6 +1130,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     // 1. Single built-in Paper sector
     const ensuredSector = ensureDefaultPaperSector(d);
     sectorId = ensuredSector.sectorId;
+    // The sector last chosen in the app, if it still exists
+    try {
+      const chosen = Number(readFileSync(join(config.dataDir, "sector"), "utf8").trim());
+      if (listSectors(d).some((x) => x.id === chosen && x.state !== "archived")) sectorId = chosen;
+    } catch {}
 
     // 2. Discover, trust, and install the 3 fixed bundled threads (coingecko, indicators, paper-net)
     autoInstallBundledThreads(d, sectorId, config.threadsDir, config.dataDir, log);
@@ -1258,47 +1265,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       }
     });
 
-    // 4. Install all bundled threads into the Paper sector so strategies & orbs can use them
-    for (const rel of sandboxInstalledReleases(d)) {
-      try {
-        installSectorThread(d, sectorId, rel.name);
-      } catch (err) {
-        log("sector-thread-install-skip", { thread: rel.name, reason: err instanceof Error ? err.message : String(err) });
-      }
-    }
-
-    // 5. Ensure default Paper Orb (coingecko, $10,000 paper USDC) and connect its workerd paper venue
-    const defaultThread = sandboxInstalledRelease(d, "coingecko") ? "coingecko" : "paper-net";
-    const usdcAsset = defaultThread === "coingecko" ? "spl:usdc" : "paper:usdc";
-    const startingAmount = String(scaled(config.defaultStartingUsdc, 6));
-    const { orb: defOrb } = ensureDefaultOrb(d, sectorId, {
-      name: "Solana Paper Orb",
-      thread: defaultThread,
-      startingUsdc: Number(config.defaultStartingUsdc),
-      starting: [{ asset: usdcAsset, amount: startingAmount, decimals: 6 }],
-    });
-    defaultOrbId = defOrb.id;
-
-    // Connect any unconnected paper orbs right at boot (and backfill opening capital for legacy connected orbs)
-    for (const orb of listOrbs(d, sectorId)) {
-      if (orb.state === "created") {
-        await connectOrb(d, orb.id, sbPort);
-        await refreshOrbStatement(orb.id);
-      } else if (orb.state === "connected") {
-        if (postedSeq(d, `opening:${orb.id}`, orb.id) === null) {
-          const paperRow = d.query<{ paper: string | null }, [number]>("SELECT paper FROM orbs WHERE id = ?").get(orb.id);
-          try {
-            const parsed = paperRow?.paper ? (JSON.parse(paperRow.paper) as { starting?: MoneyWire[] }) : null;
-            if (parsed?.starting?.length) {
-              d.transaction(() => {
-                ensureOpeningPosted(d, { id: orb.id, sector_id: orb.sector_id }, parsed.starting!, Date.now());
-              }).immediate();
-            }
-          } catch {}
-        }
-        await refreshOrbStatement(orb.id);
-      }
-    }
+    // 4-5. Install threads into the sector, make sure it has a paper orb, and connect its orbs
+    await enterSector(sectorId, sbPort);
 
     await tr.recover();
     tr.startSweep(5_000);
@@ -1353,6 +1321,84 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     db = null;
     unlock?.();
     unlock = null;
+  }
+
+  /**
+   * Make `id` the sector the host serves: its threads installed, a default paper orb, its orbs connected.
+   * Deployments in every sector keep running; the composer ticks them all.
+   */
+  async function enterSector(id: number, sbPort: SandboxPort) {
+    const d = requireDb();
+    sectorId = id;
+    for (const rel of sandboxInstalledReleases(d)) {
+      try {
+        installSectorThread(d, sectorId, rel.name);
+      } catch (err) {
+        log("sector-thread-install-skip", { thread: rel.name, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    // Ensure a default Paper Orb (coingecko, $10,000 paper USDC) and connect its workerd paper venue
+    const defaultThread = sandboxInstalledRelease(d, "coingecko") ? "coingecko" : "paper-net";
+    const usdcAsset = defaultThread === "coingecko" ? "spl:usdc" : "paper:usdc";
+    const startingAmount = String(scaled(config.defaultStartingUsdc, 6));
+    const { orb: defOrb } = ensureDefaultOrb(d, sectorId, {
+      name: "Solana Paper Orb",
+      thread: defaultThread,
+      startingUsdc: Number(config.defaultStartingUsdc),
+      starting: [{ asset: usdcAsset, amount: startingAmount, decimals: 6 }],
+    });
+    defaultOrbId = defOrb.id;
+
+    // Connect any unconnected paper orbs right at boot (and backfill opening capital for legacy connected orbs)
+    for (const orb of listOrbs(d, sectorId)) {
+      if (orb.state === "created") {
+        await connectOrb(d, orb.id, sbPort);
+        await refreshOrbStatement(orb.id);
+      } else if (orb.state === "connected") {
+        if (postedSeq(d, `opening:${orb.id}`, orb.id) === null) {
+          const paperRow = d.query<{ paper: string | null }, [number]>("SELECT paper FROM orbs WHERE id = ?").get(orb.id);
+          try {
+            const parsed = paperRow?.paper ? (JSON.parse(paperRow.paper) as { starting?: MoneyWire[] }) : null;
+            if (parsed?.starting?.length) {
+              d.transaction(() => {
+                ensureOpeningPosted(d, { id: orb.id, sector_id: orb.sector_id }, parsed.starting!, Date.now());
+              }).immediate();
+            }
+          } catch {}
+        }
+        await refreshOrbStatement(orb.id);
+      }
+    }
+
+  }
+
+  function listHostSectors() {
+    const d = requireDb();
+    return listSectors(d)
+      .filter((x) => x.state !== "archived")
+      .map((x) => ({ id: String(x.id), name: x.name, mode: x.mode, current: x.id === sectorId }));
+  }
+
+  /** A new paper sector: its own orbs, kills, policy and journal. Live sectors are not offered. */
+  function createPaperSector(input: { name?: string }) {
+    const d = requireDb();
+    const name = (input.name?.trim() || `Sector ${listSectors(d).length + 1}`).slice(0, 48);
+    const { sector } = createSector(d, { command_id: `sector:${randomUUID()}`, name, mode: "paper" });
+    return { sector: { id: String(sector.id), name: sector.name, mode: sector.mode, current: false } };
+  }
+
+  async function selectSector(id: number) {
+    const d = requireDb();
+    const target = listSectors(d).find((x) => x.id === id);
+    if (!target || target.state === "archived") throw new Refusal(404, `no sector ${id}`);
+    if (!sandboxPort) throw new Refusal(503, "Agentix sandbox port is not ready");
+    await enterSector(id, sandboxPort);
+    try {
+      writeFileSync(join(config.dataDir, "sector"), String(id));
+    } catch {}
+    emitSse({ type: "sector", data: { id: String(id) } });
+    return bootstrap();
   }
 
   function listSavedStrategies() {
@@ -1516,6 +1562,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         mode: sector.mode,
         policy: sectorPolicy,
       },
+      sectors: listHostSectors(),
       orbs,
       starter: { strategy: starter, visualGraph: starterGraph },
       defaultOrbId: String(defaultOrbId),
@@ -2358,6 +2405,9 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     token: () => token,
     status: () => ({ state, sectorId, defaultOrbId }),
     bootstrap,
+    listHostSectors,
+    createPaperSector,
+    selectSector,
     listStarterTemplates,
     listSavedStrategies,
     getSavedStrategy,

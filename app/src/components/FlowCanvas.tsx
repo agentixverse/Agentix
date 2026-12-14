@@ -237,7 +237,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
       }),
       card("buy", 660, 0, {
         kind: "do",
-        source: "Every order passes the Door first",
+        source: "Every order is checked against your guardrails first",
         title: (
           action?.orderUsd ? (
             <>

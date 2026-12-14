@@ -74,6 +74,22 @@ export function serveHost(opts: {
           return json(host.bootstrap());
         }
 
+        if (method === "GET" && path === "/api/sectors") {
+          return json({ sectors: host.listHostSectors() });
+        }
+
+        if (method === "POST" && path === "/api/sectors") {
+          const body = await readJson<{ name?: string }>(req);
+          return json(host.createPaperSector(body), 201);
+        }
+
+        const sectorSelect = /^\/api\/sectors\/([^/]+)\/select$/.exec(path);
+        if (method === "POST" && sectorSelect) {
+          const id = Number(decodeURIComponent(sectorSelect[1]!));
+          if (!Number.isInteger(id) || id <= 0) throw new Refusal(400, "invalid sector id");
+          return json(await host.selectSector(id));
+        }
+
         if (method === "GET" && path === "/api/templates") {
           return json({ templates: host.listStarterTemplates() });
         }

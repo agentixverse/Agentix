@@ -9,6 +9,7 @@ import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
 import { GuardrailsPage, ThreadsPage } from "./components/Pages";
 import { JournalPage } from "./components/JournalPage";
 import { OrbsPage } from "./components/OrbsPage";
+import { SectorSelector } from "./components/SectorSelector";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
@@ -35,13 +36,6 @@ type View = "home" | "composer" | "board" | "orbs" | "journal" | "threads" | "gu
 type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
 const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
-
-/** "Paper sector", or "Desk · paper sector" when the name and mode differ. */
-function sectorWords(name: string | undefined, mode: string | undefined): string {
-  const m = (mode ?? "paper").toLowerCase();
-  if (!name || name.toLowerCase() === m) return `${m[0]!.toUpperCase()}${m.slice(1)} sector`;
-  return `${name} · ${m} sector`;
-}
 
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
@@ -221,15 +215,19 @@ export function App() {
     }
   };
 
-  const refreshBoot = useCallback(async () => {
-    const data = await api.bootstrap();
+  const applyBoot = useCallback((data: BootstrapResponse) => {
     setBoot(data);
     setOrbs(data.orbs ?? []);
     setDeployments(data.deployments ?? []);
     setKills(data.kills ?? []);
     setSaved(data.strategies ?? []);
-    return data;
   }, []);
+
+  const refreshBoot = useCallback(async () => {
+    const data = await api.bootstrap();
+    applyBoot(data);
+    return data;
+  }, [applyBoot]);
 
   useEffect(() => {
     refreshBoot().catch((err) => setBootError(err instanceof Error ? err.message : "Could not reach the Agentix host"));
@@ -253,6 +251,9 @@ export function App() {
           if (Array.isArray(p.kills)) setKills(p.kills);
           else if (p.action === "raised" && p.kill) setKills((prev) => [p.kill!, ...prev.filter((k) => k.id !== p.kill!.id)]);
           else if (p.action === "lifted" && p.id) setKills((prev) => prev.filter((k) => k.id !== p.id));
+        } else if (msg.type === "sector") {
+          void refreshBoot();
+          void loadJournal();
         } else if (msg.type === "journal" && msg.data?.seq !== undefined) {
           const entry = msg.data as JournalEntry;
           setJournal((prev) => (prev.some((e) => e.seq === entry.seq) ? prev : [entry, ...prev]));
@@ -508,7 +509,7 @@ export function App() {
       }
     }
     const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
-    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `Your guardrails blocked ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each one, and why, is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
     return out.filter((i) => !dismissed.includes(i.key));
   })();
 
@@ -588,11 +589,22 @@ export function App() {
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
         {/* Top bar: where you are, what is live, and the way back to the open strategy */}
         <header className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="text-[14px] font-medium tracking-[-0.01em] text-[var(--agx-ink)]">Agentix</span>
-            <span className="text-[var(--agx-ink-3)]">/</span>
-            <span className="truncate text-[var(--agx-ink-2)]">{boot ? sectorWords(boot.sector?.name, boot.status?.mode) : "Connecting…"}</span>
-          </div>
+          <SectorSelector
+            sectors={boot?.sectors ?? []}
+            current={boot?.sectors?.find((x) => x.current)}
+            onSelect={async (id) => {
+              applyBoot(await api.selectSector(id));
+              await loadJournal();
+              setView("home");
+            }}
+            onCreate={async (name) => {
+              const { sector } = await api.createSector(name);
+              applyBoot(await api.selectSector(sector.id));
+              await loadJournal();
+              setView("home");
+              say(`${sector.name} is ready, with its own paper orb.`);
+            }}
+          />
           <div className="flex shrink-0 items-center gap-1">
             {strategy && graph && view !== "composer" && (
               <button type="button" onClick={() => setView("composer")} className="h-8 max-w-[220px] truncate rounded-[9px] px-2.5 text-[var(--agx-ink)] hover:bg-white/70" title="Back to the strategy you have open">
@@ -651,7 +663,7 @@ export function App() {
                 error={buildError}
                 onBuild={handleBuild}
                 title="A blank strategy."
-                sub="Say what it should trade and when. Composer draws it as a tree of blocks here, replays it, and you deploy it when it reads right."
+                sub="Say what to trade and when. You will see it as steps you can read, tested on real prices."
               />
             </div>
           </div>

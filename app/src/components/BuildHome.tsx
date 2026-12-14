@@ -82,7 +82,7 @@ export function BuildHome(props: BuildHomeProps) {
               value={props.loading ? "…" : pnl !== undefined ? `${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : "—"}
               onClick={() => props.onGo("orbs")}
             />
-            <MetricTile title="Door refusals" badge="Last 24 h" caption="Orders the Door stopped" value={props.loading ? "…" : String(refusals.length)} onClick={() => props.onGo("guards")} />
+            <MetricTile title="Blocked orders" badge="Last 24 h" caption="Stopped by your guardrails" value={props.loading ? "…" : String(refusals.length)} onClick={() => props.onGo("guards")} />
             <MetricTile
               title="Threads"
               badge="Sandboxed"
@@ -192,16 +192,16 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
   return (
       <div className="mx-auto max-w-[760px] pt-[6vh] text-center">
         <h1 className="text-[34px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[40px]">{props.title ?? "Describe a trade idea."}</h1>
-        <p className="mx-auto mt-2 max-w-[640px] text-[14.5px] leading-relaxed text-[var(--agx-ink-2)]">
-          {props.sub ?? "Composer turns it into rules you can read, replays them on real prices from sandboxed threads, and runs them on paper behind the Door."}
+        <p className="mx-auto mt-2 max-w-[520px] text-[13px] leading-relaxed text-[var(--agx-ink-3)]">
+          {props.sub ?? "You get rules you can read, tested on real prices. It trades with paper money."}
         </p>
         {busy ? (
           <div className="mt-8 rounded-[20px] border border-black/[0.07] bg-white/90 p-4 text-left">
             <p className="rounded-[10px] bg-black/[0.04] px-3 py-2 text-[14px] text-[var(--agx-ink)]">{sent}</p>
             <ul className="mt-3 space-y-2 px-1">
-              <Step done={phase === "testing"} active={phase === "writing"} text="Composer reads your idea and finds the market" />
-              <Step done={phase === "testing"} active={phase === "writing"} text="Composer writes the buy and sell rules" />
-              <Step done={false} active={phase === "testing"} text={`Replaying the last ${days} days of real prices`} />
+              <Step done={phase === "testing"} active={phase === "writing"} text="Reading your idea and finding the market" />
+              <Step done={phase === "testing"} active={phase === "writing"} text="Writing the buy and sell rules" />
+              <Step done={false} active={phase === "testing"} text={`Testing it on the last ${days} days of real prices`} />
             </ul>
           </div>
         ) : (

@@ -482,7 +482,15 @@ export interface SavedStrategyRecord {
   visualGraph?: VisualGraph;
 }
 
+export interface SectorSummary {
+  id: string;
+  name: string;
+  mode: string;
+  current: boolean;
+}
+
 export interface BootstrapResponse {
+  sectors?: SectorSummary[];
   starter: Pick<AuthorResponse, "strategy" | "visualGraph">;
   defaultOrbId: string;
   status?: {

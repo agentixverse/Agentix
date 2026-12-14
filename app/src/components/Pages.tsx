@@ -124,7 +124,7 @@ export function GuardrailsPage({
   const limits = Object.entries(policy ?? {});
   return (
     <div className="agx-enter space-y-6">
-      <PageTitle title="Guardrails" sub="Rules that sit above every strategy. The Door checks them before any order leaves." />
+      <PageTitle title="Guardrails" sub="Rules above every strategy. Every order is checked against them before it goes out." />
 
       <section className="agx-tile rounded-[18px] p-5">
         <div className="flex items-start gap-3">

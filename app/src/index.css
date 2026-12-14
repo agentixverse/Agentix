@@ -288,3 +288,21 @@ textarea:focus-visible {
 .react-flow__handle {
   opacity: 0;
 }
+
+/* Content swap inside a fixed box: fades only, never moves anything */
+@keyframes agx-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.agx-fade {
+  animation: agx-fade 160ms var(--agx-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agx-fade {
+    animation: none;
+  }
+}

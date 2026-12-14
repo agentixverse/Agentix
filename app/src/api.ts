@@ -10,6 +10,7 @@ import type {
   PaperOrb,
   PatchResponse,
   SavedStrategyRecord,
+  SectorSummary,
   StrategyTemplate,
   TradeExplanation,
 } from "./types";
@@ -41,6 +42,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   bootstrap(): Promise<BootstrapResponse> {
     return request<BootstrapResponse>("/api/bootstrap");
+  },
+
+  createSector(name: string): Promise<{ sector: SectorSummary }> {
+    return request<{ sector: SectorSummary }>("/api/sectors", { method: "POST", body: JSON.stringify({ name }) });
+  },
+
+  selectSector(id: string): Promise<BootstrapResponse> {
+    return request<BootstrapResponse>(`/api/sectors/${encodeURIComponent(id)}/select`, { method: "POST", body: "{}" });
   },
 
   templates(): Promise<{ templates: StrategyTemplate[] }> {
