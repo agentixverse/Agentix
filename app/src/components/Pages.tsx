@@ -125,7 +125,7 @@ export function RuntimePage({
           <dl className="mt-5 grid grid-cols-2 gap-2 md:grid-cols-4">
             <Fact label="State" value={stateWords(d.status)} />
             <Fact label="Started" value={timeAgo(d.createdAt, now)} />
-            <Fact label="Last checked" value={d.lastEvalAt ? timeAgo(d.lastEvalAt, now) : "Not yet"} />
+            <Fact label="Last checked" value={d.lastEvalAt ? timeAgo(d.lastEvalAt, now) : "Not reported"} />
             <Fact label="Orders filled" value={String(d.fillsCount ?? 0)} />
           </dl>
           {d.error && <p className="mt-3 rounded-[10px] bg-[var(--agx-negative-soft)] px-3 py-2 text-[12.5px] text-[var(--agx-negative)]">{d.error}</p>}
@@ -231,7 +231,7 @@ function ThreadCard({ t }: { t: ThreadStatus }) {
         {t.kind === "network" && (
           <li className="flex items-start gap-2">
             <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
-            <span>{t.simulated ? "Real prices, simulated fills" : "Real prices, real fills"}{t.network ? ` · ${t.network}` : ""}</span>
+            <span>{hosts.length === 0 ? "Simulated prices and fills" : t.simulated ? "Real prices, simulated fills" : "Real prices, real fills"}{t.network ? ` · ${t.network}` : ""}</span>
           </li>
         )}
       </ul>
