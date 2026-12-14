@@ -775,6 +775,10 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     }
   }
 
+  function templateOfVersion(d: Database, versionId: number): number | null {
+    return d.query<{ template_id: number }, [number]>("SELECT template_id FROM template_versions WHERE id = ?").get(versionId)?.template_id ?? null;
+  }
+
   function formatDeployment(d: Database, depId: number) {
     const dep = readDeployment(d, depId);
     const rawFile = dep.file ? (JSON.parse(dep.file) as AgentixStrategyFile) : undefined;
@@ -813,6 +817,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       strategy: rawFile,
       visualGraph: rawFile ? strategyToVisualGraph(rawFile) : undefined,
       versionId: dep.version_id,
+      strategyId: templateOfVersion(d, dep.version_id) ?? undefined,
       fillsCount,
       lastEvalAt: dep.last_bar ?? undefined,
     };
@@ -1490,7 +1495,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       tools: Object.keys(r.manifest.tools ?? {}),
     }));
     const deployments = listDeployments(d, { sectorId })
-      .filter((dep) => dep.state !== "stopped")
+      .sort((a, b) => b.id - a.id)
+      .slice(0, 100)
       .map((dep) => formatDeployment(d, dep.id));
     let sectorPolicy: Record<string, unknown> = {};
     try {
@@ -1879,6 +1885,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
   async function deployStrategyToPaperOrb(input: {
     strategy: AgentixStrategyFile;
+    /** The saved strategy this run belongs to. Its file becomes a new version unless it matches the latest. */
+    strategyId?: string | number;
     orbId?: string;
     name?: string;
     review?: boolean;
@@ -1895,12 +1903,28 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
     const fileText = JSON.stringify(input.strategy);
     const tplName = (input.name?.trim() || input.strategy.name || "strategy").slice(0, 64);
-    const createdTpl = createTemplateFile(d, {
-      command_id: `tpl:${randomUUID()}`,
-      name: tplName,
-      file: fileText,
-    });
-    const versionId = createdTpl.template.version_id;
+    let versionId: number;
+    if (input.strategyId !== undefined && input.strategyId !== null && String(input.strategyId).trim() !== "") {
+      const templateId = Number(input.strategyId);
+      if (!Number.isInteger(templateId) || templateId <= 0) throw new Refusal(400, "invalid strategy id");
+      // A strategy runs once at a time; different strategies run side by side.
+      const running = listDeployments(d, { sectorId }).find(
+        (dep) => ["fitting", "deployed", "paused"].includes(dep.state) && templateOfVersion(d, dep.version_id) === templateId,
+      );
+      if (running) throw new Refusal(409, `this strategy is already running (deployment ${running.id}); stop that run first`);
+      const latest = listTemplateVersions(d, templateId)[0];
+      versionId =
+        latest?.file && canonicalHash(JSON.parse(latest.file)) === canonicalHash(input.strategy)
+          ? latest.id
+          : addTemplateVersion(d, templateId, fileText).version_id;
+    } else {
+      const createdTpl = createTemplateFile(d, {
+        command_id: `tpl:${randomUUID()}`,
+        name: tplName,
+        file: fileText,
+      });
+      versionId = createdTpl.template.version_id;
+    }
     const { interval } = parseStrategyPairAndInterval(input.strategy);
 
     const { deployment: awaiting } = createDeployment(d, {

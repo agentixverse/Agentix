@@ -206,6 +206,7 @@ export function serveHost(opts: {
         if (method === "POST" && path === "/api/deployments/deploy") {
           const body = await readJson<{
             strategy: AgentixStrategyFile;
+            strategyId?: string | number;
             orbId?: string;
             name?: string;
             review?: boolean;

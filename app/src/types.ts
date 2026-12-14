@@ -441,6 +441,8 @@ export interface Deployment {
   strategy?: AgentixStrategyFile;
   fillsCount?: number;
   lastEvalAt?: string | number;
+  /** The saved strategy (container) this run belongs to. */
+  strategyId?: number;
 }
 
 export interface KillSwitch {

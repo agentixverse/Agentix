@@ -130,6 +130,7 @@ export const api = {
 
   deploy(body: {
     strategy: AgentixStrategyFile;
+    strategyId?: number;
     orbId?: string;
     name?: string;
     review?: boolean;

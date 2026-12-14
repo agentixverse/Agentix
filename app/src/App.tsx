@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, Workflow, X } from "lucide-react";
+import { AlertTriangle, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
-import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
+import { BuildHome, IdeaPrompt, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
 import { GuardrailsPage, OrbsPage, ThreadsPage } from "./components/Pages";
-import { EmptyState, PageTitle, Pill } from "./components/ui";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
@@ -33,7 +32,7 @@ import type {
 type View = "home" | "composer" | "board" | "orbs" | "threads" | "guards";
 type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
-const ACTIVE = ["live", "running", "paused", "awaiting_approval", "winding_down"];
+const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
 
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
@@ -86,22 +85,41 @@ export function App() {
   const orb = useMemo(() => orbs.find((o) => o.id === boot?.defaultOrbId) ?? orbs[0] ?? null, [orbs, boot]);
   const active = useMemo(() => deployments.filter((d) => ACTIVE.includes(d.status)), [deployments]);
   const thisDeployment = useMemo(
-    () => (strategy ? active.find((d) => (d.strategyName ?? d.name) === strategy.name) ?? null : null),
-    [active, strategy],
+    () => (strategy ? active.find((d) => (savedId !== null ? d.strategyId === savedId : (d.strategyName ?? d.name) === strategy.name)) ?? null : null),
+    [active, strategy, savedId],
   );
   const stopped = kills.length > 0;
 
-  // Home: every running and saved strategy, each replayed once on the last 30 days
-  const homeStrategies = useMemo<HomeStrategy[]>(() => {
-    const out: HomeStrategy[] = [];
-    for (const d of active) if (d.strategy) out.push({ key: `dep:${d.id}`, strategy: d.strategy, graph: d.visualGraph, deployment: d });
-    for (const sv of saved) {
-      const twin = out.find((h) => h.strategy.name === sv.strategy.name && !h.saved);
-      if (twin) twin.saved = sv;
-      else out.push({ key: `saved:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv });
+  // A strategy is a container: its id stays, its content changes by version, and each deploy is one run.
+  const boardColumns = useMemo<BoardColumn[]>(() => {
+    const cols = new Map<string, BoardColumn>();
+    for (const sv of saved) cols.set(`s:${sv.id}`, { key: `s:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv, runs: [] });
+    const newest = [...deployments].sort((x, y) => Number(y.id) - Number(x.id));
+    for (const d of newest) {
+      const key = d.strategyId !== undefined && cols.has(`s:${d.strategyId}`) ? `s:${d.strategyId}` : `d:${d.id}`;
+      let col = cols.get(key);
+      if (!col) {
+        if (!d.strategy) continue;
+        col = { key, strategy: d.strategy, graph: d.visualGraph, runs: [] };
+        cols.set(key, col);
+      }
+      col.runs.push({ deployment: d, feed: [], orbName: orbs.find((o) => o.id === d.orbId)?.name });
     }
-    return out;
-  }, [active, saved]);
+    const runOf = new Map<string, BoardColumn["runs"][number]>();
+    for (const col of cols.values()) {
+      for (const r of col.runs) runOf.set(String(r.deployment.id), r);
+      col.deployment = col.runs.find((r) => ACTIVE.includes(r.deployment.status))?.deployment;
+    }
+    for (const e of journal) {
+      const dep = e.missionId ? missionDep[e.missionId] : undefined;
+      if (dep) runOf.get(dep)?.feed.push(e);
+    }
+    for (const r of runOf.values()) r.feed.sort((x, y) => y.seq - x.seq);
+    return [...cols.values()];
+  }, [deployments, saved, journal, missionDep, orbs]);
+
+  // Home: the same strategies, each replayed once on the last 30 days
+  const homeStrategies: HomeStrategy[] = boardColumns;
   // Replays are keyed by strategy name. Each one blocks the host for a while, so only running
   // strategies replay on their own; saved ones replay when asked, or reuse a Composer replay.
   const [replays, setReplays] = useState<Record<string, ReplayState>>({});
@@ -130,29 +148,6 @@ export function App() {
   }, [boot, homeStrategies, replays, replayAsk]);
 
   const [dismissed, setDismissed] = useState<string[]>([]);
-
-  // Strategies board: one column per strategy, holding its latest deployment and its own journal
-  const boardColumns = useMemo<BoardColumn[]>(() => {
-    const byName = new Map<string, BoardColumn>();
-    const newest = [...deployments].sort((a, b) => Number(new Date(b.createdAt ?? 0)) - Number(new Date(a.createdAt ?? 0)));
-    for (const d of newest) {
-      if (!d.strategy || byName.has(d.strategy.name)) continue;
-      byName.set(d.strategy.name, { key: `dep:${d.id}`, strategy: d.strategy, graph: d.visualGraph, deployment: d, feed: [], orbName: orbs.find((o) => o.id === d.orbId)?.name });
-    }
-    for (const sv of saved) {
-      const col = byName.get(sv.strategy.name);
-      if (col) col.saved = sv;
-      else byName.set(sv.strategy.name, { key: `saved:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv, feed: [] });
-    }
-    const nameOfDep = new Map(deployments.map((d) => [String(d.id), d.strategy?.name ?? d.strategyName ?? d.name]));
-    for (const e of journal) {
-      const dep = e.missionId ? missionDep[e.missionId] : undefined;
-      const name = dep ? nameOfDep.get(dep) : undefined;
-      if (name) byName.get(name)?.feed.push(e);
-    }
-    for (const col of byName.values()) col.feed.sort((a, b) => b.seq - a.seq);
-    return [...byName.values()];
-  }, [deployments, saved, journal, missionDep, orbs]);
 
   const upsertDeployment = useCallback((dep: Deployment) => {
     setDeployments((prev) => [dep, ...prev.filter((d) => d.id !== dep.id)]);
@@ -280,7 +275,9 @@ export function App() {
     setStrategy(null);
     setGraph(null);
     setBacktest(null);
-    setView("home");
+    setSavedId(null);
+    setVersionId(null);
+    setView("composer");
   };
 
   const handleBuild = async (prompt: string) => {
@@ -382,8 +379,8 @@ export function App() {
     if (!strategy || !orb) throw new Error("The host has no paper venue ready");
     // Many strategies can run side by side, but one strategy never has two runs at once:
     // deploying it again replaces its current run.
-    for (const d of active) if ((d.strategy?.name ?? d.strategyName ?? d.name) === strategy.name) await stopDeployment(d);
-    const staged = await api.deploy({ strategy, orbId: orb.id, name: strategy.name, review: true });
+    if (thisDeployment) await stopDeployment(thisDeployment);
+    const staged = await api.deploy({ strategy, ...(savedId ? { strategyId: savedId } : {}), orbId: orb.id, name: strategy.name, review: true });
     upsertDeployment(staged.deployment);
     let dep = staged.deployment;
     if (dep.status === "awaiting_approval" && dep.valuesHash) {
@@ -391,6 +388,11 @@ export function App() {
       upsertDeployment(dep);
     }
     setShowStart(false);
+    // A first deploy makes the container; from now on edits and runs land in it.
+    if (dep.strategyId !== undefined) setSavedId(dep.strategyId);
+    if (dep.versionId !== undefined) setVersionId(dep.versionId);
+    setSaveState("saved");
+    api.strategies().then((r) => setSaved(r.strategies)).catch(() => undefined);
     say(`${strategyTitle(strategy)} is running on paper. Its column in Strategies shows what it does.`);
   };
 
@@ -496,7 +498,6 @@ export function App() {
 
   const dock: { id: View; label: string; Icon: typeof Home; count?: number; alert?: boolean }[] = [
     { id: "home", label: "Home", Icon: Home },
-    { id: "composer", label: strategy ? `Composer · ${strategyTitle(strategy)}` : "Composer", Icon: Workflow },
     { id: "board", label: "Strategies", Icon: Columns3, count: active.length || undefined },
     { id: "orbs", label: "Orbs", Icon: Orbit },
     { id: "threads", label: "Threads", Icon: Boxes },
@@ -577,18 +578,22 @@ export function App() {
         )}
 
         {view === "composer" && (!strategy || !graph) && (
-          <div className="agx-enter space-y-6">
-            <PageTitle title="Composer" sub="Where one strategy is drawn, replayed and deployed." />
-            <EmptyState
-              title="No strategy is open"
-              body="Describe a trade idea on Home, or open one from Strategies. It opens here as a tree of blocks you can replay and deploy."
-              action={
-                <div className="flex justify-center gap-2">
-                  <Pill dark onClick={() => setView("home")}>Describe an idea</Pill>
-                  <Pill onClick={() => setView("board")}>Open from Strategies</Pill>
-                </div>
-              }
-            />
+          <div className="agx-enter">
+            <div className="flex h-9 items-center gap-1.5 text-[13px]">
+              <span className="text-[var(--agx-ink-3)]">Composer</span>
+              <span className="text-[var(--agx-ink-3)]">›</span>
+              <span className="text-[var(--agx-ink)]">New strategy</span>
+            </div>
+            <div className="agx-tile mt-3 flex min-h-[calc(100vh-140px)] items-start justify-center rounded-[18px] px-4 pb-10">
+              <IdeaPrompt
+                days={days}
+                phase={buildPhase}
+                error={buildError}
+                onBuild={handleBuild}
+                title="A blank strategy."
+                sub="Say what it should trade and when. Composer draws it as a tree of blocks here, replays it, and you deploy it when it reads right."
+              />
+            </div>
           </div>
         )}
 
@@ -621,7 +626,7 @@ export function App() {
             patching={patching}
             days={days}
             saveState={saveState}
-            versionId={versionId}
+            versionId={saved.find((x) => x.id === savedId)?.versionCount ?? (versionId ? 1 : null)}
             deployment={thisDeployment}
             chat={chat}
             chatBusy={chatBusy}
@@ -660,9 +665,23 @@ export function App() {
               await handleAsk(text, { strategy: c.strategy, graph: c.graph });
               setAskingName(null);
             }}
-            onPause={(c) => c.deployment && act(() => api.pauseDeployment(c.deployment!.id))}
-            onResume={(c) => c.deployment && act(() => api.resumeDeployment(c.deployment!.id))}
-            onStop={(c) => c.deployment && confirmStop(c.deployment)}
+            onPause={(d) => act(() => api.pauseDeployment(d.id))}
+            onResume={(d) => act(() => api.resumeDeployment(d.id))}
+            onStop={confirmStop}
+            onDelete={async (c) => {
+              if (!c.saved || !window.confirm(`Delete ${strategyTitle(c.strategy)}? Its past runs stay in the journal.`)) return;
+              try {
+                await api.deleteStrategy(c.saved.id);
+                setSaved((prev) => prev.filter((x) => x.id !== c.saved!.id));
+                if (savedId === c.saved.id) {
+                  setSavedId(null);
+                  setVersionId(null);
+                  setSaveState("unsaved");
+                }
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not delete", true);
+              }
+            }}
             onNew={newStrategy}
           />
         )}
@@ -673,7 +692,9 @@ export function App() {
             deployments={active}
             threads={boot?.threads ?? []}
             onOpen={(d) => {
-              if (d.strategy && d.visualGraph) open(d.strategy, d.visualGraph);
+              const sv = saved.find((x) => x.id === d.strategyId);
+              if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
+              else if (d.strategy && d.visualGraph) open(d.strategy, d.visualGraph);
             }}
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}

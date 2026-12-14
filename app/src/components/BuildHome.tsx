@@ -41,16 +41,6 @@ interface BuildHomeProps {
 export function BuildHome(props: BuildHomeProps) {
   const { phase, days } = props;
   const now = useNow();
-  const [prompt, setPrompt] = useState("");
-  const [sent, setSent] = useState("");
-  const busy = phase !== "idle";
-
-  const submit = (value: string) => {
-    const t = value.trim();
-    if (!t || busy) return;
-    setSent(t);
-    props.onBuild(t);
-  };
 
   const running = props.strategies.filter((s) => s.deployment && ["live", "running"].includes(s.deployment.status));
   const paused = props.strategies.filter((s) => s.deployment?.status === "paused");
@@ -69,64 +59,7 @@ export function BuildHome(props: BuildHomeProps) {
 
   return (
     <div className="agx-enter mx-auto max-w-[1080px] pb-10">
-      {/* Centered prompt */}
-      <div className="mx-auto max-w-[760px] pt-[6vh] text-center">
-        <h1 className="text-[34px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[40px]">Describe a trade idea.</h1>
-        <p className="mx-auto mt-2 max-w-[640px] text-[14.5px] leading-relaxed text-[var(--agx-ink-2)]">
-          Composer turns it into rules you can read, replays them on real prices from sandboxed threads, and runs them on paper behind the Door.
-        </p>
-        {busy ? (
-          <div className="mt-6 rounded-[16px] bg-white/80 p-4 text-left shadow-[var(--agx-shadow-soft)]">
-            <p className="rounded-[10px] bg-black/[0.04] px-3 py-2 text-[14px] text-[var(--agx-ink)]">{sent}</p>
-            <ul className="mt-3 space-y-2 px-1">
-              <Step done={phase === "testing"} active={phase === "writing"} text="Composer reads your idea and finds the market" />
-              <Step done={phase === "testing"} active={phase === "writing"} text="Composer writes the buy and sell rules" />
-              <Step done={false} active={phase === "testing"} text={`Replaying the last ${days} days of real prices`} />
-            </ul>
-          </div>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit(prompt);
-            }}
-            className="mt-6 flex items-end gap-2 rounded-[16px] bg-white/85 p-2 pl-4 text-left shadow-[var(--agx-shadow-soft)] ring-[var(--agx-ink)]/15 focus-within:ring-1"
-          >
-            <textarea
-              autoFocus
-              rows={2}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submit(prompt);
-                }
-              }}
-              placeholder="e.g. Buy SOL when it dips 10%, sell at +20%"
-              className="min-h-[52px] flex-1 resize-none bg-transparent py-2 text-[15px] text-[var(--agx-ink)] outline-none placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
-            />
-            <button type="submit" disabled={!prompt.trim()} aria-label="Build" className="agx-pill-dark flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]">
-              <ArrowUp className="h-[18px] w-[18px]" />
-            </button>
-          </form>
-        )}
-        {props.error && <p className="mt-3 text-[13px] text-[var(--agx-negative)]">{props.error}</p>}
-        {!busy && (
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {IDEAS.map((idea) => (
-              <button
-                key={idea}
-                type="button"
-                onClick={() => submit(idea)}
-                className="rounded-full bg-white/55 px-3 py-1.5 text-[12.5px] text-[var(--agx-ink-2)] transition-colors hover:bg-white hover:text-[var(--agx-ink)]"
-              >
-                {idea}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <IdeaPrompt days={days} phase={phase} error={props.error} onBuild={props.onBuild} />
 
       {/* All strategies, aggregated */}
       <section className="mt-12">
@@ -319,4 +252,78 @@ function Step({ done, active, text }: { done: boolean; active: boolean; text: st
 
 function toMs(at: string | number): number {
   return typeof at === "number" ? at : Date.parse(at);
+}
+
+/** The describe-an-idea box: on Home, and on a blank strategy in the Composer. */
+export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: string | null; onBuild: (prompt: string) => void; title?: string; sub?: string }) {
+  const { phase, days } = props;
+  const [prompt, setPrompt] = useState("");
+  const [sent, setSent] = useState("");
+  const busy = phase !== "idle";
+  const submit = (value: string) => {
+    const t = value.trim();
+    if (!t || busy) return;
+    setSent(t);
+    props.onBuild(t);
+  };
+  return (
+      <div className="mx-auto max-w-[760px] pt-[6vh] text-center">
+        <h1 className="text-[34px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[40px]">{props.title ?? "Describe a trade idea."}</h1>
+        <p className="mx-auto mt-2 max-w-[640px] text-[14.5px] leading-relaxed text-[var(--agx-ink-2)]">
+          {props.sub ?? "Composer turns it into rules you can read, replays them on real prices from sandboxed threads, and runs them on paper behind the Door."}
+        </p>
+        {busy ? (
+          <div className="mt-6 rounded-[16px] bg-white/80 p-4 text-left shadow-[var(--agx-shadow-soft)]">
+            <p className="rounded-[10px] bg-black/[0.04] px-3 py-2 text-[14px] text-[var(--agx-ink)]">{sent}</p>
+            <ul className="mt-3 space-y-2 px-1">
+              <Step done={phase === "testing"} active={phase === "writing"} text="Composer reads your idea and finds the market" />
+              <Step done={phase === "testing"} active={phase === "writing"} text="Composer writes the buy and sell rules" />
+              <Step done={false} active={phase === "testing"} text={`Replaying the last ${days} days of real prices`} />
+            </ul>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit(prompt);
+            }}
+            className="mt-6 flex items-end gap-2 rounded-[16px] bg-white/85 p-2 pl-4 text-left shadow-[var(--agx-shadow-soft)] ring-[var(--agx-ink)]/15 focus-within:ring-1"
+          >
+            <textarea
+              autoFocus
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submit(prompt);
+                }
+              }}
+              placeholder="e.g. Buy SOL when it dips 10%, sell at +20%"
+              className="min-h-[52px] flex-1 resize-none bg-transparent py-2 text-[15px] text-[var(--agx-ink)] outline-none placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+            />
+            <button type="submit" disabled={!prompt.trim()} aria-label="Build" className="agx-pill-dark flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]">
+              <ArrowUp className="h-[18px] w-[18px]" />
+            </button>
+          </form>
+        )}
+        {props.error && <p className="mt-3 text-[13px] text-[var(--agx-negative)]">{props.error}</p>}
+        {!busy && (
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {IDEAS.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                onClick={() => submit(idea)}
+                className="rounded-full bg-white/55 px-3 py-1.5 text-[12.5px] text-[var(--agx-ink-2)] transition-colors hover:bg-white hover:text-[var(--agx-ink)]"
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+  );
 }
