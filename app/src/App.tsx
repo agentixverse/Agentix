@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Boxes, FolderClock, Home, OctagonX, Plus, Rocket, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
-import { BuildHome, type BuildPhase } from "./components/BuildHome";
+import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
+import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
 import { GuardrailsPage, RuntimePage, ThreadsPage, VersionsPage } from "./components/Pages";
@@ -85,6 +86,46 @@ export function App() {
   );
   const stopped = kills.length > 0;
 
+  // Home: every running and saved strategy, each replayed once on the last 30 days
+  const homeStrategies = useMemo<HomeStrategy[]>(() => {
+    const out: HomeStrategy[] = [];
+    for (const d of active) if (d.strategy) out.push({ key: `dep:${d.id}`, strategy: d.strategy, graph: d.visualGraph, deployment: d });
+    for (const sv of saved) {
+      const twin = out.find((h) => h.strategy.name === sv.strategy.name && !h.saved);
+      if (twin) twin.saved = sv;
+      else out.push({ key: `saved:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv });
+    }
+    return out;
+  }, [active, saved]);
+  // Replays are keyed by strategy name. Each one blocks the host for a while, so only running
+  // strategies replay on their own; saved ones replay when asked, or reuse a Composer replay.
+  const [replays, setReplays] = useState<Record<string, ReplayState>>({});
+  const replayBusy = useRef(false);
+  const [replayAsk, setReplayAsk] = useState<string[]>([]);
+  useEffect(() => {
+    if (!boot || replayBusy.current) return;
+    const todo = homeStrategies.filter((h) => !replays[h.strategy.name] && (h.deployment || replayAsk.includes(h.strategy.name)));
+    if (todo.length === 0) return;
+    replayBusy.current = true;
+    (async () => {
+      for (const h of todo) {
+        const name = h.strategy.name;
+        setReplays((r) => ({ ...r, [name]: { state: "loading" } }));
+        try {
+          const res = await api.backtest({ strategy: h.strategy, days: 30, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10 });
+          const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
+          setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
+        } catch (err) {
+          setReplays((r) => ({ ...r, [name]: { state: "error", error: err instanceof Error ? err.message : "The replay failed", at: Date.now() } }));
+        }
+      }
+      replayBusy.current = false;
+      setReplayAsk((a) => [...a]);
+    })();
+  }, [boot, homeStrategies, replays, replayAsk]);
+
+  const [dismissed, setDismissed] = useState<string[]>([]);
+
   const upsertDeployment = useCallback((dep: Deployment) => {
     setDeployments((prev) => [dep, ...prev.filter((d) => d.id !== dep.id)]);
   }, []);
@@ -100,6 +141,10 @@ export function App() {
       if (seq === testSeq.current) {
         setBacktest(res);
         setBacktestAt(Date.now());
+      }
+      if (horizon === 30) {
+        const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
+        setReplays((r) => ({ ...r, [s.name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
       }
     } catch (err) {
       if (seq === testSeq.current) setBacktestError(err instanceof Error ? err.message : "The replay failed");
@@ -365,6 +410,33 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  const openHome = (h: HomeStrategy) => {
+    if (h.graph) open(h.strategy, h.graph, h.saved ? { saved: h.saved } : {});
+    else say("This strategy has no picture to show in the Composer.", true);
+  };
+  const insights: Insight[] = (() => {
+    const out: Insight[] = [];
+    const now = Date.now();
+    if (stopped) out.push({ key: "kill", title: "The kill switch is on", body: "Nothing will buy until you lift it in Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
+    for (const h of homeStrategies) {
+      const r = replays[h.strategy.name];
+      const name = strategyTitle(h.strategy);
+      if (r?.state === "error") out.push({ key: `err:${h.key}`, title: `${name} can't be replayed`, body: r.error, action: { label: "Open", run: () => openHome(h) } });
+      const d = h.deployment;
+      const started = d?.createdAt ? Number(new Date(d.createdAt)) : undefined;
+      if (d && ["live", "running"].includes(d.status) && (d.fillsCount ?? 0) === 0 && started && now - started > 3_600_000) {
+        const hours = Math.round((now - started) / 3_600_000);
+        out.push({ key: `idle:${h.key}`, title: `${name} hasn't traded yet`, body: `It has run for ${hours} h without its buy rule triggering. A looser number on the "Buy when" card would make it trade more.`, action: { label: "Open", run: () => openHome(h) } });
+      }
+      if (r?.state === "done" && r.hold !== undefined && r.ret < r.hold - 1) {
+        out.push({ key: `trail:${h.key}`, title: `${name} trails holding`, body: `On the last 30 days it made ${r.ret.toFixed(2)}% while just holding made ${r.hold.toFixed(2)}%.`, action: { label: "Open", run: () => openHome(h) } });
+      }
+    }
+    const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the Runtime journal.", action: { label: "Runtime", run: () => setView("runtime") } });
+    return out.filter((i) => !dismissed.includes(i.key));
+  })();
+
   if (bootError) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
@@ -463,12 +535,19 @@ export function App() {
 
         {view === "composer" && (!strategy || !graph) && (
           <BuildHome
-            templates={boot?.templates ?? []}
             days={days}
             phase={buildPhase}
             error={buildError}
+            strategies={homeStrategies}
+            replays={replays}
+            loading={!boot}
+            onReplay={(name) => setReplayAsk((a) => (a.includes(name) ? a : [...a, name]))}
+            orb={orb}
+            threads={boot?.threads ?? []}
+            journal={journal}
             onBuild={handleBuild}
-            onOpenExample={(tpl: StrategyTemplate) => open(tpl.strategy, tpl.visualGraph)}
+            onOpen={openHome}
+            onGo={(v) => setView(v)}
           />
         )}
 
@@ -563,6 +642,8 @@ export function App() {
           />
         )}
       </main>
+
+      <InsightsToast insights={insights} onDismiss={(k) => setDismissed((d) => [...d, k])} />
 
       {showStart && strategy && graph && (
         <StartDialog
