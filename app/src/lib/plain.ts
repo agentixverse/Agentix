@@ -96,7 +96,7 @@ export function journalSentence(entry: JournalEntry): string {
     if (d.to === "listening") return `${what} is listening`;
     return `${what}: ${spaced(String(d.from ?? "?"))} → ${spaced(d.to)}`;
   }
-  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "You" : entry.by ?? "Agent"}: ${d.text}`;
+  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "Your brief" : entry.by ?? "Agent"}: ${d.text}`;
   if (entry.type === "reconcile.baseline") return "The orb's balances were checked against its venue";
   if (entry.summary) return entry.summary;
   const words = entry.type.replace(/[._]/g, " ");

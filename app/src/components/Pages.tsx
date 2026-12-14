@@ -4,126 +4,6 @@ import type { Deployment, JournalEntry, KillSwitch, PaperOrb, ThreadStatus } fro
 import { journalSentence, strategyTitle } from "../lib/plain";
 import { EmptyState, PageTitle, Pill, clockTime, timeAgo, useNow } from "./ui";
 
-/* ───────────────────────── Orbs ───────────────────────── */
-
-/**
- * An orb is one account where money sits, made by one network thread for life.
- * Its money is whatever that thread's venue reports; the strategies trading on it are its lanes.
- */
-export function OrbsPage({
-  orbs,
-  deployments,
-  threads,
-  onOpen,
-  onPause,
-  onResume,
-  onStop,
-}: {
-  orbs: PaperOrb[];
-  deployments: Deployment[];
-  threads: ThreadStatus[];
-  onOpen: (d: Deployment) => void;
-  onPause: (d: Deployment) => void;
-  onResume: (d: Deployment) => void;
-  onStop: (d: Deployment) => void;
-}) {
-  const now = useNow(10_000);
-  return (
-    <div className="agx-enter space-y-6">
-      <PageTitle title="Orbs" sub="Each orb is one account, run by one thread. Its money stays in its venue; strategies trade on it as lanes." />
-      {orbs.length === 0 ? (
-        <EmptyState title="No orbs" body="The host has no orb yet. A network thread makes one when it is installed." />
-      ) : (
-        <div className="grid gap-3 xl:grid-cols-2">
-          {orbs.map((o) => {
-            const lanes = deployments.filter((d) => d.orbId === o.id);
-            const thread = threads.find((t) => t.name === o.thread);
-            const eq = o.statement?.equityUsd;
-            const start = o.startingUsdc;
-            const pnl = eq !== undefined && start ? eq - start : undefined;
-            const positions = o.statement?.positions?.length ?? 0;
-            const orders = (o.statement?.openOrders?.length ?? 0) + (o.statement?.stops?.length ?? 0);
-            const rec = o.reconciliation;
-            const limits = Object.entries(o.policy ?? {});
-            return (
-              <section key={o.id} className="agx-tile rounded-[18px] p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[17px] text-[var(--agx-ink)]">{o.name}</h2>
-                    <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-2)]">
-                      Run by the <b className="font-medium">{o.thread ?? "unknown"}</b> thread
-                      {thread ? (!thread.hosts?.length ? " · simulated prices and fills" : thread.simulated ? " · real prices, simulated fills" : " · real orders") : ""}
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[var(--agx-ink-2)]">{o.status}</span>
-                </div>
-
-                <dl className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-                  <Fact label="Equity" value={eq !== undefined ? `$${eq.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "Not reported"} />
-                  <Fact label="Since start" value={pnl !== undefined ? `${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : "—"} />
-                  <Fact label="Positions" value={String(positions)} />
-                  <Fact label="Resting orders" value={String(orders)} />
-                </dl>
-                <p className="mt-2 text-[11.5px] text-[var(--agx-ink-3)]">
-                  {rec
-                    ? rec.status === "matched"
-                      ? `Matches its venue · checked ${timeAgo(rec.at, now)}`
-                      : rec.status === "mismatch"
-                        ? `Differs from its venue: ${rec.differences.join("; ")}`
-                        : "Its venue could not be reached for a check"
-                    : "Not checked against its venue yet"}
-                </p>
-
-                <h3 className="mt-5 text-[13px] text-[var(--agx-ink-2)]">Lanes · strategies trading here</h3>
-                {lanes.length === 0 ? (
-                  <p className="mt-1 text-[13px] text-[var(--agx-ink-3)]">None. Deploy a strategy and it trades here.</p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-[var(--agx-hairline)]">
-                    {lanes.map((d) => (
-                      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                        <button type="button" onClick={() => onOpen(d)} className="min-w-0 text-left">
-                          <span className="block truncate text-[14px] text-[var(--agx-ink)] hover:underline">{strategyTitle(d.strategy ?? d)}</span>
-                          <span className="text-[12px] text-[var(--agx-ink-3)]">
-                            {stateWords(d.status)} · started {timeAgo(d.createdAt, now)} · {d.fillsCount ?? 0} orders
-                          </span>
-                        </button>
-                        <div className="flex gap-1.5">
-                          {["live", "running"].includes(d.status) && (
-                            <Pill onClick={() => onPause(d)}>
-                              <Pause className="h-3.5 w-3.5" /> Pause
-                            </Pill>
-                          )}
-                          {d.status === "paused" && (
-                            <Pill onClick={() => onResume(d)}>
-                              <Play className="h-3.5 w-3.5" /> Resume
-                            </Pill>
-                          )}
-                          <Pill danger onClick={() => onStop(d)}>
-                            <Square className="h-3 w-3" /> Stop
-                          </Pill>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <h3 className="mt-4 text-[13px] text-[var(--agx-ink-2)]">Its own limits</h3>
-                {limits.length === 0 ? (
-                  <p className="mt-1 text-[13px] text-[var(--agx-ink-3)]">None beyond the sector's.</p>
-                ) : (
-                  <p className="mt-1 text-[13px] text-[var(--agx-ink)]">
-                    {limits.map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ")}
-                  </p>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function stateWords(s: string): string {
   switch (s) {
     case "live":
@@ -229,11 +109,9 @@ export function GuardrailsPage({
   sectorMode,
   policy,
   running,
-  journal,
   onKill,
   onLift,
 }: {
-  journal: JournalEntry[];
   kills: KillSwitch[];
   sectorName?: string;
   sectorMode?: string;
@@ -302,24 +180,6 @@ export function GuardrailsPage({
         )}
       </section>
 
-      <section className="agx-tile rounded-[18px] p-5">
-        <h2 className="text-[17px] text-[var(--agx-ink)]">Journal</h2>
-        <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">Everything that happened in this sector, newest first: kills, Door refusals, missions, checks.</p>
-        {journal.length === 0 ? (
-          <p className="mt-3 text-[13px] text-[var(--agx-ink-2)]">No entries yet.</p>
-        ) : (
-          <ul className="mt-2 max-h-[480px] divide-y divide-[var(--agx-hairline)] overflow-y-auto">
-            {journal.slice(0, 120).map((e) => (
-              <li key={e.seq} className="flex items-start justify-between gap-4 py-2.5">
-                <span className="text-[13px] text-[var(--agx-ink)]">{journalSentence(e)}</span>
-                <span className="shrink-0 text-[12px] tabular-nums text-[var(--agx-ink-3)]" title={clockTime(Number(new Date(e.at)))}>
-                  {timeAgo(e.at, now)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

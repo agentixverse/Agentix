@@ -144,13 +144,6 @@ function Column({
           <button type="button" onClick={() => onOpen(c)} className="min-w-0 text-left">
             <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
           </button>
-          <span
-            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-              live && isLatest ? "bg-[var(--agx-ink)] text-white" : paused ? "bg-[var(--agx-warning-soft)] text-[var(--agx-warning)]" : "bg-black/[0.05] text-[var(--agx-ink-2)]"
-            }`}
-          >
-            {isLatest ? state : `Run #${d?.id} · ${state.toLowerCase()}`}
-          </span>
         </div>
         <p className="mt-0.5 text-[12px] text-[var(--agx-ink-3)]">
           {c.saved
@@ -161,7 +154,7 @@ function Column({
 
         {d && (
           <p className="mt-2 text-[12px] leading-relaxed text-[var(--agx-ink-2)]">
-            {isLatest ? (current ? "This run" : "Last run") : "Earlier run"} #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
+            {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · run #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
             {vWords(d.versionId) ? ` · ${vWords(d.versionId)}` : ""}
             {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
               <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to switch</span>
@@ -213,7 +206,7 @@ function Column({
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {!run ? (
-          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Never deployed, so it has no runs yet. Open it to replay and deploy.</p>
+          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">No runs yet.</p>
         ) : run.feed.length === 0 ? (
           <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">This run wrote nothing yet. Its checks, orders and refusals land here as they happen.</p>
         ) : (

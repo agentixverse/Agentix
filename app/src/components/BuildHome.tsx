@@ -35,7 +35,8 @@ interface BuildHomeProps {
   journal: JournalEntry[];
   onBuild: (prompt: string) => void;
   onOpen: (s: HomeStrategy) => void;
-  onGo: (view: "board" | "orbs" | "threads" | "guards") => void;
+  onChangeDays?: (d: 7 | 30 | 90) => void;
+  onGo: (view: "board" | "orbs" | "threads" | "guards" | "journal") => void;
 }
 
 export function BuildHome(props: BuildHomeProps) {
@@ -59,10 +60,10 @@ export function BuildHome(props: BuildHomeProps) {
 
   return (
     <div className="agx-enter mx-auto max-w-[1080px] pb-10">
-      <IdeaPrompt days={days} phase={phase} error={props.error} onBuild={props.onBuild} />
+      <IdeaPrompt days={days} phase={phase} error={props.error} onBuild={props.onBuild} onChangeDays={props.onChangeDays} />
 
       {/* All strategies, aggregated */}
-      <section className="mt-12">
+      <section className="mt-20">
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <JournalHeatmap journal={props.journal} now={now} />
           <div className="grid gap-3 sm:grid-cols-3">
@@ -95,96 +96,18 @@ export function BuildHome(props: BuildHomeProps) {
               caption="Everything written down"
               value={props.loading ? "…" : `${day.length} entries`}
               spark={day.length > 0 ? hourly : undefined}
-              onClick={() => props.onGo("guards")}
+              onClick={() => props.onGo("journal")}
             />
           </div>
         </div>
 
-        <div className="agx-tile mt-3 rounded-[18px] p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[13px] font-medium text-[var(--agx-ink)]">Your strategies</h2>
-            <button type="button" onClick={() => props.onGo("board")} className="text-[12px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
-              Open the board
-            </button>
-          </div>
-          {props.loading ? (
-            <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">Asking the host…</p>
-          ) : props.strategies.length === 0 ? (
-            <p className="mt-2 text-[13px] text-[var(--agx-ink-2)]">None yet. Describe an idea above; saved and running strategies show up here.</p>
-          ) : (
-            <table className="mt-2 w-full text-left text-[13px]">
-              <thead>
-                <tr className="text-[11px] text-[var(--agx-ink-3)]">
-                  <th className="py-1.5 font-normal">Strategy</th>
-                  <th className="py-1.5 font-normal">State</th>
-                  <th className="py-1.5 text-right font-normal">Orders</th>
-                  <th className="py-1.5 text-right font-normal">Replay 30d</th>
-                  <th className="hidden py-1.5 text-right font-normal sm:table-cell">vs holding</th>
-                  <th className="py-1.5" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--agx-hairline)]">
-                {props.strategies.map((s) => {
-                  const r = props.replays[s.strategy.name];
-                  return (
-                    <tr key={s.key} className="cursor-pointer hover:bg-black/[0.02]" onClick={() => props.onOpen(s)}>
-                      <td className="py-2.5 pr-3 text-[var(--agx-ink)]">{strategyTitle(s.strategy)}</td>
-                      <td className="py-2.5 text-[var(--agx-ink-2)]">{stateWords(s, now)}</td>
-                      <td className="py-2.5 text-right tabular-nums text-[var(--agx-ink-2)]">{s.deployment ? s.deployment.fillsCount ?? 0 : "—"}</td>
-                      <td className="py-2.5 text-right tabular-nums">
-                        {!r ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              props.onReplay(s.strategy.name);
-                            }}
-                            className="text-[12px] text-[var(--agx-ink-2)] underline decoration-[var(--agx-hairline-strong)] underline-offset-2 hover:text-[var(--agx-ink)]"
-                          >
-                            Replay
-                          </button>
-                        ) : r.state === "loading" ? (
-                          <span className="text-[var(--agx-ink-3)]">Replaying…</span>
-                        ) : r.state === "error" ? (
-                          <span className="text-[var(--agx-negative)]" title={r.error}>
-                            Can't replay
-                          </span>
-                        ) : (
-                          <span style={{ color: r.ret > 0.005 ? "var(--agx-positive)" : r.ret < -0.005 ? "var(--agx-negative)" : "var(--agx-ink)" }}>{formatPct(r.ret)}</span>
-                        )}
-                      </td>
-                      <td className="hidden py-2.5 text-right tabular-nums text-[var(--agx-ink-2)] sm:table-cell">
-                        {r?.state === "done" && r.hold !== undefined ? formatPct(r.ret - r.hold, true, 1) : "—"}
-                      </td>
-                      <td className="py-2.5 pl-2 text-right">
-                        <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-[var(--agx-ink-3)]" />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
       </section>
     </div>
   );
 }
 
-function stateWords(s: HomeStrategy, now: number): string {
-  const d = s.deployment;
-  if (d) {
-    if (d.status === "live" || d.status === "running") return `Running · ${timeAgo(d.createdAt, now).replace(" ago", "")}`;
-    if (d.status === "paused") return "Paused";
-    if (d.status === "awaiting_approval") return "Waiting for approval";
-    if (d.status === "winding_down") return "Stopping";
-  }
-  return s.saved ? `Saved v${s.saved.versionId}` : "Draft";
-}
-
 const LEMON = ["var(--agx-lemon-0)", "var(--agx-lemon-1)", "var(--agx-lemon-2)", "var(--agx-lemon-3)", "var(--agx-lemon-4)"];
 
-/** Journal entries across all strategies, one cell per hour for the last 3 days. */
 function JournalHeatmap({ journal, now }: { journal: JournalEntry[]; now: number }) {
   const COLS = 12;
   const CELLS = 72;
@@ -255,7 +178,7 @@ function toMs(at: string | number): number {
 }
 
 /** The describe-an-idea box: on Home, and on a blank strategy in the Composer. */
-export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: string | null; onBuild: (prompt: string) => void; title?: string; sub?: string }) {
+export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: string | null; onBuild: (prompt: string) => void; onChangeDays?: (d: 7 | 30 | 90) => void; title?: string; sub?: string }) {
   const { phase, days } = props;
   const [prompt, setPrompt] = useState("");
   const [sent, setSent] = useState("");
@@ -273,7 +196,7 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
           {props.sub ?? "Composer turns it into rules you can read, replays them on real prices from sandboxed threads, and runs them on paper behind the Door."}
         </p>
         {busy ? (
-          <div className="mt-6 rounded-[16px] bg-white/80 p-4 text-left shadow-[var(--agx-shadow-soft)]">
+          <div className="mt-8 rounded-[20px] border border-black/[0.07] bg-white/90 p-4 text-left">
             <p className="rounded-[10px] bg-black/[0.04] px-3 py-2 text-[14px] text-[var(--agx-ink)]">{sent}</p>
             <ul className="mt-3 space-y-2 px-1">
               <Step done={phase === "testing"} active={phase === "writing"} text="Composer reads your idea and finds the market" />
@@ -287,7 +210,7 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
               e.preventDefault();
               submit(prompt);
             }}
-            className="mt-6 flex items-end gap-2 rounded-[16px] bg-white/85 p-2 pl-4 text-left shadow-[var(--agx-shadow-soft)] ring-[var(--agx-ink)]/15 focus-within:ring-1"
+            className="mt-8 rounded-[20px] border border-black/[0.07] bg-white/90 px-4 pb-2.5 pt-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.12)] transition-[border-color,box-shadow] focus-within:border-black/[0.14]"
           >
             <textarea
               autoFocus
@@ -300,17 +223,39 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
                   submit(prompt);
                 }
               }}
-              placeholder="e.g. Buy SOL when it dips 10%, sell at +20%"
-              className="min-h-[52px] flex-1 resize-none bg-transparent py-2 text-[15px] text-[var(--agx-ink)] outline-none placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+              placeholder="Buy SOL when it dips 10%, sell at +20%…"
+              className="block min-h-[48px] w-full resize-none bg-transparent px-0.5 text-[15px] leading-[1.5] text-[var(--agx-ink)] outline-none placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+              style={{ outline: "none", boxShadow: "none" }}
             />
-            <button type="submit" disabled={!prompt.trim()} aria-label="Build" className="agx-pill-dark flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]">
-              <ArrowUp className="h-[18px] w-[18px]" />
-            </button>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              {props.onChangeDays ? (
+                <button
+                  type="button"
+                  onClick={() => props.onChangeDays!(days === 7 ? 30 : days === 30 ? 90 : 7)}
+                  title="How far back Composer replays the idea. Click to change."
+                  className="h-7 rounded-[8px] px-2 text-[12.5px] text-[var(--agx-ink-2)] transition-colors hover:bg-black/[0.05] hover:text-[var(--agx-ink)]"
+                >
+                  Replay {days} days
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="submit"
+                disabled={!prompt.trim()}
+                aria-label="Build"
+                className={`flex h-8 w-8 items-center justify-center rounded-[9px] transition-[background-color,transform] duration-150 active:scale-[0.94] ${
+                  prompt.trim() ? "bg-[var(--agx-ink)] text-white" : "bg-black/[0.16] text-white"
+                }`}
+              >
+                <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+              </button>
+            </div>
           </form>
         )}
         {props.error && <p className="mt-3 text-[13px] text-[var(--agx-negative)]">{props.error}</p>}
         {!busy && (
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
             {IDEAS.map((idea) => (
               <button
                 key={idea}

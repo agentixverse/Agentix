@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
 import { BuildHome, IdeaPrompt, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
-import { GuardrailsPage, OrbsPage, ThreadsPage } from "./components/Pages";
+import { GuardrailsPage, ThreadsPage } from "./components/Pages";
+import { JournalPage } from "./components/JournalPage";
+import { OrbsPage } from "./components/OrbsPage";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
@@ -29,10 +31,17 @@ import type {
   VisualGraph,
 } from "./types";
 
-type View = "home" | "composer" | "board" | "orbs" | "threads" | "guards";
+type View = "home" | "composer" | "board" | "orbs" | "journal" | "threads" | "guards";
 type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
 
 const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
+
+/** "Paper sector", or "Desk · paper sector" when the name and mode differ. */
+function sectorWords(name: string | undefined, mode: string | undefined): string {
+  const m = (mode ?? "paper").toLowerCase();
+  if (!name || name.toLowerCase() === m) return `${m[0]!.toUpperCase()}${m.slice(1)} sector`;
+  return `${name} · ${m} sector`;
+}
 
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
@@ -75,6 +84,8 @@ export function App() {
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   // Which deployment each mission belongs to, so the journal can be split per strategy
   const [missionDep, setMissionDep] = useState<Record<string, string>>({});
+  const [journalMore, setJournalMore] = useState<number | undefined>(undefined);
+  const [journalLoadingMore, setJournalLoadingMore] = useState(false);
   const [askingName, setAskingName] = useState<string | null>(null);
 
   // Overlays
@@ -180,6 +191,7 @@ export function App() {
     try {
       const res = await api.journal(200);
       setJournal(res.entries ?? []);
+      setJournalMore(res.hasMore ? res.nextBefore : undefined);
       setMissionDep((m) => {
         const next = { ...m };
         for (const x of res.missions ?? []) next[String(x.id)] = String(x.deployment_id);
@@ -189,6 +201,25 @@ export function App() {
       /* the journal page says when it is empty */
     }
   }, []);
+
+  const loadOlderJournal = async () => {
+    if (!journalMore || journalLoadingMore) return;
+    setJournalLoadingMore(true);
+    try {
+      const res = await api.journal(200, journalMore);
+      setJournal((prev) => [...prev, ...(res.entries ?? []).filter((e) => !prev.some((x) => x.seq === e.seq))]);
+      setMissionDep((m) => {
+        const next = { ...m };
+        for (const x of res.missions ?? []) next[String(x.id)] = String(x.deployment_id);
+        return next;
+      });
+      setJournalMore(res.hasMore ? res.nextBefore : undefined);
+    } catch (err) {
+      say(err instanceof Error ? err.message : "Could not load older entries", true);
+    } finally {
+      setJournalLoadingMore(false);
+    }
+  };
 
   const refreshBoot = useCallback(async () => {
     const data = await api.bootstrap();
@@ -477,7 +508,7 @@ export function App() {
       }
     }
     const refused = journal.filter((e) => now - Number(new Date(e.at)) < 86_400_000 && /refus/i.test(`${e.type} ${e.summary ?? ""}`)).length;
-    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the journal under Guardrails.", action: { label: "Guardrails", run: () => setView("guards") } });
+    if (refused > 0) out.push({ key: `refused:${refused}`, title: `The Door refused ${refused} ${refused === 1 ? "order" : "orders"} today`, body: "Each refusal and its reason is in the Journal.", action: { label: "Journal", run: () => setView("journal") } });
     return out.filter((i) => !dismissed.includes(i.key));
   })();
 
@@ -500,6 +531,7 @@ export function App() {
     { id: "home", label: "Home", Icon: Home },
     { id: "board", label: "Strategies", Icon: Columns3, count: active.length || undefined },
     { id: "orbs", label: "Orbs", Icon: Orbit },
+    { id: "journal", label: "Journal", Icon: BookOpen },
     { id: "threads", label: "Threads", Icon: Boxes },
     { id: "guards", label: "Guardrails", Icon: ShieldAlert, alert: stopped },
   ];
@@ -553,7 +585,35 @@ export function App() {
         </button>
       </nav>
 
-      <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-5 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-7">
+      <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
+        {/* Top bar: where you are, what is live, and the way back to the open strategy */}
+        <header className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-[14px] font-medium tracking-[-0.01em] text-[var(--agx-ink)]">Agentix</span>
+            <span className="text-[var(--agx-ink-3)]">/</span>
+            <span className="truncate text-[var(--agx-ink-2)]">{boot ? sectorWords(boot.sector?.name, boot.status?.mode) : "Connecting…"}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {strategy && graph && view !== "composer" && (
+              <button type="button" onClick={() => setView("composer")} className="h-8 max-w-[220px] truncate rounded-[9px] px-2.5 text-[var(--agx-ink)] hover:bg-white/70" title="Back to the strategy you have open">
+                Open: {strategyTitle(strategy)} ›
+              </button>
+            )}
+            <button type="button" onClick={() => setView("board")} className="h-8 rounded-[9px] px-2.5 tabular-nums text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
+              {active.length} running
+            </button>
+            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "The host is streaming updates" : "Lost the host's update stream; trying again"}>
+              {connected ? "Live" : "Reconnecting…"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setView("guards")}
+              className={`h-8 rounded-[9px] px-2.5 font-medium ${stopped ? "bg-[var(--agx-negative-soft)] text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-negative)]"}`}
+            >
+              {stopped ? "Kill switch on" : "Kill switch"}
+            </button>
+          </div>
+        </header>
         {stopped && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-negative-soft)] px-3.5 py-2 text-[13px] text-[var(--agx-negative)]">
             <span className="inline-flex items-center gap-2">
@@ -612,6 +672,7 @@ export function App() {
             onBuild={handleBuild}
             onOpen={openHome}
             onGo={(v) => setView(v)}
+            onChangeDays={setDays}
           />
         )}
 
@@ -691,6 +752,19 @@ export function App() {
             orbs={orbs}
             deployments={active}
             threads={boot?.threads ?? []}
+            onCreate={async (o) => {
+              const res = await api.createOrb({ ...o, fresh: true });
+              setOrbs((prev) => [...prev.filter((x) => x.id !== res.orb.id), res.orb]);
+              say(`${res.orb.name} is open with ${o.startingUsdc.toLocaleString("en-US")} paper USDC.`);
+            }}
+            onReconcile={async (o) => {
+              try {
+                const res = await api.reconcileOrb(o.id);
+                if (res.orb) setOrbs((prev) => prev.map((x) => (x.id === res.orb!.id ? res.orb! : x)));
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not check the orb", true);
+              }
+            }}
             onOpen={(d) => {
               const sv = saved.find((x) => x.id === d.strategyId);
               if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
@@ -699,6 +773,20 @@ export function App() {
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
             onStop={confirmStop}
+          />
+        )}
+
+        {view === "journal" && (
+          <JournalPage
+            entries={journal}
+            strategyOf={(e) => {
+              const dep = e.missionId ? missionDep[e.missionId] : undefined;
+              const d = dep ? deployments.find((x) => String(x.id) === dep) : undefined;
+              return d ? strategyTitle(d.strategy ?? d) : undefined;
+            }}
+            hasMore={journalMore !== undefined}
+            loadingMore={journalLoadingMore}
+            onLoadMore={loadOlderJournal}
           />
         )}
 
@@ -711,7 +799,6 @@ export function App() {
             sectorMode={boot?.status?.mode}
             policy={boot?.sector?.policy}
             running={active.length}
-            journal={journal}
             onKill={pullKill}
             onLift={liftKill}
           />
