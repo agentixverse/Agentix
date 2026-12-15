@@ -139,16 +139,13 @@ export function StrategyView(props: StrategyViewProps) {
       <div ref={titleRef} className="relative z-[1]">
         <PageTitle
           title={
-            deployment ? (
-              <span title={graph.directions || strategy.directions}>{strategyTitle(strategy)}</span>
-            ) : (
-              <InlineEdit value={strategyTitle(strategy)} label="Strategy name" onCommit={(t) => props.onEdit({ ...strategy, name: slugName(t) })} />
-            )
+            // editable while it runs too: a change saves a new version; the running copy keeps its rules until redeployed
+            <InlineEdit value={strategyTitle(strategy)} label="Strategy name" onCommit={(t) => props.onEdit({ ...strategy, name: slugName(t) })} />
           }
           sub={
             <span className="block">
               <span className="flex flex-wrap items-center gap-x-1.5">
-                <TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />
+                <TitleStats stats={props.stats} now={now} save={<SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} />} />
                 <NotReady check={props.check} strategy={strategy} />
               </span>
             </span>
@@ -325,7 +322,7 @@ export function StrategyView(props: StrategyViewProps) {
                     onStep={(id) => select(id)}
                   />
                 ) : (
-                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable={!deployment} onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} onDownload={props.onDownload} />
+                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} onDownload={props.onDownload} />
                 ))}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>
