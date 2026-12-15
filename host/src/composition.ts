@@ -1702,6 +1702,9 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
     const { pair, interval, orbThread, baseSymbol } = parseStrategyPairAndInterval(input.strategy);
     const warnings: string[] = [];
+    // where a replay's time goes (pool lookup, bars, the replay, the sweep), one line in the host log per replay
+    const t0 = Date.now();
+    const took: Record<string, number> = {};
     let poolInfo: PoolResolution | null = null;
 
     if (orbThread === "coingecko") {
@@ -1713,10 +1716,12 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       }
     }
 
+    took.pool_ms = Date.now() - t0;
     if (poolInfo && poolInfo.assets.some((asset, index) => asset !== pair[index])) {
       throw new Refusal(409, "The pool and strategy assets differ. Rebuild this idea before replaying it.");
     }
     const { bars, instrument } = await fetchBarsViaWorkerd(orbThread, pair, interval, days);
+    took.bars_ms = Date.now() - t0 - took.pool_ms;
     if (!instrument || !bars.length) throw new Refusal(422, `No closed ${interval} bars for ${baseSymbol}. Try another window.`);
     if (bars.length * intervalMs(interval) < days * DAY_MS * 0.98) warnings.push(`Partial history: ${bars.length} closed ${interval} bars in the ${days}-day window.`);
     if (orbThread === "paper-net") warnings.push("Synthetic prices from paper-net. Not historical market data.");
@@ -1748,6 +1753,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       baseSymbol === "SOL" ? bars.map(bar => ({ time: bar[0] + intervalMs(interval), price: bar[4] })) : fetchBenchmarkViaWorkerd(days),
     ]);
 
+    took.replay_ms = Date.now() - t0 - took.pool_ms - took.bars_ms;
     const mainReport = reports[0]!;
     const mainStats = summarizeReplayReport(mainReport, capitalUsdc, instrument, bars);
 
@@ -1884,6 +1890,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       );
       sweepRows.push(...sweepResults);
     }
+    took.sweep_ms = Date.now() - t0 - took.pool_ms - took.bars_ms - took.replay_ms;
+    log("replay.timing", { thread: orbThread, days, bars: bars.length, sweep_rows: sweepRows.length, ...took });
 
     const firstPrice = bars[0]?.[4];
     const lastPrice = bars[bars.length - 1]?.[4];
@@ -1896,9 +1904,10 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         poolAddress: poolInfo?.pool_address,
         name: poolInfo?.display ?? instrument.display,
         baseSymbol,
-        quoteSymbol: "USDC",
+        quoteSymbol: String(poolInfo?.display ?? instrument.display ?? "").split("/")[1]?.trim() || undefined,
         dex: poolInfo?.dex ?? orbThread,
-        network: orbThread === "paper-net" ? "paper" : "solana",
+        // coingecko resolves Solana pools only; anything else says nothing rather than guess
+        network: orbThread === "paper-net" ? "paper" : poolInfo ? "solana" : undefined,
         priceUsd: lastPrice ?? poolInfo?.price_usd,
         latestPrice: lastPrice ?? poolInfo?.price_usd,
         priceChangePct,

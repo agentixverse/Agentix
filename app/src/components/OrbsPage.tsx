@@ -443,7 +443,7 @@ function NewOrbForm({
   onDone: () => void;
 }) {
   const [name, setName] = useState("");
-  const [thread, setThread] = useState(threads[0]?.name ?? "coingecko");
+  const [thread, setThread] = useState(threads[0]?.name ?? "");
   const [capital, setCapital] = useState("10000");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -493,7 +493,7 @@ function NewOrbForm({
           <span className="mb-1 block text-[11.5px] text-[var(--agx-ink-3)]">Starting USDC</span>
           <input type="number" min={100} step={500} value={capital} onChange={(e) => setCapital(e.target.value)} className={`${field} tabular-nums`} />
         </label>
-        <button type="submit" disabled={busy} className="agx-pill-dark inline-flex h-10 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-medium">
+        <button type="submit" disabled={busy || !thread} className="agx-pill-dark inline-flex h-10 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-medium">
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Create orb
         </button>

@@ -18,7 +18,7 @@ export function signalOf(graph: VisualGraph | null | undefined): SignalNodeData 
 
 export function baseSymbolOf(graph: VisualGraph | null | undefined): string {
   const label = signalOf(graph)?.pairLabel;
-  return label?.split("/")[0]?.trim() || "SOL";
+  return label?.split("/")[0]?.trim() || "the asset";
 }
 
 /** Fields stored in milliseconds are shown and edited in hours. */

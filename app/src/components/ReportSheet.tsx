@@ -78,7 +78,7 @@ export function ReportSheet({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-6 py-4">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--agx-ink-3)]">
-              Replay report · {backtest?.pool?.name ?? "Solana"} ({backtest?.pool?.source ?? "CoinGecko"})
+              Replay report{backtest?.pool?.name ? ` · ${backtest.pool.name}` : ""}{backtest?.pool?.source ? ` (${backtest.pool.source})` : ""}
             </div>
             <h2 className="mt-0.5 text-[21px] font-normal tracking-[-0.025em] text-[var(--agx-ink)]">
               Full replay report
@@ -149,7 +149,7 @@ export function ReportSheet({
                 ))}
               </div>
 
-              {/* Tufte Equity vs SOL Benchmark Chart */}
+              {/* the strategy against just holding the benchmark the replay names */}
               <div className="rounded-[14px] bg-white/80 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -157,7 +157,7 @@ export function ReportSheet({
                       Strategy return vs just holding
                     </div>
                     <div className="text-[11.5px] text-[var(--agx-ink-3)]">
-                      {backtest.bars.length} closed candles · solid obsidian = strategy · dashed warm grey = SOL/USD
+                      {backtest.bars.length} closed candles
                     </div>
                   </div>
                   <div className="flex items-center gap-4 text-[11.5px] text-[var(--agx-ink-2)]">
@@ -165,7 +165,7 @@ export function ReportSheet({
                       <span className="h-0.5 w-4 bg-[#191718]" /> Strategy
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="h-0.5 w-4 border-t border-dashed border-[#8a8486]" /> SOL/USD
+                      <span className="h-0.5 w-4 border-t border-dashed border-[#8a8486]" /> Holding {backtest.benchmark?.symbol ?? "the asset"}
                     </span>
                   </div>
                 </div>

@@ -123,7 +123,7 @@ export function ActivityHeatmap({
             {bars.length > 0
               ? `${pairLabel} · ${bars.length} real candles · ${fills.length} order${fills.length === 1 ? "" : "s"} filled`
               : loading
-                ? "Replaying real candles from the coingecko thread…"
+                ? "Replaying real candles…"
                 : "No candles came back"}
           </p>
         </div>

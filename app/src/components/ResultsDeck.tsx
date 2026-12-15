@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import type { BacktestFill, BacktestResponse, TradeExplanation } from "../types";
-import { formatPct, formatPrice, formatShortDate } from "../utils/format";
+import { formatPct, formatPrice, formatShortDate, formatUsd } from "../utils/format";
 import { clockTime } from "./ui";
 
 interface ResultsDeckProps {
@@ -28,12 +28,14 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
   }
   const s = backtest.summary;
   const hold = s.benchmarkReturnPct ?? backtest.benchmark?.totalReturnPct;
+  // what "just holding" holds: the benchmark the replay names (the pair's base, or SOL when the host had to use it)
+  const held = backtest.benchmark?.symbol ?? base;
   const chart = backtest.equityCurve.map((p) => ({ at: p.at, strategy: p.returnPct, hold: p.benchmarkReturnPct }));
   const closed = s.roundTrips ?? 0;
   return (
     <div className={`transition-opacity ${loading ? "opacity-55" : ""}`}>
       <p className="text-[12px] leading-relaxed text-[var(--agx-ink-3)]">
-        {backtest.bars.length} real candles up to {clockTime(backtest.bars.at(-1)?.at)} · $10,000 paper · fees included
+        {backtest.bars.length} real candles up to {clockTime(backtest.bars.at(-1)?.at)} · {formatUsd(s.startingCapitalUsd)} paper · fees included
       </p>
       <div className="mt-3 flex items-end gap-5">
         <div>
@@ -44,7 +46,7 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
         </div>
         {hold !== undefined && (
           <div className="pb-0.5">
-            <div className="text-[12px] text-[var(--agx-ink-3)]">Holding {base}</div>
+            <div className="text-[12px] text-[var(--agx-ink-3)]">Holding {held}</div>
             <div className="text-[16px] leading-none tabular-nums text-[var(--agx-ink-2)]">{formatPct(hold)}</div>
           </div>
         )}
@@ -64,7 +66,7 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
               <Tooltip
                 contentStyle={{ borderRadius: 10, border: "none", fontSize: 12, boxShadow: "var(--agx-shadow-soft)" }}
                 labelFormatter={(v) => formatShortDate(Number(v))}
-                formatter={(v, name) => [formatPct(Number(v)), name === "strategy" ? "Strategy" : `Hold ${base}`]}
+                formatter={(v, name) => [formatPct(Number(v)), name === "strategy" ? "Strategy" : `Hold ${held}`]}
               />
               <Line type="monotone" dataKey="hold" stroke="rgba(25,23,24,0.3)" strokeDasharray="3 3" dot={false} strokeWidth={1} isAnimationActive={false} />
               <Area type="monotone" dataKey="strategy" stroke="#191718" fill="url(#agx-eq)" strokeWidth={1.4} dot={false} isAnimationActive={false} />
