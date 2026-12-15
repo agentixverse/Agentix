@@ -924,6 +924,7 @@ export function App() {
             sectorMode={boot?.status?.mode}
             policy={boot?.sector?.policy}
             running={active.length}
+            journal={journal}
             onKill={pullKill}
             onLift={liftKill}
           />
