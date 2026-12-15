@@ -36,10 +36,10 @@ export function useSpotFrame(spot: React.RefObject<HTMLElement | null>, deps: un
   return frame;
 }
 
-/** Keep the zoom buttons where they sat in the spot's bottom-left corner. */
+/** Zoom buttons sit flush with the spot's left edge, in its bottom-left corner. */
 export function controlsStyle(frame: Frame | null | undefined): React.CSSProperties | undefined {
   if (!frame) return undefined;
-  return { margin: 0, left: frame.left + 15, bottom: frame.bottom + 15 };
+  return { margin: 0, left: frame.left, bottom: frame.bottom + 16 };
 }
 
 type Rect = { x: number; y: number; width: number; height: number };

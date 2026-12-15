@@ -68,7 +68,8 @@ export function PageTitle({ title, sub, right }: { title: React.ReactNode; sub?:
           {sub && <div className="mt-0.5 text-[13.5px] text-[var(--agx-ink-2)]">{sub}</div>}
         </div>
       </div>
-      {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
+      {/* centred on the title's own line (28px / 34px type at 1.25 line height), not on the whole block */}
+      {right && <div className="flex min-h-[35px] flex-wrap items-center gap-2 sm:min-h-[42.5px]">{right}</div>}
     </header>
   );
 }

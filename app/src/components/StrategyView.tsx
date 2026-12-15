@@ -129,7 +129,7 @@ export function StrategyView(props: StrategyViewProps) {
               <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
             )}
           </div>
-          <div className="absolute left-3 top-3 z-10">
+          <div className="absolute left-0 top-0 z-10">
             <Segmented value={canvas} options={["tree", "summary"] as ("tree" | "summary")[]} labels={{ tree: "Full tree", summary: "Summary" }} onChange={setCanvas} />
           </div>
           <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
