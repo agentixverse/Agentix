@@ -186,7 +186,6 @@ function Column({
   }, [run?.deployment.id]);
   const shownMissions = new Set(shown.map((e) => e.missionId)).size;
   const activeDays = useMemo(() => [...new Set((run?.feed ?? []).map((e) => day0(ms(e.at))))].map((t) => new Date(t)), [run]);
-  const missionStart = latestMission ? ms(run?.feed.filter((e) => e.missionId === latestMission).at(-1)?.at) : 0;
   const shortDay = (t: Date) => t.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const viewLabel = range?.from
     ? range.to && day0(range.to) !== day0(range.from)
@@ -225,8 +224,17 @@ function Column({
           </div>
           <div className="agx-col-strip mt-1.5 grid border-y px-4 py-1 text-[12px]">
             <p className={`agx-swap col-start-1 row-start-1 -translate-y-[7px] truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
-              {c.saved ? `Rules v${c.saved.versionCount ?? 1} · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : "Not saved"}
-              {c.runs.length > 0 ? ` · ${c.runs.length} ${c.runs.length === 1 ? "run" : "runs"}` : ""}
+              {/* one line for where the strategy stands; scrolled, it swaps for the run's counts */}
+              {d ? (
+                <>
+                  <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span> · created {timeAgo(d.createdAt, now)}
+                </>
+              ) : (
+                <>Never deployed</>
+              )}
+              {c.saved ? ` · Rules v${c.saved.versionCount ?? 1}` : " · Not saved"}
+              {d ? "" : c.saved ? ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : ""}
+              {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
             </p>
             <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
               <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
@@ -235,17 +243,12 @@ function Column({
           </div>
         </div>
 
-        <div ref={detailsRef} className="border-b border-[var(--agx-hairline)] px-4 pb-3">
-          {d && (
-            <p className="text-[12px] leading-relaxed text-[var(--agx-ink-2)]">
-              {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · created {timeAgo(d.createdAt, now)}
-              {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
-                <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to use it</span>
-              ) : null}
-            </p>
+        <div ref={detailsRef} className="border-b border-[var(--agx-hairline)] px-4 pb-3 pt-1.5">
+          {d && current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow && (
+            <p className="mb-3 text-[12px] leading-relaxed text-[var(--agx-warning)]">Rules v{c.saved?.versionCount} is newer than what runs here. Deploy again to use it.</p>
           )}
 
-          <dl className={`grid grid-cols-3 gap-1.5 ${d ? "mt-3" : ""}`}>
+          <dl className="grid grid-cols-3 gap-1.5">
             <Stat label="Orders" value={d ? String(d.fillsCount ?? 0) : "—"} />
             <Stat label="Missions" value={d ? String(missions) : "—"} />
             <Stat
@@ -300,18 +303,16 @@ function Column({
                   type="button"
                   onClick={() => setPicking((v) => !v)}
                   aria-expanded={picking}
-                  className="agx-pill inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] text-[var(--agx-ink)]"
+                  className="inline-flex items-center gap-1.5 rounded-[4px] text-[12px] text-[var(--agx-ink)] hover:underline hover:underline-offset-4"
                 >
                   <CalendarDays className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" />
                   {viewLabel}
                 </button>
-                <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">
-                  {range?.from
-                    ? `${shownMissions} ${shownMissions === 1 ? "mission" : "missions"}`
-                    : missionStart
-                      ? `started ${timeAgo(missionStart, now)}`
-                      : ""}
-                </span>
+                {range?.from && (
+                  <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">
+                    {shownMissions} {shownMissions === 1 ? "mission" : "missions"}
+                  </span>
+                )}
               </div>
               {shown.length === 0 ? (
                 <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
@@ -413,13 +414,6 @@ function dayLabel(at: number, now: number): string {
 
 const hm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function lasted(msDiff: number): string {
-  const m = Math.max(1, Math.round(msDiff / 60_000));
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-}
-
 /**
  * A run's journal, one block per mission, newest mission first. The header says which mission it is
  * and whether it is still running or done (and how long it ran); inside, what happened reads top to bottom.
@@ -433,7 +427,7 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
     else missions.push({ id, items: [e] });
   }
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {missions.map(({ id, items }) => {
         const steps = [...items].sort((x, y) => x.seq - y.seq);
         const started = steps.find((e) => e.type === "mission.started");
@@ -443,30 +437,29 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
         const end = closed ? ms(closed.at) : undefined;
         const sameDay = end !== undefined && new Date(end).toDateString() === new Date(start).toDateString();
         const isRunning = end === undefined && id === open?.id;
-        const status = end !== undefined ? `Done · ran ${lasted(end - start)}` : isRunning ? `${open!.word} · ${lasted(now - start)}` : "Did not finish";
+        const status = end !== undefined ? "" : isRunning ? open!.word : "Did not finish";
         return (
-          <section key={id} aria-label={`Mission ${id}`}>
-            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5">
+          // With several missions, each gets its own line in the left margin, from its name to its last entry
+          <section
+            key={id}
+            aria-label={`Mission ${id}`}
+            className={missions.length > 1 ? "relative before:absolute before:-left-1.5 before:bottom-0.5 before:top-2.5 before:w-px before:bg-[var(--agx-hairline-strong)]" : undefined}
+          >
+            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
                 <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
                   {dayLabel(start, now)}
-                  {end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}
+                  {end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : isRunning ? " → now" : ""}
                 </p>
               </div>
-              <span className={`shrink-0 pt-px text-[11.5px] tabular-nums ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>{status}</span>
+              {status && <span className={`shrink-0 pt-px text-[11.5px] ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>{status}</span>}
             </header>
-            {/* With several missions, a line in the left margin ties each one's entries together; one mission needs none */}
-            <ol className={`relative mt-2 space-y-3 ${missions.length > 1 ? "before:absolute before:-left-1.5 before:bottom-1 before:top-1 before:w-px before:bg-[var(--agx-hairline-strong)]" : ""}`}>
+            <ol className="mt-2 space-y-3">
               {body.map((e) => (
                 <FeedItem key={e.seq} e={e} />
               ))}
-              {closed && (
-                <li className="text-[11.5px] text-[var(--agx-ink-3)]">
-                  Ended {hm(ms(closed.at))}
-                  {closed.by_kind === "policy" ? " by a guardrail" : ""}
-                </li>
-              )}
+              {closed?.by_kind === "policy" && <li className="text-[11.5px] text-[var(--agx-ink-3)]">Ended by a guardrail</li>}
             </ol>
           </section>
         );
