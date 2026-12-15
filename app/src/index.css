@@ -280,6 +280,12 @@
 .agx-col-scroll.agx-fade-y {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent), linear-gradient(#000 0 0);
 }
+/* A scroller that runs to a rounded tile's edges (its parent's padding undone): the scrollbar sits on the tile's very
+   edge and stops where the tile's corner starts to curve, so it never crosses a rounded corner.
+   --agx-tile-radius is the tile's corner radius; the bottom corner is the one it reaches. */
+.agx-tile-scroll::-webkit-scrollbar-track {
+  margin-bottom: var(--agx-tile-radius, 20px);
+}
 .agx-col-scroll::-webkit-scrollbar-track {
   margin-bottom: 6px;
 }

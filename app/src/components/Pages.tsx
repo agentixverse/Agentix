@@ -15,7 +15,7 @@ export function ThreadsPage({ threads, onInstall }: { threads: ThreadStatus[]; o
     <div className="space-y-6">
       <PageTitle
         title="Threads"
-        sub="Every market and data source is a thread. Each one runs in its own sandbox and can reach only the sites it lists."
+        sub="Every market and data source is a thread. Strategies can only use the threads installed here; more markets and tools arrive as new threads."
       />
       {threads.length === 0 ? (
         <EmptyState title="No threads installed" body="Strategies need at least one price thread to run." />

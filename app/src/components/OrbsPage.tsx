@@ -161,7 +161,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "account", label: "Account" },
-    { id: "strategies", label: `Strategies${lanes.length ? ` · ${lanes.length}` : ""}` },
+    { id: "strategies", label: "Strategies" },
     { id: "settings", label: "Settings" },
   ];
 

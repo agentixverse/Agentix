@@ -43,6 +43,7 @@ import {
   createTools,
   declaredRooms,
   declaredTool,
+  impliedTools,
   deliverTool,
   installedRelease as sandboxInstalledRelease,
   installedReleases as sandboxInstalledReleases,
@@ -1545,7 +1546,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       fork: supportsFork(r.manifest),
       simulated: isSimulated(r.manifest),
       hosts: r.manifest.hosts ?? [],
-      tools: Object.keys(r.manifest.tools ?? {}),
+      // what a strategy can call through it: the tools its capabilities imply (trade, bars…) and its own
+      tools: [...new Set([...impliedTools(r.manifest), ...Object.keys(r.manifest.tools ?? {})])],
       ui: Object.keys((r.manifest as { ui?: Record<string, unknown> }).ui ?? {}),
       update: waitingUpdate(d, r),
       rooms: relativeRooms(r.manifest),

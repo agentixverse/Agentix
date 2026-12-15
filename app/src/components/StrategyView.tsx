@@ -5,6 +5,7 @@ import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
 import { find } from "../lib/tree";
 import { useSpotFrame } from "../lib/frame";
+import { oneOf, useUrlState } from "../lib/urlState";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { TreeCanvas } from "./TreeCanvas";
@@ -62,17 +63,20 @@ interface StrategyViewProps {
   onUndo: () => void;
 }
 
+const TABS = ["block", "setup", "replay", "runs", "ai"] as const;
+type Tab = (typeof TABS)[number];
+
 export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
-  type Tab = "block" | "setup" | "replay" | "runs" | "ai";
   // the Replay tab shows its summary or its trades
   const [replayView, setReplayView] = useState<"summary" | "trades">("summary");
   const stepless0 = "children" in strategy.tree && strategy.tree.children.length === 0;
-  const [tab, setTab] = useState<Tab>(stepless0 ? "block" : "replay");
+  // the canvas view, the panel's tab and the step being edited live in the address, so each can be linked and Back works
+  const [tab, setTab] = useUrlState<Tab>("panel", stepless0 ? "block" : "replay", oneOf(TABS));
   // the block being edited; clicking one on the canvas opens the Block tab
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useUrlState<string | null>("step", null, (v) => Boolean(find(strategy.tree, v)), "replace");
   const select = (id: string | null) => {
     setSelected(id);
     if (id) {
@@ -80,7 +84,7 @@ export function StrategyView(props: StrategyViewProps) {
       setTab("block");
     }
   };
-  const [canvas, setCanvas] = useState<"tree" | "summary">("tree");
+  const [canvas, setCanvas] = useUrlState<"tree" | "summary">("view", "tree", oneOf(["tree", "summary"] as const));
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -237,7 +241,7 @@ export function StrategyView(props: StrategyViewProps) {
             <div className="mb-3">
               <Segmented
                 value={tab}
-                options={["block", "setup", "replay", "runs", "ai"] as Tab[]}
+                options={[...TABS]}
                 labels={{ block: "Block", setup: "Setup", replay: "Replay", runs: "Runs", ai: "Agent" }}
                 onChange={setTab}
               />
@@ -253,7 +257,7 @@ export function StrategyView(props: StrategyViewProps) {
                 </span>
               </div>
             )}
-            <div className="agx-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
+            <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
               {tab === "replay" && !stepless && backtest && (
                 <div className="mb-3">
                   <Segmented

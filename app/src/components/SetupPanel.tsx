@@ -121,7 +121,7 @@ export function SetupPanel({
         hint="What this strategy can talk to. An orb handle trades through an account on that market; a thread handle reaches a tool or data thread."
         addLabel="Add"
         onAdd={() => {
-          const t = others.find((x) => !Object.values(uses).some((c) => "thread" in c && c.thread === x.name)) ?? markets[0];
+          const t = others.find((x) => !Object.values(uses).some((c) => "thread" in c && c.thread === x.name)) ?? markets.find((m) => orbs.some((o) => o.thread === m.name));
           if (!t) return;
           const name = freshName(t.kind === "network" ? "main" : t.name.replace(/[^a-z0-9_]/g, "_"), Object.keys(uses));
           put({ uses: { ...uses, [name]: t.kind === "network" ? { orb: t.name } : { thread: t.name } } });
@@ -155,12 +155,18 @@ export function SetupPanel({
                   }}
                   className={`${sel} min-w-0 flex-1`}
                 >
-                  <optgroup label="Orb (an account on a market)">
-                    {markets.map((m) => (
-                      <option key={m.name} value={`orb:${m.name}`}>
-                        Orb on {m.name}
-                      </option>
-                    ))}
+                  <optgroup label="Your orbs">
+                    {orbs
+                      .filter((o) => markets.some((m) => m.name === o.thread))
+                      .filter((o, i, all) => all.findIndex((x) => x.thread === o.thread) === i)
+                      .map((o) => {
+                        const same = orbs.filter((x) => x.thread === o.thread);
+                        return (
+                          <option key={o.thread} value={`orb:${o.thread}`}>
+                            {same.length === 1 ? o.name : same.map((x) => x.name).join(", ")}
+                          </option>
+                        );
+                      })}
                   </optgroup>
                   <optgroup label="Thread">
                     {threads.map((m) => (
@@ -170,6 +176,7 @@ export function SetupPanel({
                     ))}
                   </optgroup>
                   {!t && <option value={`${isOrb ? "orb" : "thread"}:${target}`}>{target} (not installed)</option>}
+                  {t && isOrb && onThis.length === 0 && <option value={`orb:${target}`}>{target} (no orb yet)</option>}
                 </select>
                 <Remove
                   label={`Remove ${handle}`}
@@ -183,7 +190,7 @@ export function SetupPanel({
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-0.5 text-[11.5px]">
                 <span className={status.ok ? "text-[var(--agx-ink-2)]" : "text-[var(--agx-warning)]"}>{status.text}</span>
                 <span className="text-[var(--agx-ink-3)]">
-                  {t ? `${(t.tools?.length ?? 0) + (isOrb ? 4 : 0)} tools · ${t.rooms?.length ?? 0} rooms` : ""}
+                  {t ? `${t.tools?.length ?? 0} tools · ${t.rooms?.length ?? 0} rooms` : ""}
                 </span>
               </div>
               <label className="mt-1.5 flex items-center gap-2 pl-0.5 text-[11.5px] text-[var(--agx-ink-3)]">

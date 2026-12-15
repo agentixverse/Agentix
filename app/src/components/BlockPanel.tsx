@@ -9,7 +9,6 @@ function toolOptions(strategy: AgentixStrategyFile, threads: ThreadStatus[]): st
   const out: string[] = [];
   for (const [handle, cap] of Object.entries(strategy.uses ?? {})) {
     const name = "orb" in cap ? cap.orb : cap.thread;
-    if ("orb" in cap) out.push(...["trade", "close", "cancel", "amend"].map((t) => `${handle}.${t}`));
     for (const t of threads.find((x) => x.name === name)?.tools ?? []) out.push(`${handle}.${t}`);
   }
   return out;
