@@ -159,18 +159,14 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
 
   return (
     <div className="space-y-5">
+      <PageTitle
+        title={o.name}
+        sub={`Run by the ${o.thread} thread${thread ? ` · ${threadWords(thread)}` : ""}`}
+        right={<span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>}
+      />
       <header className="agx-tile overflow-hidden rounded-[20px]">
         <div className="px-6 py-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="truncate text-[24px] tracking-[-0.02em] text-[var(--agx-ink)]">{o.name}</h1>
-              <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">
-                Run by the {o.thread} thread{thread ? ` · ${threadWords(thread)}` : ""}
-              </p>
-            </div>
-            <span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>
-          </div>
-          <div className="mt-5 flex flex-wrap items-end justify-between gap-6">
+          <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="flex flex-wrap items-end gap-x-10 gap-y-3 tabular-nums">
               <div>
                 <p className="text-[11px] text-[var(--agx-ink-3)]">Balance</p>

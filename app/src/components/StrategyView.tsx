@@ -7,7 +7,7 @@ import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { TreeCanvas } from "./TreeCanvas";
 import { ReplaySummary, TradesList } from "./ResultsDeck";
-import { Pill, Segmented, timeAgo, useNow } from "./ui";
+import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
 export type SaveState = "unsaved" | "saving" | "saved";
 
@@ -76,49 +76,47 @@ export function StrategyView(props: StrategyViewProps) {
 
   return (
     <div>
-      {/* One slim bar, like the agentix-full builder */}
-      <div className="relative z-[1] flex min-h-14 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] leading-tight tracking-[-0.02em] text-[var(--agx-ink)]" title={graph.directions || strategy.directions}>
-            {strategyTitle(strategy)}
-          </h1>
-          {!deployment && (
-            <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">
-              <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} />
-            </p>
-          )}
-        </div>
-        {running ? (
-          <>
-            <Pill onClick={props.onPause}>
-              <Pause className="h-3.5 w-3.5" /> Pause
-            </Pill>
-            <Pill onClick={props.onStop} danger>
-              <Square className="h-3 w-3" /> Stop
-            </Pill>
-          </>
-        ) : paused ? (
-          <>
-            <Pill onClick={props.onResume} dark>
-              <Play className="h-3.5 w-3.5" /> Resume
-            </Pill>
-            <Pill onClick={props.onStop} danger>
-              <Square className="h-3 w-3" /> Stop
-            </Pill>
-          </>
-        ) : (
-          <Pill onClick={props.onStart} dark disabled={!tested || props.backtesting} title={tested ? undefined : "Wait for the replay to finish"}>
-            <Play className="h-3.5 w-3.5" /> Deploy to paper
-          </Pill>
-        )}
-        <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
-          <PanelRight className="h-4 w-4" />
-        </IconButton>
-        <MoreMenu onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
+      {/* The same page title as every other page; actions on the right */}
+      <div className="relative z-[1]">
+        <PageTitle
+          title={<span title={graph.directions || strategy.directions}>{strategyTitle(strategy)}</span>}
+          sub={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : undefined}
+          right={
+            <>
+              {running ? (
+                <>
+                  <Pill onClick={props.onPause}>
+                    <Pause className="h-3.5 w-3.5" /> Pause
+                  </Pill>
+                  <Pill onClick={props.onStop} danger>
+                    <Square className="h-3 w-3" /> Stop
+                  </Pill>
+                </>
+              ) : paused ? (
+                <>
+                  <Pill onClick={props.onResume} dark>
+                    <Play className="h-3.5 w-3.5" /> Resume
+                  </Pill>
+                  <Pill onClick={props.onStop} danger>
+                    <Square className="h-3 w-3" /> Stop
+                  </Pill>
+                </>
+              ) : (
+                <Pill onClick={props.onStart} dark disabled={!tested || props.backtesting} title={tested ? undefined : "Wait for the replay to finish"}>
+                  <Play className="h-3.5 w-3.5" /> Deploy to paper
+                </Pill>
+              )}
+              <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
+                <PanelRight className="h-4 w-4" />
+              </IconButton>
+              <MoreMenu onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
+            </>
+          }
+        />
       </div>
 
       {/* Canvas + AI */}
-      <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
+      <div className={`mt-5 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
         <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
           {/* The tree's layer covers the whole window and feathers out at its edges; it fits into this spot */}
           <div
