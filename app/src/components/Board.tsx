@@ -151,12 +151,12 @@ function Column({
     const el = scrollRef.current, details = detailsRef.current;
     if (!el || !details) return;
     setStuck(el.scrollTop >= details.offsetTop + details.offsetHeight - 8);
-    setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+    setMore(left(el) > 8);
   };
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8));
+    const ro = new ResizeObserver(() => setMore(left(el) > 8));
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     for (const child of Array.from(el.children)) ro.observe(child);
@@ -441,43 +441,50 @@ function ease(t: number): number {
 
 /**
  * The margin line of one mission: a straight line from its name to its last entry. The one your scroll is on
- * (its name stuck to the top) turns dark, and the dark travels down it from the top, once, when you arrive.
+ * (its name stuck to the top) turns dark, and the dark travels down it from the top, once per arrival (`pulse`).
  */
-function MissionLine({ id, height, on, seen, pulse, played }: { id: string; height: number; on: boolean; seen: number; pulse: number; played: Map<string, number> }) {
+function MissionLine({ height, on, seen, pulse }: { height: number; on: boolean; seen: number; pulse: number }) {
+  // where the dark has reached (Infinity: all of it) and which arrival has finished playing
   const [front, setFront] = useState(Infinity);
+  const [done, setDone] = useState(0);
   const gid = useId().replace(/:/g, "");
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
   useEffect(() => {
-    if (!on || height <= 0 || pulse === 0 || played.get(id) === pulse) return;
+    if (!on) {
+      setFront(Infinity); // leaving resets the line, so no half-drawn frame is left for the next arrival
+      return;
+    }
+    if (pulse === 0 || pulse === done) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      played.set(id, pulse);
-      setFront(Infinity);
+      setDone(pulse);
       return;
     }
     // it travels the stretch you can see (the rest, off screen, is simply done), starting at once and easing out
-    const reach = Math.min(height, Math.max(120, seen)) + WAVE * 2;
-    const duration = 900;
+    const reach = Math.min(height, Math.max(120, seenRef.current)) + WAVE * 2;
     const start = performance.now();
     let frame = requestAnimationFrame(function step(now) {
-      const t = Math.min(1, (now - start) / duration);
-      setFront(t >= 1 ? Infinity : ease(t) * reach);
-      if (t < 1) frame = requestAnimationFrame(step);
-      else played.set(id, pulse); // marked only once it has fully played, so an interrupted run can start again
+      const t = Math.min(1, (now - start) / 900);
+      if (t < 1) {
+        setFront(ease(t) * reach);
+        frame = requestAnimationFrame(step);
+      } else {
+        setFront(Infinity);
+        setDone(pulse);
+      }
     });
-    return () => cancelAnimationFrame(frame);
-    // once per arrival (pulse), not on every resize, so height is read but not listed
+    return () => {
+      cancelAnimationFrame(frame);
+      setFront(Infinity);
+    };
+    // once per arrival; height and done are read, not followed
   }, [on, pulse]);
   if (height <= 0) return null;
   const grey = "var(--agx-hairline-strong)";
-  if (!on)
-    return (
-      <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5" width="9" height={height}>
-        <line x1="4.5" x2="4.5" y1="0" y2={height} stroke={grey} strokeWidth="1" />
-      </svg>
-    );
-  // a pulse that is due but hasn't drawn its first frame yet starts from the grey line, never from the finished one
-  const due = pulse > 0 && played.get(id) !== pulse && !Number.isFinite(front);
-  const at = due ? 0 : front;
+  // not yours: grey. Yours and still to play: starts from grey, never from the finished line.
+  const at = !on ? -Infinity : pulse !== done && !Number.isFinite(front) ? 0 : front;
   const moving = Number.isFinite(at);
+  const stroke = at === -Infinity ? grey : moving ? `url(#pulse-${gid})` : "var(--agx-ink)";
   return (
     <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5" width="9" height={height}>
       {moving && (
@@ -488,20 +495,23 @@ function MissionLine({ id, height, on, seen, pulse, played }: { id: string; heig
           </linearGradient>
         </defs>
       )}
-      <line x1="4.5" x2="4.5" y1="0" y2={height} stroke={moving ? `url(#pulse-${gid})` : "var(--agx-ink)"} strokeWidth="1" />
+      <line x1="4.5" x2="4.5" y1="0" y2={height} stroke={stroke} strokeWidth="1" />
     </svg>
   );
 }
 
 function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string }; scroller: React.RefObject<HTMLDivElement | null> }) {
-  // which mission your scroll is on, how far down it you can see, and each mission's height
   const sections = useRef(new Map<string, HTMLElement>());
-  const [view, setView] = useState<{ on?: string; seen: number; heights: Record<string, number> }>({ seen: 0, heights: {} });
-  // the pulse plays once per arrival: `pulse` is bumped only when you land on a different mission than last time,
-  // and `played` remembers which pulse each line has already shown (so a remount or a flicker never replays it)
-  const [pulse, setPulse] = useState<{ id?: string; n: number }>({ n: 0 });
-  const played = useRef(new Map<string, number>());
-  const onRef = useRef<string | undefined>(undefined);
+  // the mission your scroll is on, how much of its line you can see, each mission's height, and the empty tail
+  // after the last mission that lets even the last one's name reach the top
+  const [view, setView] = useState<{ on?: string; seen: number; heights: Record<string, number>; tail: number }>({ seen: 0, heights: {}, tail: 0 });
+  // one pulse per arrival: bumped each time the mission you're on changes to a mission (coming back included)
+  const [pulse, setPulse] = useState({ n: 0, id: undefined as string | undefined });
+  // kept across renders: the column re-renders often (the clock, its bar), and none of that is an arrival
+  const committedRef = useRef<string | undefined>(undefined);
+  const candidateRef = useRef<string | undefined>(undefined);
+  const settleRef = useRef(0);
+  const missionKey = useMemo(() => [...new Set(entries.map((e) => e.missionId ?? ""))].join(","), [entries]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -510,25 +520,38 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
       frame = 0;
       const box = el.getBoundingClientRect();
       const heights: Record<string, number> = {};
-      let on: string | undefined;
+      let found: string | undefined;
       let seen = 0;
+      let last: DOMRect | undefined;
       for (const [id, sec] of sections.current) {
         const r = sec.getBoundingClientRect();
         heights[id] = Math.max(0, r.height - 12);
-        // a mission is yours once its header reaches the top; it stays yours until it has moved 24px back down
-        // (the bar above shrinking while you scroll nudges the feed, and that must not flip it off and on)
-        const holding = id === onRef.current && r.top <= box.top + 24;
+        if (!last || r.top > last.top) last = r;
+        // yours once its name reaches the top; it stays yours until it has come 24px back down, so the small
+        // nudges of scrolling near a boundary never flip it off and on
+        const holding = id === committedRef.current && r.top <= box.top + 24;
         if ((r.top <= box.top + 1 || holding) && r.bottom > box.top + 1) {
-          on = id;
-          seen = box.bottom - (r.top + 10); // how much of its line you can see, from its top
-
+          found = id;
+          seen = box.bottom - (r.top + 10);
         }
       }
-      onRef.current = on;
-      if (on) setPulse((p) => (p.id === on ? p : { id: on, n: p.n + 1 }));
+      const tail = last ? Math.max(0, Math.round(box.height - last.height - 12)) : 0;
+      // the mission you're on only counts once the scroll has rested on it for 80ms: flying past missions
+      // (fast scrolling, flinging) starts nothing, and each real arrival plays one pulse
+      if (found !== candidateRef.current) {
+        candidateRef.current = found;
+        clearTimeout(settleRef.current);
+        settleRef.current = window.setTimeout(() => {
+          const next = candidateRef.current;
+          if (next === committedRef.current) return;
+          committedRef.current = next;
+          if (next) setPulse((p) => ({ n: p.n + 1, id: next }));
+          setView((v) => ({ ...v, on: next }));
+        }, 80);
+      }
       setView((v) => {
-        const same = v.on === on && Math.round(v.seen) === Math.round(seen) && JSON.stringify(v.heights) === JSON.stringify(heights);
-        return same ? v : { on, seen, heights };
+        const same = Math.round(v.seen) === Math.round(seen) && v.tail === tail && JSON.stringify(v.heights) === JSON.stringify(heights);
+        return same ? v : { ...v, seen, heights, tail };
       });
     };
     const ask = () => {
@@ -544,7 +567,9 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [scroller, entries]);
+    // re-measured when the set of missions changes, not on every render
+  }, [scroller, missionKey]);
+  useEffect(() => () => clearTimeout(settleRef.current), []);
 
   const missions: { id: string; items: JournalEntry[] }[] = [];
   for (const e of entries) {
@@ -554,6 +579,7 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
     else missions.push({ id, items: [e] });
   }
   return (
+    <>
     <div className="space-y-10">
       {missions.map(({ id, items }) => {
         const steps = [...items].sort((x, y) => x.seq - y.seq);
@@ -577,7 +603,7 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
             }}
             className="relative"
           >
-            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} played={played.current} id={id} />}
+            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} />}
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
@@ -597,6 +623,9 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
         );
       })}
     </div>
+    {/* room after the last mission, so its name can reach the top too (the down arrow ignores it) */}
+    <div data-agx-tail aria-hidden style={{ height: view.tail }} />
+    </>
   );
 }
 
@@ -663,6 +692,12 @@ function RangeSheet({
 }
 
 /** The quiet icon button the column's row uses: grey until you point at it; red on hover when it ends something. */
+/** How much real content is still below the fold of a column: the empty tail after the last mission doesn't count. */
+function left(el: HTMLElement): number {
+  const tail = el.querySelector<HTMLElement>("[data-agx-tail]")?.offsetHeight ?? 0;
+  return el.scrollHeight - tail - el.scrollTop - el.clientHeight;
+}
+
 function IconButton({ label, title, icon, onClick, danger }: { label: string; title?: string; icon: React.ReactNode; onClick: () => void; danger?: boolean }) {
   return (
     <button
