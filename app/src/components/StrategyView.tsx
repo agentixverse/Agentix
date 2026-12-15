@@ -114,11 +114,13 @@ export function StrategyView(props: StrategyViewProps) {
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
         <div className="relative h-[440px] overflow-hidden lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
-          {canvas === "tree" ? (
-            <TreeCanvas strategy={strategy} backtest={backtest} />
-          ) : (
-            <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} />
-          )}
+          <div className="agx-fade-all absolute inset-0">
+            {canvas === "tree" ? (
+              <TreeCanvas strategy={strategy} backtest={backtest} />
+            ) : (
+              <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} />
+            )}
+          </div>
           <div className="absolute left-3 top-3 z-10">
             <Segmented value={canvas} options={["tree", "summary"] as ("tree" | "summary")[]} labels={{ tree: "Full tree", summary: "Summary" }} onChange={setCanvas} />
           </div>
@@ -136,7 +138,7 @@ export function StrategyView(props: StrategyViewProps) {
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
+          <aside className="flex h-[440px] flex-col pt-3 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
             <div className="mb-3">
               <Segmented
                 value={tab}
@@ -156,7 +158,7 @@ export function StrategyView(props: StrategyViewProps) {
                 </span>
               </div>
             )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="agx-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
               {tab === "replay" && (
                 <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
               )}

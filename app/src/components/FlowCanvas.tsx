@@ -108,7 +108,7 @@ function NumberPill({ field, onPatch, busy }: { field: EditableField; onPatch: P
 const FlowCard = memo(function FlowCard({ data }: NodeProps<Node<CardData>>) {
   const meta = KIND_META[data.kind];
   return (
-    <div className="w-[264px] rounded-[16px] border border-white/80 bg-[rgba(250,249,249,0.9)] backdrop-blur-md shadow-[0_1px_2px_rgba(25,23,24,0.05),0_12px_28px_-18px_rgba(25,23,24,0.25)]">
+    <div className="w-[264px] rounded-[16px] bg-[rgba(250,249,249,0.86)] backdrop-blur-md">
       {data.hasIn && <Handle type="target" position={Position.Left} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />}
       <div className="flex items-center justify-between px-3 pt-2.5">
         <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--agx-ink-3)]">
@@ -134,7 +134,7 @@ const FlowCard = memo(function FlowCard({ data }: NodeProps<Node<CardData>>) {
           </div>
         )}
         {data.body}
-        {data.source && <div className="mt-2.5 border-t border-[var(--agx-hairline)] pt-2 text-[10.5px] text-[var(--agx-ink-3)]">{data.source}</div>}
+        {data.source && <div className="mt-2.5 text-[10.5px] text-[var(--agx-ink-3)]">{data.source}</div>}
       </div>
       {data.hasOut && <Handle type="source" position={Position.Right} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />}
     </div>

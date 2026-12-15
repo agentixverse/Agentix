@@ -140,7 +140,7 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
   const money = isMoney(n);
   return (
     <div
-      className="flex flex-col rounded-[14px] bg-[rgba(250,249,249,0.92)] shadow-[0_1px_1px_rgba(25,23,24,0.03),0_12px_28px_-16px_rgba(25,23,24,0.22)]"
+      className="flex flex-col rounded-[14px] bg-[rgba(250,249,249,0.86)]"
       style={{ width: CARD_W, height: CARD_H }}
     >
       <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
@@ -369,7 +369,7 @@ export function TreeCanvas({ strategy, backtest }: { strategy: AgentixStrategyFi
   const boxRef = useRef<HTMLDivElement>(null);
   const { nodes, edges } = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
   return (
-    <div ref={boxRef} className="agx-fade-edges h-full w-full">
+    <div ref={boxRef} className="h-full w-full">
       <ReactFlow
         key={strategy.name}
         style={{ background: "transparent" }}

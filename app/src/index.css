@@ -240,8 +240,14 @@
 .agx-fade-y {
   mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
 }
-.agx-fade-edges .react-flow__background {
-  mask-image: radial-gradient(ellipse at center, #000 55%, transparent 100%);
+/* A canvas you pan: everything on it, cards included, fades out on all four sides */
+.agx-fade-all {
+  --agx-fade: 56px;
+  mask-image:
+    linear-gradient(to right, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent),
+    linear-gradient(to bottom, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent);
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
 }
 
 /*
@@ -319,8 +325,8 @@
   --xy-controls-button-background-color-hover: #ffffff;
   --xy-controls-button-color: var(--agx-ink-2);
   --xy-controls-button-color-hover: var(--agx-ink);
-  --xy-controls-button-border-color: rgba(25, 23, 24, 0.06);
-  --xy-controls-box-shadow: 0 1px 2px rgba(25, 23, 24, 0.08);
+  --xy-controls-button-border-color: transparent;
+  --xy-controls-box-shadow: none;
   background: transparent !important;
 }
 .react-flow__controls {

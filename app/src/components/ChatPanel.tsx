@@ -38,7 +38,7 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+      <div className="agx-fade-y min-h-0 flex-1 space-y-3 overflow-y-auto py-2 pr-1">
         {messages.length === 0 && (
           <div className="pt-1">
             <p className="text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
