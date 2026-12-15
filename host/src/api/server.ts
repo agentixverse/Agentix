@@ -275,6 +275,13 @@ export function serveHost(opts: {
           return json(await host.executePaperOrder(orbId, body));
         }
 
+        const orbMissionsMatch = /^\/api\/orbs\/([^/]+)\/missions$/.exec(path);
+        if (method === "GET" && orbMissionsMatch) {
+          const orbId = Number(decodeURIComponent(orbMissionsMatch[1]!));
+          if (!Number.isInteger(orbId)) throw new Refusal(400, "invalid orb id");
+          return json(await host.orbMissions(orbId));
+        }
+
         // Limits (policy) on the sector and on one orb
         if (method === "PUT" && path === "/api/sector/policy") {
           return json(host.setSectorLimits(await readJson<unknown>(req)));

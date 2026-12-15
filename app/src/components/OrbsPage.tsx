@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square } from "lucide-react";
 import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
 import { PageTitle, Pill, timeAgo, useNow } from "./ui";
 import { LimitsEditor, ORB_LIMITS } from "./Limits";
+import { OrbPerformance } from "./OrbPerformance";
+import type { OrbMissionLike } from "../lib/orbAnalytics";
+import { api } from "../api";
 
 type Props = {
   openId: string | null;
@@ -158,6 +161,31 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
     { id: "settings", label: "Settings" },
   ];
 
+  // closed missions with what each made or lost, for the performance card; refetched when the orb's statement moves
+  const [missions, setMissions] = useState<OrbMissionLike[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .orbMissions(o.id)
+      .then((r) => {
+        if (!live) return;
+        setMissions(
+          r.missions.map((m) => ({
+            id: m.id,
+            mission_state: m.state,
+            realized: m.realized_usd ? Number(m.realized_usd.amount) / 1e8 : null,
+            created_at: m.created_at,
+            trading_pair: m.pair ?? null,
+            strategy_name: m.strategy_name ?? null,
+          })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [o.id, o.statement?.asOf]);
+
   return (
     <div className="space-y-5">
       <PageTitle
@@ -214,28 +242,33 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
       </header>
 
       {tab === "account" && (
-        <div className="grid gap-8 px-1 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-12">
-          <section aria-label="Holdings">
-            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Holdings</h2>
-            {balances.length === 0 ? (
-              <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No balances yet.</p>
-            ) : (
-              <ul className="mt-3 space-y-2.5">
-                {balances.map((b) => (
-                  <li key={b.asset} className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/85 text-[11px] font-medium text-[var(--agx-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-                      {(b.symbol ?? "?").slice(0, 3)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13.5px] text-[var(--agx-ink)]">{b.symbol}</span>
-                      <span className="block text-[11.5px] tabular-nums text-[var(--agx-ink-3)]">{b.total.toLocaleString("en-US", { maximumFractionDigits: 6 })}</span>
-                    </span>
-                    <span className="text-[14px] tabular-nums text-[var(--agx-ink)]">{b.usdValue !== undefined ? formatUsd(b.usdValue) : "Unpriced"}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+        <div className="space-y-12 px-1">
+          <OrbPerformance
+            missions={missions}
+            holdings={
+              <section aria-label="Holdings">
+                <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Holdings</h2>
+                {balances.length === 0 ? (
+                  <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">No balances yet.</p>
+                ) : (
+                  <ul className="mt-3 space-y-2.5">
+                    {balances.map((b) => (
+                      <li key={b.asset} className="flex items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/85 text-[11px] font-medium text-[var(--agx-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+                          {(b.symbol ?? "?").slice(0, 3)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13.5px] text-[var(--agx-ink)]">{b.symbol}</span>
+                          <span className="block text-[11.5px] tabular-nums text-[var(--agx-ink-3)]">{b.total.toLocaleString("en-US", { maximumFractionDigits: 6 })}</span>
+                        </span>
+                        <span className="text-[14px] tabular-nums text-[var(--agx-ink)]">{b.usdValue !== undefined ? formatUsd(b.usdValue) : "Unpriced"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            }
+          />
           <div className="grid gap-6 sm:grid-cols-2">
             <section>
               <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Positions · {positions.length}</h2>

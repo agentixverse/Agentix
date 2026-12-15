@@ -95,6 +95,7 @@ import {
   listReleases,
   listTemplates,
   listTemplateVersions,
+  missionsOfSector,
   onAppended,
   pauseDeployment,
   positionOf,
@@ -2380,6 +2381,27 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { kill: formatted };
   }
 
+  /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
+  async function orbMissions(orbId: number) {
+    const d = requireDb();
+    const mine = (await missionsOfSector(d, sectorId, valuationRef)).filter((m) => m.orb_ids.includes(orbId));
+    // the list values a result only when it spans several assets; a one-asset result (the usual USDC profit) is valued here
+    const mode = d.query<{ mode: string }, [number]>("SELECT mode FROM sectors WHERE id = ?").get(sectorId)?.mode === "live" ? "live" : "sector";
+    const missions = await Promise.all(
+      mine.map(async (m) => {
+        if (m.realized_usd || !m.realized?.length || !valuationRef) return m;
+        try {
+          let total = 0n;
+          for (const w of m.realized) total += (await valuationRef.value(Money.from(w), { mode, sectorId })).usd.amount;
+          return { ...m, realized_usd: { amount: String(total), asset: "fiat:usd", decimals: 8 } };
+        } catch {
+          return m;
+        }
+      }),
+    );
+    return { missions };
+  }
+
   /** Replaces the sector's policy; the door reads it on the next order (docs/reference/laws/policy.mdx). */
   function setSectorLimits(policy: unknown) {
     const parsed = SectorPolicy.safeParse(policy);
@@ -2449,6 +2471,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     liftKillSwitch,
     setSectorLimits,
     setOrbLimits,
+    orbMissions,
     readRecentJournal,
     refreshOrbStatement,
     runComposerTick,

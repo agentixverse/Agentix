@@ -221,6 +221,10 @@ export const api = {
     });
   },
 
+  orbMissions(orbId: string): Promise<{ missions: { id: number; state: string; created_at: number; realized_usd: { amount: string } | null; pair?: string | null; strategy_name?: string | null }[] }> {
+    return request(`/api/orbs/${encodeURIComponent(orbId)}/missions`);
+  },
+
   setSectorPolicy(policy: Record<string, unknown>): Promise<{ policy: Record<string, unknown> }> {
     return request<{ policy: Record<string, unknown> }>("/api/sector/policy", { method: "PUT", body: JSON.stringify(policy) });
   },
