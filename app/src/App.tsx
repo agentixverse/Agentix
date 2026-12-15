@@ -6,12 +6,10 @@ import { StrategiesBoard, type BoardColumn } from "./components/Board";
 import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
-import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
 import { GuardrailsPage, ThreadsPage } from "./components/Pages";
 import { JournalPage } from "./components/JournalPage";
 import { OrbsPage } from "./components/OrbsPage";
 import { SectorSelector } from "./components/SectorSelector";
-import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
 import { blankStrategy, slugName } from "./lib/blank";
@@ -28,10 +26,8 @@ import type {
   JournalEntry,
   KillSwitch,
   PaperOrb,
-  ReportTab,
   SavedStrategyRecord,
   StrategyTemplate,
-  SweepRow,
   TimeHorizonDays,
   VisualGraph,
 } from "./types";
@@ -162,8 +158,6 @@ export function App() {
 
   // Overlays
   const [showStart, setShowStart] = useState(false);
-  const [reportTab, setReportTab] = useState<ReportTab | null>(null);
-  const [showCode, setShowCode] = useState(false);
 
   const orb = useMemo(() => orbs.find((o) => o.id === boot?.defaultOrbId) ?? orbs[0] ?? null, [orbs, boot]);
   const active = useMemo(() => deployments.filter((d) => ACTIVE.includes(d.status)), [deployments]);
@@ -756,13 +750,6 @@ export function App() {
                 Reconnecting…
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => navigate(PATH.guards)}
-              className={`h-8 rounded-[9px] px-2.5 font-medium ${stopped ? "bg-[var(--agx-negative-soft)] text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-negative)]"}`}
-            >
-              {stopped ? "Kill switch on" : "Kill switch"}
-            </button>
           </div>
         </header>
         {stopped && (
@@ -860,8 +847,6 @@ export function App() {
             onResume={() => thisDeployment && act(() => api.resumeDeployment(thisDeployment.id))}
             onStop={() => thisDeployment && confirmStop(thisDeployment)}
             onNew={newStrategy}
-            onOpenReport={() => setReportTab("Overview")}
-            onOpenCode={() => setShowCode(true)}
             onDownload={download}
             onExplain={explain}
             onAsk={handleAsk}
@@ -1003,22 +988,6 @@ export function App() {
         />
       )}
 
-      {reportTab && (
-        <ReportSheet
-          tab={reportTab}
-          backtest={backtest}
-          check={check}
-          onChangeTab={setReportTab}
-          onSelectFill={() => undefined}
-          onApplySweep={(row: SweepRow) => {
-            if (row.paramKey && row.paramValue !== undefined) void handlePatch(row.paramKey, Number(row.paramValue));
-            setReportTab(null);
-          }}
-          onClose={() => setReportTab(null)}
-        />
-      )}
-
-      {showCode && strategy && <CodeInspectorSheet strategy={strategy} check={check} onClose={() => setShowCode(false)} />}
     </div>
   );
 }

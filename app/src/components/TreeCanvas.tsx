@@ -33,7 +33,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AgentixNode, AgentixStrategyFile, BacktestResponse, PaperOrb } from "../types";
-import { Plug } from "lucide-react";
+import { Plug, Plus } from "lucide-react";
+import { SECTION_WORDS, setupItems, type Section, type SetupItem } from "../lib/setup";
 
 /** Step kinds in plain words. */
 const KIND_WORDS: Record<string, string> = { call: "action", let: "value", set: "update", wait: "wait", if: "if", line: "steps", race: "first wins", all: "all at once", watch: "watch" };
@@ -205,102 +206,88 @@ const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) 
 });
 
 /*
- * The Setup card sits above the first step: what the strategy is connected to, the values it reads and the
+ * The Setup card sits left of the first step, so it can grow downward without pushing the tree: what the strategy is connected to, the values it reads and the
  * streams it listens to (the file's uses, inputs, rooms). The tree reads these by name (`bars`, `main.trade`),
- * so the card shows where each comes from. Click it to edit them; click one item to go straight to it.
+ * so the card shows where each comes from, every item of it. Click an item to open it on its own page in the
+ * Details tab; "+" on a row adds one there.
  */
-const SETUP_W = CARD_W * 2 + GAP_X;
-const SETUP_H = 122;
+const SETUP_W = 280;
+const SETUP_GAP = 64;
 export const SETUP_ID = "@setup";
 
-type SetupItem = { key: string; name: string; says: string };
-type SetupData = { rows: { label: string; items: SetupItem[] }[]; sel?: boolean; onPick?: (key: string) => void };
+type SetupRow = { section: Section; label: string; items: SetupItem[] };
+type SetupData = { rows: SetupRow[]; h: number; sel?: boolean; onPick?: (key: string) => void; onAdd?: (section: Section) => void };
 
-/** A short, plain reading of an input's default: pairs as BASE/QUOTE, numbers as they are. */
-function shortValue(v: unknown): string {
-  if (Array.isArray(v)) return v.map((x) => String(x).split(":").pop()!.toUpperCase()).join("/");
-  if (v === undefined) return "";
-  return typeof v === "string" ? v : JSON.stringify(v);
-}
-
-function setupRows(file: AgentixStrategyFile, orbs: PaperOrb[]): SetupData["rows"] {
-  const uses = Object.entries(file.uses ?? {}).map(([h, c]) => {
-    if ("orb" in c) {
-      const on = orbs.filter((o) => o.thread === c.orb);
-      return { key: `uses/${h}`, name: h, says: on.length === 1 ? on[0]!.name : on.length ? `${on.length} orbs on ${c.orb}` : `${c.orb} (no orb yet)` };
+const LINE_H = 22;
+/** How tall the card has to be to show every item: chips packed into lines at their estimated widths. */
+function setupHeight(rows: SetupRow[]): number {
+  const room = SETUP_W - 24;
+  let h = 36;
+  for (const row of rows) {
+    let lines = 1;
+    let x = 0;
+    const widths = [...row.items.map((it) => 14 + it.name.length * 6.4 + (it.says ? 10 + it.says.length * 6.1 : 0)), 22];
+    for (const w of widths) {
+      const cw = Math.min(w, room);
+      if (x > 0 && x + cw > room) {
+        lines += 1;
+        x = 0;
+      }
+      x += cw + 4;
     }
-    return { key: `uses/${h}`, name: h, says: c.thread };
-  });
-  const inputs = Object.entries(file.inputs ?? {}).map(([k, spec]) => ({
-    key: `inputs/${k}`,
-    name: k,
-    says: spec.default !== undefined ? shortValue(spec.default) : spec.by === "deploy" ? "set at deploy" : "",
-  }));
-  const rooms = Object.entries(file.rooms ?? {}).map(([k, r]) => {
-    const bar = /bar\.(\w+)$/.exec(r.room);
-    const what = bar ? `${bar[1]} bars` : r.room;
-    const of = r.assets?.length ? ` of ${r.assets.map((a) => (typeof a === "string" ? a : shortValue(a))).join("/")}` : "";
-    return { key: `rooms/${k}`, name: k, says: `${what}${of} from ${r.from}` };
-  });
-  return [
-    { label: "Uses", items: uses },
-    { label: "Inputs", items: inputs },
-    { label: "Rooms", items: rooms },
-  ];
+    h += 17 + lines * LINE_H + 6;
+  }
+  return Math.ceil(h + 10);
 }
 
 const SetupCard = memo(function SetupCard({ data }: NodeProps<Node<SetupData>>) {
   return (
     <div
       className={`flex cursor-pointer flex-col rounded-[14px] border bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)] transition-[border-color,box-shadow] duration-150 ${data.sel ? "border-[var(--agx-ink)] ring-1 ring-[var(--agx-ink)]" : "border-white/80 hover:border-black/15"}`}
-      style={{ width: SETUP_W, height: SETUP_H }}
+      style={{ width: SETUP_W, minHeight: data.h }}
     >
       <div className="flex items-center gap-1.5 px-3 pt-2.5 text-[11px]">
         <Plug className="h-3 w-3 shrink-0 text-[var(--agx-ink-2)]" strokeWidth={1.8} />
         <span className="flex-1 font-medium text-[var(--agx-ink)]">Setup</span>
         <span className="shrink-0 rounded-[5px] bg-black/[0.06] px-1.5 py-px text-[10px] text-[var(--agx-ink-2)]">setup</span>
       </div>
-      <div className="mt-1.5 space-y-1 px-3">
+      <div className="mt-2 px-3 pb-1.5">
         {data.rows.map((row) => (
-          <div key={row.label} className="flex min-w-0 items-center gap-2 text-[11.5px]">
-            <span className="w-[46px] shrink-0 text-[var(--agx-ink-3)]">{row.label}</span>
-            <span className="flex min-w-0 flex-1 gap-1 overflow-hidden">
-              {row.items.length === 0 ? (
-                <span className="text-[var(--agx-ink-3)]">none</span>
-              ) : (
-                row.items.slice(0, row.items.length > 3 ? 2 : 3).map((it) => (
-                  <button
-                    key={it.key}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      data.onPick?.(it.key);
-                    }}
-                    title={`${it.name} · ${it.says}`}
-                    className="min-w-0 max-w-[220px] shrink truncate rounded-[6px] bg-black/[0.045] px-1.5 py-px text-left text-[var(--agx-ink-2)] hover:bg-black/[0.09] hover:text-[var(--agx-ink)]"
-                  >
-                    <span className="font-mono-code text-[10.5px] text-[var(--agx-ink)]">{it.name}</span>
-                    {it.says ? <span> · {it.says}</span> : null}
-                  </button>
-                ))
-              )}
-              {row.items.length > 3 && (
+          <div key={row.label} className="min-w-0 pb-1.5 text-[11.5px]">
+            <span className="block pb-0.5 text-[10.5px] text-[var(--agx-ink-3)]">{row.label}</span>
+            <span className="flex min-w-0 flex-wrap gap-1">
+              {row.items.map((it) => (
                 <button
+                  key={it.key}
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    data.onPick?.(row.items[2]!.key);
+                    data.onPick?.(it.key);
                   }}
-                  className="shrink-0 rounded-[6px] px-1.5 py-px text-[var(--agx-ink-3)] hover:bg-black/[0.06] hover:text-[var(--agx-ink)]"
+                  title={`${it.name} · ${it.says}`}
+                  className="min-w-0 max-w-full truncate rounded-[6px] bg-black/[0.045] px-1.5 py-px text-left leading-[18px] text-[var(--agx-ink-2)] hover:bg-black/[0.09] hover:text-[var(--agx-ink)]"
                 >
-                  +{row.items.length - 2} more
+                  <span className="font-mono-code text-[10.5px] text-[var(--agx-ink)]">{it.name}</span>
+                  {it.says ? <span> · {it.says}</span> : null}
                 </button>
-              )}
+              ))}
+              <button
+                type="button"
+                aria-label={`Add a ${SECTION_WORDS[row.section].one}`}
+                title={`Add a ${SECTION_WORDS[row.section].one}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onAdd?.(row.section);
+                }}
+                className="grid h-[20px] w-[20px] place-items-center rounded-[6px] text-[var(--agx-ink-3)] hover:bg-black/[0.07] hover:text-[var(--agx-ink)]"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
             </span>
           </div>
         ))}
       </div>
-      <Handle type="source" position={Position.Bottom} id="bottom" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" style={{ left: CARD_W / 2 }} />
+      <Handle type="source" position={Position.Right} id="right" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" style={{ top: CARD_H / 2 }} />
     </div>
   );
 });
@@ -309,7 +296,7 @@ const SetupCard = memo(function SetupCard({ data }: NodeProps<Node<SetupData>>) 
 const FirstSlot = memo(function FirstSlot({ data }: NodeProps<Node<{ content: React.ReactNode }>>) {
   return (
     <div className="flex items-center justify-center rounded-[14px] border border-dashed border-black/20 bg-white/30" style={{ width: CARD_W, height: CARD_H }}>
-      <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       {data.content}
     </div>
   );
@@ -470,7 +457,10 @@ export function TreeCanvas({
   onSelect,
   empty,
   orbs = [],
+  onAddSetup,
 }: {
+  /** "+" on a Setup card row: add a connector, input or room */
+  onAddSetup?: (section: Section) => void;
   strategy: AgentixStrategyFile;
   /** this sector's orbs, to name what the Setup card's orb handles trade through */
   orbs?: PaperOrb[];
@@ -494,18 +484,31 @@ export function TreeCanvas({
     const edges = [...out.edges];
     const style = { stroke: "rgba(25,23,24,0.42)", strokeWidth: 1.4 };
     const arrow = { type: MarkerType.ArrowClosed, width: 11, height: 11, color: style.stroke };
-    nodes.push({ id: SETUP_ID, type: "setup", position: { x: 0, y: -SETUP_H - 46 }, draggable: false, selectable: false, zIndex: 1, data: { rows: setupRows(strategy, orbs) } });
+    const items = setupItems(strategy, orbs);
+    const rows: SetupRow[] = [
+      { section: "uses", label: "Uses", items: items.uses },
+      { section: "inputs", label: "Inputs", items: items.inputs },
+      { section: "rooms", label: "Rooms", items: items.rooms },
+    ];
+    const h = setupHeight(rows);
+    nodes.push({ id: SETUP_ID, type: "setup", position: { x: -SETUP_W - SETUP_GAP, y: 0 }, draggable: false, selectable: false, zIndex: 1, data: { rows, h } });
     const first = stepless ? "@first" : out.first;
     if (stepless) nodes.push({ id: "@first", type: "first", position: { x: 0, y: 0 }, draggable: false, selectable: false, zIndex: 2, data: { content: empty } });
-    if (first) edges.push({ id: "e-setup", source: SETUP_ID, sourceHandle: "bottom", target: first, targetHandle: "top", type: "default", markerEnd: arrow, style: { ...style, strokeDasharray: "3 4" } });
+    if (first) edges.push({ id: "e-setup", source: SETUP_ID, sourceHandle: "right", target: first, targetHandle: "left", type: "default", markerEnd: arrow, style: { ...style, strokeDasharray: "3 4" } });
     return { nodes, edges };
   }, [strategy, backtest, orbs, stepless, empty]);
   const onPickRef = useRef(onSelect);
   onPickRef.current = onSelect;
+  const onAddRef = useRef(onAddSetup);
+  onAddRef.current = onAddSetup;
   const nodes = useMemo(
     () =>
       laid.nodes.map((x) => {
-        if (x.id === SETUP_ID) return { ...x, data: { ...x.data, sel: Boolean(selected?.startsWith(SETUP_ID)), onPick: (k: string) => onPickRef.current?.(`${SETUP_ID}/${k}`) } };
+        if (x.id === SETUP_ID)
+          return {
+            ...x,
+            data: { ...x.data, sel: Boolean(selected?.startsWith(SETUP_ID)), onPick: (k: string) => onPickRef.current?.(`${SETUP_ID}/${k}`), onAdd: (sec: Section) => onAddRef.current?.(sec) },
+          };
         return (x.data as CardData | FrameData).node?.id === selected && selected ? { ...x, data: { ...x.data, sel: true } } : x;
       }),
     [laid.nodes, selected],

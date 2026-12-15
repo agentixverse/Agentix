@@ -54,14 +54,17 @@ type Flow = { getNodes: () => unknown[]; getNodesBounds: (nodes: never[]) => Rec
  * Centre the cards in the spot. Never shrink them below `minZoom` so they stay readable;
  * a tree taller than the spot starts at its top and feathers out below.
  */
+/** The canvas's tab row (Rules · Backtest · Runs, and the view switch) runs along the spot's top: fits start below it. */
+const TOOLBAR = 40;
+
 export function fitIntoSpot(flow: Flow, frame: Frame, gap: number, minZoom: number, maxZoom: number) {
   const nodes = flow.getNodes();
   if (nodes.length === 0) return false;
   const b = flow.getNodesBounds(nodes as never[]);
   const left = frame.left + gap;
-  const top = frame.top + gap;
+  const top = frame.top + TOOLBAR + gap;
   const w = frame.width - frame.left - frame.right - gap * 2;
-  const h = frame.height - frame.top - frame.bottom - gap * 2;
+  const h = frame.height - frame.top - frame.bottom - TOOLBAR - gap * 2;
   if (w <= 0 || h <= 0 || b.width <= 0 || b.height <= 0) return false;
   const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(w / b.width, h / b.height)));
   const x = left + Math.max(0, (w - b.width * zoom) / 2) - b.x * zoom;

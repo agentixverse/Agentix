@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
+import { Code2, PanelRight, Download, MoreHorizontal, Pause, Play, Square } from "lucide-react";
 import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
@@ -12,9 +12,10 @@ import { SETUP_ID, TreeCanvas } from "./TreeCanvas";
 import { BacktestView } from "./BacktestView";
 import { BlockPanel, KindMenu } from "./BlockPanel";
 import { JsonEditor } from "./JsonEditor";
-import { SetupPanel } from "./SetupPanel";
+import { SetupItemPage, SetupSummary } from "./SetupPanel";
+import { addItem, type Section } from "../lib/setup";
 import { RunsPanel } from "./RunsPanel";
-import { addInside, newNode, replace } from "../lib/tree";
+import { addInside, newNode } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
 export type SaveState = "unsaved" | "saving" | "saved";
@@ -56,16 +57,17 @@ interface StrategyViewProps {
   onResume: () => void;
   onStop: () => void;
   onNew: () => void;
-  onOpenReport: () => void;
-  onOpenCode: () => void;
   onDownload: () => void;
   onExplain: (fill: BacktestFill) => Promise<TradeExplanation | null>;
   onAsk: (text: string) => void;
   onUndo: () => void;
 }
 
-const TABS = ["details", "runs", "ai"] as const;
-const VIEWS = ["tree", "summary", "backtest"] as const;
+const TABS = ["details", "ai"] as const;
+/** The canvas's pages: the rules (seen as a full tree, a summary or the file's JSON), the backtest, the runs. */
+const PAGES = ["rules", "backtest", "runs"] as const;
+const VIEWS = ["tree", "summary", "json"] as const;
+type Page = (typeof PAGES)[number];
 type View = (typeof VIEWS)[number];
 type Tab = (typeof TABS)[number];
 
@@ -75,8 +77,6 @@ export function StrategyView(props: StrategyViewProps) {
   const [aiOpen, setAiOpen] = useState(true);
   // the canvas view, the panel's tab and the step being edited live in the address, so each can be linked and Back works
   const [tab, setTab] = useUrlState<Tab>("panel", "details", oneOf(TABS));
-  // Details shows the selected thing's fields, or its JSON (a step's own, or the whole file for Setup)
-  const [as, setAs] = useUrlState<"fields" | "json">("as", "fields", oneOf(["fields", "json"] as const), "replace");
   // the block being edited; clicking one on the canvas opens the Block tab
   const [selected, setSelected] = useUrlState<string | null>("step", null, (v) => v.startsWith(SETUP_ID) || Boolean(find(strategy.tree, v)), "replace");
   const select = (id: string | null) => {
@@ -87,7 +87,16 @@ export function StrategyView(props: StrategyViewProps) {
     }
   };
   const stepNode = selected && !selected.startsWith(SETUP_ID) ? (find(strategy.tree, selected)?.node ?? null) : null;
-  const [canvas, setCanvas] = useUrlState<View>("view", "tree", oneOf(VIEWS));
+  const [page, setPage] = useUrlState<Page>("page", "rules", oneOf(PAGES));
+  // how the rules are seen; the last choice sticks for the session, across strategies
+  const [view, setView] = useUrlState<View>("view", "tree", oneOf(VIEWS), "push", "rules-view");
+  const setupKey = selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null;
+  const addSetup = (section: Section) => {
+    const added = addItem(strategy, section, props.threads, props.orbs);
+    if (!added) return;
+    props.onEdit(added.file);
+    select(`${SETUP_ID}/${added.key}`);
+  };
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -132,15 +141,6 @@ export function StrategyView(props: StrategyViewProps) {
           }
           sub={
             <span className="block">
-              {!deployment && (
-                <InlineEdit
-                  small
-                  value={strategy.directions ?? ""}
-                  placeholder="Add a description"
-                  label="Description"
-                  onCommit={(t) => props.onEdit({ ...strategy, directions: t })}
-                />
-              )}
               <span className="flex flex-wrap items-center gap-x-1.5">
                 <TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />
                 <NotReady check={props.check} strategy={strategy} />
@@ -175,7 +175,13 @@ export function StrategyView(props: StrategyViewProps) {
               <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
                 <PanelRight className="h-4 w-4" />
               </IconButton>
-              <MoreMenu onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
+              <MoreMenu
+                onCode={() => {
+                  setPage("rules");
+                  setView("json");
+                }}
+                onDownload={props.onDownload}
+              />
             </>
           }
         />
@@ -200,7 +206,7 @@ export function StrategyView(props: StrategyViewProps) {
                 : { inset: 0 }
             }
           >
-            {!frame || canvas === "backtest" ? null : canvas === "tree" ? (
+            {!frame || page !== "rules" || view === "json" ? null : view === "tree" ? (
               <TreeCanvas
                 strategy={strategy}
                 backtest={backtest}
@@ -208,6 +214,7 @@ export function StrategyView(props: StrategyViewProps) {
                 selected={selected}
                 onSelect={select}
                 orbs={props.orbs}
+                onAddSetup={addSetup}
                 empty={
                   <div className="text-center">
                     <p className="mb-3 text-[13.5px] text-[var(--agx-ink-2)]">No steps yet.</p>
@@ -227,9 +234,33 @@ export function StrategyView(props: StrategyViewProps) {
               <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
             )}
           </div>
-          {canvas === "backtest" && (
+          {page === "rules" && view === "json" && (
+            <div className="absolute inset-0 flex flex-col pt-[52px]">
+              <div className="agx-tile flex min-h-0 flex-1 flex-col rounded-[20px] p-4">
+                <JsonEditor
+                  label="Strategy file as JSON"
+                  value={strategy}
+                  check={(v) => (v && typeof v === "object" && "tree" in v ? null : "a strategy file needs at least a tree")}
+                  onApply={props.onEdit}
+                />
+              </div>
+            </div>
+          )}
+          {page === "runs" && (
+            <div className="absolute inset-0 flex flex-col pt-[52px]">
+              <div className="agx-tile flex min-h-0 flex-1 flex-col rounded-[20px] p-5 pb-0">
+                <div className="agx-tile-scroll -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+                  <div className="max-w-[760px]">
+                    <RunsPanel strategyId={props.strategyId} journal={props.journal} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          {page === "backtest" && (
             <BacktestView
               backtest={backtest}
+              check={props.check}
               loading={props.backtesting}
               error={props.backtestError}
               at={props.backtestAt}
@@ -238,21 +269,26 @@ export function StrategyView(props: StrategyViewProps) {
               stepless={stepless}
               onChangeDays={props.onChangeDays}
               onReplay={props.onReplay}
-              onOpenReport={props.onOpenReport}
+              onApplySweep={(row) => row.paramKey && row.paramValue !== undefined && props.onPatch(row.paramKey, Number(row.paramValue))}
               onExplain={props.onExplain}
             />
           )}
           <div className="absolute left-0 top-0 z-10">
-            <Segmented value={canvas} options={[...VIEWS]} labels={{ tree: "Full tree", summary: "Summary", backtest: "Backtest" }} onChange={setCanvas} />
+            <Segmented value={page} options={[...PAGES]} labels={{ rules: "Rules", backtest: "Backtest", runs: "Runs" }} onChange={setPage} />
           </div>
-          <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+          {page === "rules" && (
+            <div className="absolute right-0 top-0 z-10">
+              <Segmented value={view} options={[...VIEWS]} labels={{ tree: "Full tree", summary: "Summary", json: "JSON" }} onChange={setView} />
+            </div>
+          )}
+          <div className="absolute right-3 top-14 z-10 flex items-center gap-2">
             {props.patching && (
               <span className="pointer-events-none rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">Replaying the new rules…</span>
             )}
           </div>
-          {canvas !== "backtest" && (
+          {page === "rules" && view !== "json" && (
             <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-              {canvas === "tree" ? "Click a step to change it" : "Click any number to change it"}
+              {view === "tree" ? "Click a step to change it" : "Click any number to change it"}
             </div>
           )}
         </div>
@@ -263,47 +299,29 @@ export function StrategyView(props: StrategyViewProps) {
               <Segmented
                 value={tab}
                 options={[...TABS]}
-                labels={{ details: "Details", runs: "Runs", ai: "Agent" }}
+                labels={{ details: "Details", ai: "Agent" }}
                 onChange={setTab}
               />
             </div>
             <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
-              {tab === "details" && (
-                <>
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-[11px] text-[var(--agx-ink-3)]">{stepNode ? (as === "json" ? `Step · ${stepNode.id}` : "Step") : as === "json" ? "Setup · the whole file" : "Setup"}</span>
-                    <Segmented value={as} options={["fields", "json"] as ("fields" | "json")[]} labels={{ fields: "Fields", json: "JSON" }} onChange={setAs} />
-                  </div>
-                  {as === "json" ? (
-                    stepNode ? (
-                      <JsonEditor
-                        label={`${stepNode.id} as JSON`}
-                        value={stepNode}
-                        check={(v) => (v && typeof v === "object" && !Array.isArray(v) && "kind" in v && "id" in v ? null : "a step needs at least an id and a kind")}
-                        onApply={(v) => {
-                          props.onEdit(replace(strategy, stepNode.id, v));
-                          if (v.id !== stepNode.id) select(v.id);
-                        }}
-                      />
-                    ) : (
-                      <JsonEditor
-                        label="Strategy file as JSON"
-                        value={strategy}
-                        check={(v) => (v && typeof v === "object" && "tree" in v ? null : "a strategy file needs at least a tree")}
-                        onApply={props.onEdit}
-                      />
-                    )
-                  ) : stepNode ? (
-                    <BlockPanel strategy={strategy} selected={stepNode.id} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to. Click a step on the canvas to change it.</p>
-                      <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} focus={selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null} />
-                    </div>
-                  )}
-                </>
-              )}
-              {tab === "runs" && <RunsPanel strategyId={props.strategyId} journal={props.journal} />}
+              {tab === "details" &&
+                (stepNode ? (
+                  <BlockPanel strategy={strategy} selected={stepNode.id} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
+                ) : setupKey ? (
+                  <SetupItemPage
+                    strategy={strategy}
+                    itemKey={setupKey}
+                    threads={props.threads}
+                    orbs={props.orbs}
+                    check={props.check}
+                    onEdit={props.onEdit}
+                    onOpen={(k) => select(`${SETUP_ID}/${k}`)}
+                    onBack={() => select(null)}
+                    onStep={(id) => select(id)}
+                  />
+                ) : (
+                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable={!deployment} onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} />
+                ))}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>
           </aside>
@@ -434,7 +452,7 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
-function MoreMenu({ onReport, onCode, onDownload }: { onReport: () => void; onCode: () => void; onDownload: () => void }) {
+function MoreMenu({ onCode, onDownload }: { onCode: () => void; onDownload: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -447,7 +465,6 @@ function MoreMenu({ onReport, onCode, onDownload }: { onReport: () => void; onCo
   }, [open]);
 
   const items: { label: string; Icon: typeof Code2; run: () => void }[] = [
-    { label: "Full replay report", Icon: FileBarChart2, run: onReport },
     { label: "Strategy file", Icon: Code2, run: onCode },
     { label: "Download file", Icon: Download, run: onDownload },
   ];

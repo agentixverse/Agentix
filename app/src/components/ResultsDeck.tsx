@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowUpRight, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { BacktestFill, BacktestResponse, TradeExplanation } from "../types";
 import { formatPct, formatPrice, formatShortDate, formatUsd } from "../utils/format";
 import { clockTime } from "./ui";
@@ -11,12 +11,11 @@ interface ResultsDeckProps {
   error: string | null;
   days: number;
   base: string;
-  onOpenReport: () => void;
   onExplain: (fill: BacktestFill) => Promise<TradeExplanation | null>;
 }
 
 /** Replay summary for the side panel. Every number comes from the replay response; nothing shows before it arrives. */
-export function ReplaySummary({ backtest, loading, error, days, base, onOpenReport, chartHeight = 120 }: Omit<ResultsDeckProps, "onExplain"> & { chartHeight?: number }) {
+export function ReplaySummary({ backtest, loading, error, days, base, chartHeight = 120 }: Omit<ResultsDeckProps, "onExplain"> & { chartHeight?: number }) {
   if (error && !backtest) return <p className="text-[13px] leading-relaxed text-[var(--agx-negative)]">Replay failed: {error}</p>;
   if (!backtest && !loading) return <p className="text-[13px] text-[var(--agx-ink-3)]">Not replayed yet.</p>;
   if (!backtest) {
@@ -80,9 +79,6 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
         <Tile label="Biggest drop" value={formatPct(-Math.abs(s.maxDrawdownPct))} note="Peak to low" />
         <Tile label="Fees" value={`$${s.feesUsd.toFixed(2)}`} note="Simulated" />
       </div>
-      <button type="button" onClick={onOpenReport} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
-        Full replay report <ArrowUpRight className="h-3.5 w-3.5" />
-      </button>
     </div>
   );
 }

@@ -529,5 +529,4 @@ export interface StreamEvent {
 
 export type Panel = "new" | "edit" | "history" | "wallet" | "threads" | "runtime" | "guards" | "journal" | "code" | "deploy" | "fill" | "settings" | "report" | "rules";
 export type Draft = Pick<AuthorResponse, "strategy" | "visualGraph"> & { label: string; at: number; days: TimeHorizonDays; poolAddress?: string; assistant?: boolean };
-export type ReportTab = "Overview" | "Fills" | "Stress test" | "Parameter sweep" | "Diagnostics";
 export type TimeHorizonDays = 7 | 30 | 90;
