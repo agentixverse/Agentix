@@ -251,33 +251,15 @@ function Column({
 
           <div className="mt-3 flex gap-1.5">
             <Pill dark onClick={() => onOpen(c)}>Open</Pill>
-            {isLatest && live && d && (
-              <Pill onClick={() => onPause(d)}>
-                <Pause className="h-3.5 w-3.5" /> Pause
-              </Pill>
-            )}
-            {isLatest && paused && d && (
-              <Pill onClick={() => onResume(d)}>
-                <Play className="h-3.5 w-3.5" /> Resume
-              </Pill>
-            )}
-            {isLatest && current && d && (
-              <Pill danger onClick={() => onStop(d)}>
-                <Square className="h-3 w-3" /> Stop
-              </Pill>
-            )}
             {!isLatest && <Pill onClick={() => setPicked(null)}>Latest run</Pill>}
-            {c.saved && !c.deployment && (
-              <button
-                type="button"
-                onClick={() => onDelete(c)}
-                aria-label={`Delete ${strategyTitle(c.strategy)}`}
-                title="Delete this strategy"
-                className="ml-auto rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 hover:text-[var(--agx-negative)]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
+            <div className="ml-auto flex gap-0.5">
+              {isLatest && live && d && <IconButton label="Pause" onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+              {isLatest && paused && d && <IconButton label="Resume" onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+              {isLatest && current && d && <IconButton label="Stop" title="Stop and sell what it holds" danger onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+              {c.saved && !c.deployment && (
+                <IconButton label={`Delete ${strategyTitle(c.strategy)}`} title="Delete this strategy" danger onClick={() => onDelete(c)} icon={<Trash2 className="h-3.5 w-3.5" />} />
+              )}
+            </div>
           </div>
         </div>
 
@@ -517,6 +499,21 @@ function RangeSheet({
         </button>
       </div>
     </div>
+  );
+}
+
+/** The quiet icon button the column's row uses: grey until you point at it; red on hover when it ends something. */
+function IconButton({ label, title, icon, onClick, danger }: { label: string; title?: string; icon: React.ReactNode; onClick: () => void; danger?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={title ?? label}
+      className={`rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 ${danger ? "hover:text-[var(--agx-negative)]" : "hover:text-[var(--agx-ink)]"}`}
+    >
+      {icon}
+    </button>
   );
 }
 

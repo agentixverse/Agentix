@@ -41,7 +41,7 @@ function ThreadRow({ t, first }: { t: ThreadStatus; first: boolean }) {
   return (
     <article className={`grid gap-x-10 gap-y-4 py-6 lg:grid-cols-[13rem_minmax(0,1fr)] ${first ? "" : "border-t border-[var(--agx-hairline)]"}`}>
       <header>
-        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--agx-ink-3)]">{kindWord(t.kind)}</p>
+        <p className="text-[11px] text-[var(--agx-ink-3)]">{kindWord(t.kind)}</p>
         <h2 className="mt-1 text-[20px] tracking-[-0.015em] text-[var(--agx-ink)]">{t.name}</h2>
         <p className="mt-0.5 font-mono-code text-[11.5px] text-[var(--agx-ink-3)]">
           {t.version ? `v${t.version}` : ""}
@@ -104,7 +104,7 @@ function ThreadRow({ t, first }: { t: ThreadStatus; first: boolean }) {
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11.5px] text-[var(--agx-ink-3)]">{label}</dt>
+      <dt className="text-[11px] text-[var(--agx-ink-3)]">{label}</dt>
       <dd className="mt-1 text-[var(--agx-ink)]">{children}</dd>
     </div>
   );
@@ -113,9 +113,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 /* ───────────────────────── Guardrails ───────────────────────── */
 
 /**
- * The kill switch first, stated in one large line. Then the checks every order passes, in the order
- * the door runs them (docs/reference/laws/door.mdx), with the two you control showing where they stand.
- * Then this sector, and what the switch has done before.
+ * Laid out like an orb's page: the switch's state in the big header tile, what each action does in the
+ * strip under it, then the sector's money and limits beside the switch's history.
  */
 export function GuardrailsPage({
   kills,
@@ -143,153 +142,92 @@ export function GuardrailsPage({
   const paper = (sectorMode ?? "paper") === "paper";
   const history = journal.filter((e) => e.type === "kill" || e.type === "kill.lifted" || /refus/i.test(e.type)).slice(0, 12);
 
-  const checks: { title: string; body: string; state?: React.ReactNode }[] = [
-    { title: "It belongs here", body: "The strategy may act for this sector, and its orb and thread are this sector's own." },
-    { title: "Its mission is open", body: "A buy needs a mission that is exploring or live. A finished mission takes nothing." },
-    { title: "The market allows it", body: "The thread offers this kind of order for this asset, and the size fits the market's smallest step." },
-    {
-      title: "No kill switch is on",
-      body: "While the switch is on, nothing new opens.",
-      state: on ? <span className="text-[var(--agx-negative)]">On now</span> : "Off now",
-    },
-    {
-      title: "It stays within the limits",
-      body: "Every limit set on this sector and its orbs, counted in USD.",
-      state: limits.length === 0 ? "None set" : `${limits.length} set`,
-    },
-  ];
-
   return (
-    <div className="space-y-10">
-      <PageTitle title="Guardrails" sub="What stands between a strategy and the market. Every order is checked here before it goes out." />
+    <div className="space-y-5">
+      <PageTitle title="Guardrails" sub={`One switch stops every strategy in ${sector} at once.`} />
 
-      {/* the switch, in one line you can read from across the room */}
-      <section className="agx-tile rounded-[20px] px-6 py-6">
-        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--agx-ink-3)]">Kill switch</p>
-        {!on ? (
-          <div className="mt-2 flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+      <header className="agx-tile overflow-hidden rounded-[20px]">
+        <div className="px-6 py-5">
+          <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="min-w-0">
-              <h2 className="text-[30px] font-light leading-tight tracking-[-0.025em] text-[var(--agx-ink)]">Off. Trading is open.</h2>
-              <p className="mt-1.5 max-w-[56ch] text-[13.5px] leading-relaxed text-[var(--agx-ink-2)]">
-                {running > 0 ? `${running} ${running === 1 ? "strategy is" : "strategies are"} running in ${sector}.` : `Nothing is running in ${sector}.`} Pulling the switch acts on all of them at once.
+              <p className="text-[11px] text-[var(--agx-ink-3)]">Kill switch</p>
+              <p className={`mt-1 text-[38px] font-light leading-none tracking-[-0.03em] ${on ? "text-[var(--agx-negative)]" : "text-[var(--agx-ink)]"}`}>
+                {!on ? "Off" : on.level === "flatten" ? "Selling everything" : "No new buys"}
+              </p>
+              <p className="mt-2 text-[13px] text-[var(--agx-ink-2)]">
+                {on
+                  ? `${on.reason}${on.createdAt ? ` · pulled ${timeAgo(on.createdAt, now)}` : ""}`
+                  : running > 0
+                    ? `${running} ${running === 1 ? "strategy is" : "strategies are"} running.`
+                    : "Nothing is running."}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => onKill("reduce")} className="agx-pill h-10 rounded-[11px] px-4 text-[13px] font-medium text-[var(--agx-ink)]" title="Running strategies keep what they hold but can't open anything new.">
-                Stop new buys
+            {on ? (
+              <button type="button" onClick={() => onLift(on)} className="agx-pill-dark h-9 rounded-[10px] px-3.5 text-[12.5px] font-medium">
+                Turn it off
               </button>
-              <button
-                type="button"
-                onClick={() => onKill("flatten")}
-                className="h-10 rounded-[11px] bg-[var(--agx-negative)] px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
-                title="Sells every open position now and stops every strategy."
-              >
-                Sell everything
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-2 space-y-4">
-            {kills.map((k) => (
-              <div key={k.id} className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
-                <div className="min-w-0">
-                  <h2 className="text-[30px] font-light leading-tight tracking-[-0.025em] text-[var(--agx-negative)]">
-                    On. {k.level === "flatten" ? "Selling everything." : "No new buys."}
-                  </h2>
-                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--agx-ink-2)]">
-                    {k.reason}
-                    {k.createdAt ? ` · pulled ${timeAgo(k.createdAt, now)}` : ""}
-                    {k.level === "flatten" ? "" : " · strategies keep what they hold"}
-                  </p>
-                </div>
-                <button type="button" onClick={() => onLift(k)} className="agx-pill-dark h-10 rounded-[11px] px-4 text-[13px] font-medium">
-                  Turn it off
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => onKill("reduce")} className="agx-pill h-9 rounded-[10px] px-3.5 text-[12.5px] text-[var(--agx-ink)]">
+                  Stop new buys
+                </button>
+                <button type="button" onClick={() => onKill("flatten")} className="h-9 rounded-[10px] bg-[var(--agx-negative)] px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90">
+                  Sell everything
                 </button>
               </div>
-            ))}
-          </div>
-        )}
-        <dl className="mt-6 grid gap-x-10 gap-y-3 border-t border-[var(--agx-hairline)] pt-4 text-[12.5px] sm:grid-cols-2">
-          <div>
-            <dt className="font-medium text-[var(--agx-ink)]">Stop new buys</dt>
-            <dd className="mt-0.5 leading-relaxed text-[var(--agx-ink-2)]">Running strategies keep what they hold, but can't open anything new.</dd>
-          </div>
-          <div>
-            <dt className="font-medium text-[var(--agx-negative)]">Sell everything</dt>
-            <dd className="mt-0.5 leading-relaxed text-[var(--agx-ink-2)]">Sells every open position now and stops every strategy.</dd>
-          </div>
-        </dl>
-      </section>
-
-      {/* the checks, in the door's order */}
-      <section className="grid gap-x-12 gap-y-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <header>
-          <h2 className="text-[20px] tracking-[-0.015em] text-[var(--agx-ink)]">Every order, five checks</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-            In this order, every time. One no and the order never leaves. Limits never block a sell of what a strategy already holds, so there is always a way out.
-          </p>
-        </header>
-        <ol className="agx-tile rounded-[20px] px-6">
-          {checks.map((c, i) => (
-            <li key={c.title} className={`grid grid-cols-[2rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-4 ${i === 0 ? "" : "border-t border-[var(--agx-hairline)]"}`}>
-              <span className="font-mono-code text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(i + 1).padStart(2, "0")}</span>
-              <div className="min-w-0">
-                <h3 className="text-[14.5px] text-[var(--agx-ink)]">{c.title}</h3>
-                <p className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--agx-ink-2)]">{c.body}</p>
-              </div>
-              {c.state ? <span className="text-[12.5px] text-[var(--agx-ink-2)]">{c.state}</span> : <span />}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* this sector */}
-      <section className="grid gap-x-12 gap-y-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <header>
-          <h2 className="text-[20px] tracking-[-0.015em] text-[var(--agx-ink)]">{sectorName ?? "This sector"}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">The limits set here apply to every strategy and orb in it.</p>
-        </header>
-        <dl className="agx-tile grid gap-x-10 gap-y-5 rounded-[20px] px-6 py-5 text-[13px] sm:grid-cols-2">
-          <div>
-            <dt className="text-[11.5px] text-[var(--agx-ink-3)]">Money</dt>
-            <dd className="mt-1 text-[var(--agx-ink)]">{paper ? "Paper, made up. Never real money." : "Live, real money."}</dd>
-            <dd className="mt-0.5 text-[12px] text-[var(--agx-ink-3)]">Set when the sector was made, and fixed for good.</dd>
-          </div>
-          <div>
-            <dt className="text-[11.5px] text-[var(--agx-ink-3)]">Limits</dt>
-            {limits.length === 0 ? (
-              <dd className="mt-1 text-[var(--agx-ink-2)]">None beyond the five checks.</dd>
-            ) : (
-              limits.map(([k, v]) => (
-                <dd key={k} className="mt-1 flex items-baseline justify-between gap-4">
-                  <span className="text-[var(--agx-ink-2)]">{k.replace(/_/g, " ")}</span>
-                  <span className="font-mono-code text-[12px] tabular-nums text-[var(--agx-ink)]">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
-                </dd>
-              ))
             )}
           </div>
-        </dl>
-      </section>
+        </div>
+        <div className="grid gap-x-8 gap-y-1 border-t border-[var(--agx-hairline)] bg-black/[0.025] px-6 py-3 text-[12px] text-[var(--agx-ink-3)] sm:grid-cols-2">
+          <p>
+            <span className="text-[var(--agx-ink)]">Stop new buys</span> keeps what each strategy holds but opens nothing new.
+          </p>
+          <p>
+            <span className="text-[var(--agx-negative)]">Sell everything</span> sells every position and stops every strategy.
+          </p>
+        </div>
+      </header>
 
-      {/* what the switch and the checks have done */}
-      <section className="grid gap-x-12 gap-y-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <header>
-          <h2 className="text-[20px] tracking-[-0.015em] text-[var(--agx-ink)]">History</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">Each time the switch was pulled or turned off, and each order a check refused.</p>
-        </header>
-        {history.length === 0 ? (
-          <p className="text-[13px] text-[var(--agx-ink-3)] lg:pt-1.5">Nothing yet.</p>
-        ) : (
-          <ol className="agx-tile rounded-[20px] px-6">
-            {history.map((e, i) => (
-              <li key={e.seq} className={`flex items-baseline justify-between gap-4 py-3.5 ${i === 0 ? "" : "border-t border-[var(--agx-hairline)]"}`}>
-                <span className="min-w-0 text-[13px] text-[var(--agx-ink)]">{historyLine(e)}</span>
-                <span className="shrink-0 text-[12px] tabular-nums text-[var(--agx-ink-3)]">{timeAgo(e.at, now)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      <div className="grid gap-8 px-1 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-12">
+        <div className="space-y-6">
+          <section>
+            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Money</h2>
+            <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">{paper ? "Paper. Never real money." : "Live, real money."}</p>
+            <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">Set when the sector was made. It can't be changed later.</p>
+          </section>
+          <section>
+            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Sector limits</h2>
+            {limits.length === 0 ? (
+              <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">None set.</p>
+            ) : (
+              <ul className="mt-2 space-y-1">
+                {limits.map(([k, v]) => (
+                  <li key={k} className="flex items-baseline justify-between gap-4 text-[13.5px]">
+                    <span className="text-[var(--agx-ink-2)]">{k.replace(/_/g, " ")}</span>
+                    <span className="tabular-nums text-[var(--agx-ink)]">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">A limit never stops a strategy selling what it holds.</p>
+          </section>
+        </div>
+        <section>
+          <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">History · {history.length}</h2>
+          {history.length === 0 ? (
+            <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">Nothing yet.</p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {history.map((e) => (
+                <li key={e.seq} className="agx-tile flex items-baseline justify-between gap-4 rounded-[12px] px-3.5 py-2.5 text-[13px]">
+                  <span className="min-w-0 text-[var(--agx-ink)]">{historyLine(e)}</span>
+                  <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--agx-ink-3)]">{timeAgo(e.at, now)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
