@@ -236,6 +236,10 @@ export const api = {
     return request(`/api/threads/${encodeURIComponent(hash)}/trust`, { method: "POST" });
   },
 
+  strategyRuns(strategyId: number): Promise<{ runs: unknown[] }> {
+    return request(`/api/strategies/${strategyId}/runs`);
+  },
+
   orbMissions(orbId: string): Promise<{ missions: { id: number; state: string; created_at: number; realized_usd: { amount: string } | null; pair?: string | null; strategy_name?: string | null }[] }> {
     return request(`/api/orbs/${encodeURIComponent(orbId)}/missions`);
   },

@@ -2455,13 +2455,16 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   }
 
   /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
-  async function orbMissions(orbId: number) {
+  /**
+   * The sector's missions with what each made or lost in USD. The list values a result only when it spans several
+   * assets; a one-asset result (the usual USDC profit) is valued here (context/issues-to-fix.md, item 20).
+   */
+  async function valuedMissions() {
     const d = requireDb();
-    const mine = (await missionsOfSector(d, sectorId, valuationRef)).filter((m) => m.orb_ids.includes(orbId));
-    // the list values a result only when it spans several assets; a one-asset result (the usual USDC profit) is valued here
+    const all = await missionsOfSector(d, sectorId, valuationRef);
     const mode = d.query<{ mode: string }, [number]>("SELECT mode FROM sectors WHERE id = ?").get(sectorId)?.mode === "live" ? "live" : "sector";
-    const missions = await Promise.all(
-      mine.map(async (m) => {
+    return Promise.all(
+      all.map(async (m) => {
         if (m.realized_usd || !m.realized?.length || !valuationRef) return m;
         try {
           let total = 0n;
@@ -2472,7 +2475,41 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         }
       }),
     );
-    return { missions };
+  }
+
+  /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
+  async function orbMissions(orbId: number) {
+    return { missions: (await valuedMissions()).filter((m) => m.orb_ids.includes(orbId)) };
+  }
+
+  /**
+   * Every run of one saved strategy (each deployment of any of its versions), newest first, with its missions and
+   * what each made or lost; for the composer's Runs tab.
+   */
+  async function strategyRuns(strategyId: number) {
+    const d = requireDb();
+    const deps = listDeployments(d, { sectorId })
+      .filter((dep) => templateOfVersion(d, dep.version_id) === strategyId)
+      .sort((a, b) => b.id - a.id);
+    if (!deps.length) return { runs: [] };
+    const ofDep = new Map(
+      d
+        .query<{ id: number; deployment_id: number | null }, [number]>("SELECT id, deployment_id FROM missions WHERE sector_id = ?")
+        .all(sectorId)
+        .map((r) => [r.id, r.deployment_id] as const),
+    );
+    const missions = await valuedMissions();
+    return {
+      runs: deps.map((dep) => {
+        const f = formatDeployment(d, dep.id);
+        return {
+          deployment: { id: f.id, status: f.status, createdAt: f.createdAt, versionId: f.versionId, fillsCount: f.fillsCount, orbId: f.orbId },
+          missions: missions
+            .filter((m) => ofDep.get(m.id) === dep.id)
+            .map((m) => ({ id: m.id, state: m.state, created_at: m.created_at, realized_usd: m.realized_usd, unrealized_usd: m.unrealized_usd, by: m.by })),
+        };
+      }),
+    };
   }
 
   /** Replaces the sector's policy; the door reads it on the next order (docs/reference/laws/policy.mdx). */
@@ -2546,6 +2583,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     setSectorLimits,
     setOrbLimits,
     orbMissions,
+    strategyRuns,
     threadPanel,
     trustThreadRelease,
     readRecentJournal,

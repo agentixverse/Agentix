@@ -840,6 +840,8 @@ export function App() {
             check={check}
             threads={boot?.threads ?? []}
             orbs={orbs}
+            strategyId={savedId}
+            journal={journal}
             onSave={handleSave}
             onStart={() => setShowStart(true)}
             onPause={() => thisDeployment && act(() => api.pauseDeployment(thisDeployment.id))}

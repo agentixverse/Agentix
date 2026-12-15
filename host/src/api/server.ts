@@ -289,6 +289,11 @@ export function serveHost(opts: {
           return json(host.threadPanel(threadUiMatch[1]!, threadUiMatch[2]!));
         }
 
+        const runsMatch = /^\/api\/strategies\/(\d+)\/runs$/.exec(path);
+        if (method === "GET" && runsMatch) {
+          return json(await host.strategyRuns(Number(runsMatch[1])));
+        }
+
         const orbMissionsMatch = /^\/api\/orbs\/([^/]+)\/missions$/.exec(path);
         if (method === "GET" && orbMissionsMatch) {
           const orbId = Number(decodeURIComponent(orbMissionsMatch[1]!));

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
-import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
 import { find } from "../lib/tree";
@@ -11,6 +11,7 @@ import { TreeCanvas } from "./TreeCanvas";
 import { ReplaySummary, TradesList } from "./ResultsDeck";
 import { BlockPanel, JsonPanel, KindMenu } from "./BlockPanel";
 import { SetupPanel } from "./SetupPanel";
+import { RunsPanel } from "./RunsPanel";
 import { addInside, newNode } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
@@ -43,6 +44,10 @@ interface StrategyViewProps {
   threads: ThreadStatus[];
   /** this sector's orbs, to say whether a connector's market has a connected account */
   orbs: PaperOrb[];
+  /** the saved strategy's id (null for a draft), for its runs */
+  strategyId: number | null;
+  /** the journal the app has loaded, to read a mission's entries in the Runs tab */
+  journal: JournalEntry[];
   onSave: () => void;
   onStart: () => void;
   onPause: () => void;
@@ -61,7 +66,9 @@ export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
-  type Tab = "block" | "setup" | "replay" | "trades" | "ai";
+  type Tab = "block" | "setup" | "replay" | "runs" | "ai";
+  // the Replay tab shows its summary or its trades
+  const [replayView, setReplayView] = useState<"summary" | "trades">("summary");
   const stepless0 = "children" in strategy.tree && strategy.tree.children.length === 0;
   const [tab, setTab] = useState<Tab>(stepless0 ? "block" : "replay");
   // the block being edited; clicking one on the canvas opens the Block tab
@@ -230,8 +237,8 @@ export function StrategyView(props: StrategyViewProps) {
             <div className="mb-3">
               <Segmented
                 value={tab}
-                options={["block", "setup", "replay", "trades", "ai"] as Tab[]}
-                labels={{ block: "Block", setup: "Setup", replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Agent" }}
+                options={["block", "setup", "replay", "runs", "ai"] as Tab[]}
+                labels={{ block: "Block", setup: "Setup", replay: "Replay", runs: "Runs", ai: "Agent" }}
                 onChange={setTab}
               />
             </div>
@@ -247,7 +254,18 @@ export function StrategyView(props: StrategyViewProps) {
               </div>
             )}
             <div className="agx-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
-              {tab === "replay" && (
+              {tab === "replay" && !stepless && backtest && (
+                <div className="mb-3">
+                  <Segmented
+                    value={replayView}
+                    options={["summary", "trades"] as ("summary" | "trades")[]}
+                    labels={{ summary: "Summary", trades: `Trades ${backtest.fills.length}` }}
+                    onChange={setReplayView}
+                  />
+                </div>
+              )}
+              {tab === "replay" && replayView === "trades" && !stepless && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
+              {tab === "replay" && (replayView === "summary" || stepless) && (
                 stepless ? (
                   <p className="text-[13px] leading-relaxed text-[var(--agx-ink-3)]">Add a first step, then replay it on past prices.</p>
                 ) : (
@@ -256,7 +274,7 @@ export function StrategyView(props: StrategyViewProps) {
               )}
               {tab === "block" && <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />}
               {tab === "setup" && <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} json={<JsonPanel strategy={strategy} onEdit={props.onEdit} />} />}
-              {tab === "trades" && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
+              {tab === "runs" && <RunsPanel strategyId={props.strategyId} journal={props.journal} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>
           </aside>
