@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { controlsStyle, fitIntoSpot, fitWhenMeasured, type Frame } from "../lib/frame";
+import { controlsStyle, type Frame } from "../lib/frame";
+import { AutoFit, useViewOwner } from "./AutoFit";
 import {
   Background,
   BackgroundVariant,
@@ -158,6 +159,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
   const [inited, setInited] = useState(false);
   const [placed, setPlaced] = useState(false);
   const placeOnce = useCallback(() => setPlaced(true), []);
+  const view = useViewOwner();
   const { nodes, edges } = useMemo(() => {
     const signalNode = graph.nodes.find((n) => n.kind === "signal");
     const triggerNode = graph.nodes.find((n) => n.kind === "trigger");
@@ -311,6 +313,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
         nodeTypes={nodeTypes}
         fitView={!frame}
         onInit={() => setInited(true)}
+        onMoveStart={view.onMoveStart}
         fitViewOptions={{ padding: 0.14, maxZoom: 1.05 }}
         minZoom={0.4}
         maxZoom={1.6}
@@ -322,37 +325,13 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
-        <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onFitView={() => requestAnimationFrame(() => window.dispatchEvent(new Event("agx-refit")))} />
-        <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} />
+        <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onZoomIn={view.onZoom} onZoomOut={view.onZoom} onFitView={view.onFit} />
+        <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} gap={48} touched={view.touched} />
       </ReactFlow>
     </div>
   );
 }
 
-/** Fit the cards once they are measured, and again whenever the canvas changes size. */
-function AutoFit({ box, frame, inited, onPlaced }: { box: React.RefObject<HTMLDivElement | null>; frame?: Frame | null; inited: boolean; onPlaced: () => void }) {
-  const flow = useReactFlow();
-  const ready = inited;
-  useEffect(() => {
-    if (!ready) return;
-    const fit = () => {
-      const done = frame ? fitIntoSpot(flow, frame, 48, 0.6, 1) : (void flow.fitView({ padding: 0.08, maxZoom: 1 }), true);
-      if (done) onPlaced();
-      return done;
-    };
-    const stops: (() => void)[] = [fitWhenMeasured(fit)];
-    const again = () => stops.push(fitWhenMeasured(fit));
-    window.addEventListener("agx-refit", again);
-    const ro = box.current ? new ResizeObserver(again) : null;
-    if (box.current) ro?.observe(box.current);
-    return () => {
-      stops.forEach((stop) => stop());
-      ro?.disconnect();
-      window.removeEventListener("agx-refit", again);
-    };
-  }, [ready, flow, box, frame, onPlaced]);
-  return null;
-}
 
 function protectionWords(posture?: ActionNodeData["protectionPosture"]): string | null {
   switch (posture) {
