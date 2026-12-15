@@ -436,7 +436,7 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
         const end = closed ? ms(closed.at) : undefined;
         const sameDay = end !== undefined && new Date(end).toDateString() === new Date(start).toDateString();
         const isRunning = end === undefined && id === open?.id;
-        const status = end !== undefined ? "" : isRunning ? open!.word : "Did not finish";
+        const status = end === undefined && !isRunning ? "Did not finish" : "";
         return (
           // With several missions, each gets its own line in the left margin, from its name to its last entry
           <section
@@ -448,11 +448,10 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
                 <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
-                  {dayLabel(start, now)}
-                  {end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : isRunning ? " → now" : ""}
+                  {isRunning ? open!.word : `${dayLabel(start, now)}${end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}`}
                 </p>
               </div>
-              {status && <span className={`shrink-0 pt-px text-[11.5px] ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>{status}</span>}
+              {status && <span className="shrink-0 pt-px text-[11.5px] text-[var(--agx-ink-3)]">{status}</span>}
             </header>
             <ol className="mt-2 space-y-3">
               {body.map((e) => (
