@@ -84,7 +84,7 @@ export function StrategiesBoard(props: {
         // the way the page's own scrollbar sits on its right edge. Columns keep their place.
         <>
           <div ref={spotRef} className="mt-5" />
-          <div className="agx-fade-x flex items-start gap-8 overflow-x-auto" style={boardBleed(frame, spotRef.current)}>
+          <div className="agx-fade-x agx-board flex gap-8 overflow-x-auto" style={boardBleed(frame, spotRef.current)}>
             {columns.map((c) => (
               <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
             ))}
@@ -104,8 +104,8 @@ function boardBleed(frame: ReturnType<typeof useSpotFrame>, spot: HTMLElement | 
     marginRight: -frame.right,
     paddingLeft: frame.left,
     paddingRight: frame.right,
-    // at least down to the window's bottom; a screen too short for the columns grows the page instead
-    minHeight: frame.height - (frame.top + window.scrollY),
+    // down to the window's bottom; a screen too short for the columns grows the page instead (min-height in .agx-board)
+    height: frame.height - (frame.top + window.scrollY),
     marginBottom: main ? -parseFloat(getComputedStyle(main).paddingBottom) : 0, // the page's bottom padding would add a scroll
   };
 }
@@ -161,7 +161,7 @@ function Column({
   };
 
   return (
-    <section className="agx-tile flex h-[calc(100vh-234px)] min-h-[440px] w-[340px] shrink-0 flex-col rounded-[18px]">
+    <section className="agx-tile flex min-h-[27.5rem] w-[340px] shrink-0 flex-col rounded-[18px]">
       <header className="border-b border-[var(--agx-hairline)] p-4 pb-3">
         <div className="flex items-start justify-between gap-2">
           <button type="button" onClick={() => onOpen(c)} className="min-w-0 text-left">

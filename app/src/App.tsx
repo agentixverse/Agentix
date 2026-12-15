@@ -14,6 +14,7 @@ import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
 import { returnFocus } from "./lib/focusReturn";
+import { trackDockSpace } from "./lib/frame";
 import { checkEveryWords, signalOf, strategyTitle } from "./lib/plain";
 import type {
   AgentixStrategyFile,
@@ -633,6 +634,7 @@ export function App() {
     <div className="relative min-h-screen w-full">
       {/* Floating dock */}
       <nav
+        ref={trackDockSpace}
         data-focus-skip
         aria-label="Agentix"
         className="fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-[16px] bg-white/75 p-1.5 shadow-lg backdrop-blur-xl lg:bottom-auto lg:left-4 lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 lg:flex-col"

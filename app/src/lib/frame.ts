@@ -75,3 +75,29 @@ export function fitWhenMeasured(fit: () => boolean | void): () => void {
   id = requestAnimationFrame(step);
   return () => cancelAnimationFrame(id);
 }
+
+/**
+ * When the dock floats along the bottom (phones), `--agx-dock-space` on <html> is how much of the
+ * window's bottom it covers, plus a gap. It is measured, not guessed: a bigger font or zoom makes the
+ * dock taller and the space follows. With the dock on the side it is 0.
+ * Use as a callback ref on the dock; React 19 runs the returned cleanup.
+ */
+export function trackDockSpace(dock: HTMLElement | null) {
+  if (!dock) return;
+  const root = document.documentElement;
+  const measure = () => {
+    const r = dock.getBoundingClientRect();
+    const h = root.clientHeight;
+    const atBottom = r.top > h / 2;
+    root.style.setProperty("--agx-dock-space", atBottom ? `${Math.ceil(h - r.top + 12)}px` : "0px");
+  };
+  measure();
+  const ro = new ResizeObserver(measure);
+  ro.observe(dock);
+  window.addEventListener("resize", measure);
+  return () => {
+    ro.disconnect();
+    window.removeEventListener("resize", measure);
+    root.style.removeProperty("--agx-dock-space");
+  };
+}
