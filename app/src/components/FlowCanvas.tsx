@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { controlsStyle, fitIntoSpot, fitWhenMeasured, type Frame } from "../lib/frame";
 import {
   Background,
@@ -156,6 +156,8 @@ interface FlowCanvasProps {
 export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame }: FlowCanvasProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [inited, setInited] = useState(false);
+  const [placed, setPlaced] = useState(false);
+  const placeOnce = useCallback(() => setPlaced(true), []);
   const { nodes, edges } = useMemo(() => {
     const signalNode = graph.nodes.find((n) => n.kind === "signal");
     const triggerNode = graph.nodes.find((n) => n.kind === "trigger");
@@ -300,7 +302,7 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
   }, [graph, backtest, days, busy, failed, onPatch]);
 
   return (
-    <div ref={boxRef} className="h-full w-full">
+    <div ref={boxRef} className={`h-full w-full transition-opacity duration-200 ${placed ? "opacity-100" : "opacity-0"}`}>
       <ReactFlow
         key={graph.strategyName}
         style={{ background: "transparent" }}
@@ -321,19 +323,23 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
         <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onFitView={() => requestAnimationFrame(() => window.dispatchEvent(new Event("agx-refit")))} />
-        <AutoFit box={boxRef} frame={frame} inited={inited} />
+        <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} />
       </ReactFlow>
     </div>
   );
 }
 
 /** Fit the cards once they are measured, and again whenever the canvas changes size. */
-function AutoFit({ box, frame, inited }: { box: React.RefObject<HTMLDivElement | null>; frame?: Frame | null; inited: boolean }) {
+function AutoFit({ box, frame, inited, onPlaced }: { box: React.RefObject<HTMLDivElement | null>; frame?: Frame | null; inited: boolean; onPlaced: () => void }) {
   const flow = useReactFlow();
   const ready = inited;
   useEffect(() => {
     if (!ready) return;
-    const fit = () => (frame ? fitIntoSpot(flow, frame, 48, 0.6, 1) : void flow.fitView({ padding: 0.08, maxZoom: 1 }));
+    const fit = () => {
+      const done = frame ? fitIntoSpot(flow, frame, 48, 0.6, 1) : (void flow.fitView({ padding: 0.08, maxZoom: 1 }), true);
+      if (done) onPlaced();
+      return done;
+    };
     const stops: (() => void)[] = [fitWhenMeasured(fit)];
     const again = () => stops.push(fitWhenMeasured(fit));
     window.addEventListener("agx-refit", again);
@@ -344,7 +350,7 @@ function AutoFit({ box, frame, inited }: { box: React.RefObject<HTMLDivElement |
       ro?.disconnect();
       window.removeEventListener("agx-refit", again);
     };
-  }, [ready, flow, box, frame]);
+  }, [ready, flow, box, frame, onPlaced]);
   return null;
 }
 

@@ -111,6 +111,9 @@ export function StrategyView(props: StrategyViewProps) {
             <Play className="h-3.5 w-3.5" /> Deploy to paper
           </Pill>
         )}
+        <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
+          <PanelRight className="h-4 w-4" />
+        </IconButton>
         <MoreMenu onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
       </div>
 
@@ -135,9 +138,6 @@ export function StrategyView(props: StrategyViewProps) {
             {props.patching && (
               <span className="pointer-events-none rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">Replaying the new rules…</span>
             )}
-            <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
-              <PanelRight className="h-4 w-4" />
-            </IconButton>
           </div>
           <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
             {canvas === "tree" ? "Every step, in the order it runs" : "Click any number to change it"}

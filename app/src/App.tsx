@@ -743,13 +743,13 @@ export function App() {
         )}
 
         <div
-          key={view}
+          key={view === "composer" ? `composer:${strategy && graph ? "ready" : "empty"}` : view}
           className={`agx-page ${view === "home" ? "" : "px-1 sm:px-3 lg:px-6"}`}
           onAnimationEnd={(e) => {
             if (e.target === e.currentTarget) e.currentTarget.classList.add("agx-page-done");
           }}
         >
-        {view === "composer" && (!strategy || !graph) && (
+        {view === "composer" && (!strategy || !graph) && route.strategyId === undefined && (
           <div>
             <div className="agx-tile flex min-h-[calc(100vh-140px)] items-start justify-center rounded-[18px] px-4 pb-10">
               <IdeaPrompt
