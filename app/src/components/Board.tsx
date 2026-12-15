@@ -302,7 +302,7 @@ function Column({
                   type="button"
                   onClick={() => setPicking((v) => !v)}
                   aria-expanded={picking}
-                  className="-mx-2 -my-1 inline-flex items-center gap-1.5 rounded-[8px] px-2 py-1 text-[12px] text-[var(--agx-ink)] transition-colors hover:bg-black/[0.045]"
+                  className="relative -mx-1.5 -my-1 inline-flex items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-[12px] text-[var(--agx-ink)] transition-colors hover:bg-black/[0.045] focus-visible:z-[2]"
                 >
                   <CalendarDays className="-ml-[1.75px] h-3.5 w-3.5 text-[var(--agx-ink-2)]" />
                   {viewLabel}
