@@ -375,7 +375,7 @@ function InlineEdit({ value, onCommit, label, placeholder, small }: { value: str
         if (e.key === "Enter") done(true);
         if (e.key === "Escape") done(false);
       }}
-      className={`-mx-1.5 w-full min-w-0 rounded-[8px] bg-white/80 px-1.5 outline-none ring-1 ring-[var(--agx-hairline-strong)] focus:ring-[var(--agx-ink)] ${small ? text : "tracking-[-0.03em]"}`}
+      className={`-mx-1.5 w-full min-w-0 rounded-[8px] bg-black/[0.045] px-1.5 outline-none ${small ? text : "tracking-[-0.03em]"}`}
     />
   );
 }

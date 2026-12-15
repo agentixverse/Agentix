@@ -286,6 +286,10 @@
 .agx-tile-scroll::-webkit-scrollbar-track:vertical {
   margin-bottom: var(--agx-tile-radius, 20px);
 }
+/* a scroller that also reaches the tile's top edge (it fills the whole tile): the bar starts below that corner too */
+.agx-tile-scroll-top::-webkit-scrollbar-track:vertical {
+  margin-top: var(--agx-tile-radius, 20px);
+}
 /* sideways, the bar runs along the tile's bottom edge and stops where both bottom corners start to curve */
 .agx-tile-scroll::-webkit-scrollbar-track:horizontal {
   margin-inline: var(--agx-tile-radius, 20px);

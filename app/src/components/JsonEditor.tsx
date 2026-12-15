@@ -61,7 +61,7 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="group relative flex min-h-0 flex-1 flex-col">
-      <div className="agx-tile-scroll min-h-0 flex-1 overflow-auto">
+      <div className="agx-tile-scroll agx-tile-scroll-top min-h-0 flex-1 overflow-auto">
         <div className="relative flex min-w-max font-mono-code text-[11.5px]" style={{ lineHeight: `${LINE}px` }}>
           <div aria-hidden className="select-none py-4 pl-4 pr-3 text-right text-[var(--agx-ink-3)]">
             {lines.map((_, i) => (

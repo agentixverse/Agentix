@@ -31,7 +31,8 @@ export function SetupPill({ name, says, onClick }: { name: string; says: string;
   );
 }
 
-/** A text area that grows with its text and keeps a change when you leave it. */
+/** A text area that grows with its text and keeps a change when you leave it. Reads as plain text until hovered or
+ * clicked, the same as the title's in-place edit. */
 function Description({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -46,12 +47,12 @@ function Description({ value, onCommit }: { value: string; onCommit: (v: string)
     <textarea
       ref={ref}
       aria-label="Description"
-      rows={2}
+      rows={1}
       value={v}
       placeholder="Add a description: what it buys, when, and how it gets out."
       onChange={(e) => setV(e.target.value)}
       onBlur={() => v.trim() !== value && onCommit(v.trim())}
-      className="w-full resize-none overflow-hidden rounded-[10px] bg-white/70 px-2.5 py-2 text-[13px] leading-relaxed text-[var(--agx-ink)] outline-none ring-1 ring-[var(--agx-hairline)] placeholder:text-[var(--agx-ink-3)] focus:ring-[var(--agx-ink)]"
+      className="-mx-1.5 block w-[calc(100%+12px)] resize-none overflow-hidden rounded-[8px] bg-transparent px-1.5 py-0.5 text-[13px] leading-relaxed text-[var(--agx-ink-2)] outline-none transition-colors placeholder:text-[var(--agx-ink-3)] hover:bg-black/[0.045] focus:bg-black/[0.045] focus:text-[var(--agx-ink)]"
     />
   );
 }

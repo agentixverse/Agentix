@@ -64,7 +64,8 @@ export function PageTitle({ title, sub, right }: { title: React.ReactNode; sub?:
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-center">
         <div className="min-w-0">
-          <h1 className="truncate text-[28px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[34px]">{title}</h1>
+          {/* the title box reaches 6px past its text each side, so an in-place edit's background isn't clipped by the truncation */}
+          <h1 className="-mx-1.5 truncate px-1.5 text-[28px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[34px]">{title}</h1>
           {sub && <div className="mt-0.5 text-[13.5px] text-[var(--agx-ink-2)]">{sub}</div>}
         </div>
       </div>
