@@ -1,8 +1,9 @@
 /**
- * One rule for the highlight: when you come back to a place, the last thing you pressed there lights up.
+ * One rule for the highlight: when focus falls to nothing, it returns to the last thing you pressed on this page.
  *
- * "Coming back" is either arriving at a page again, or the thing you were on going away
- * (a menu, sheet or dialog closing). Both call the same `returnFocus()`.
+ * Focus falls to nothing when the thing you were on goes away (a menu, sheet or dialog closing),
+ * or when you arrive at a page with nothing focused. If something still holds focus (say the dock
+ * button you just pressed), it keeps it and its highlight plays out, on every page alike.
  * The ring itself is CSS (`:focus-visible` in index.css); this only decides where focus lands.
  * Things that sit on every page (the dock and the top bar) carry `data-focus-skip` and are never remembered.
  */
@@ -31,8 +32,10 @@ function remember(el: Element) {
   pressed.set(path, [{ key, nth }, ...marks].slice(0, KEEP));
 }
 
-/** Focus the most recent thing pressed on this page that is still on screen. */
+/** Focus the most recent thing pressed on this page that is still on screen, unless something already holds focus. */
 export function returnFocus() {
+  const held = document.activeElement;
+  if (held && held !== document.body && held.isConnected) return;
   for (const m of pressed.get(window.location.pathname) ?? []) {
     const el = sameKey(m.key)[m.nth] as HTMLElement | undefined;
     if (el && !(el as HTMLButtonElement).disabled) {

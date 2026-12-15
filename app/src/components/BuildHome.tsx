@@ -39,6 +39,11 @@ interface BuildHomeProps {
   onGo: (view: "board" | "orbs" | "threads" | "guards" | "journal") => void;
 }
 
+/** Ready to type when it appears, but only if nothing else holds focus: the app never steals focus. */
+function focusIfFree(el: HTMLTextAreaElement | null) {
+  if (el && (document.activeElement === document.body || !document.activeElement)) el.focus({ preventScroll: true });
+}
+
 export function BuildHome(props: BuildHomeProps) {
   const { phase, days } = props;
   const now = useNow();
@@ -213,7 +218,7 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
             className="mt-8 rounded-[20px] border border-black/[0.07] bg-white/90 px-4 pb-2.5 pt-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.12)] transition-[border-color,box-shadow] focus-within:border-black/[0.14]"
           >
             <textarea
-              autoFocus
+              ref={focusIfFree}
               rows={2}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}

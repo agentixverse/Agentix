@@ -334,17 +334,20 @@
 :where(a[href], button, summary, [role="button"], [role="option"], [role="tab"], [role="menuitem"], [tabindex]:not(input, textarea, select)):focus-visible {
   outline: 2px solid var(--agx-ink);
   outline-offset: 3px;
-  animation: agx-ring 720ms cubic-bezier(0.2, 0, 0, 1);
+  animation: agx-ring 560ms linear;
 }
-/* the ring keeps its place 3px out and thickens as it swells (outer edge about 1.2x the button), then thins back */
+/* the ring keeps its place 3px out and thickens as it swells (outer edge about 1.2x the button), then thins back.
+   Out on a fast ease-out, back on a soft ease-in-out, so it reads as one breath. */
 @keyframes agx-ring {
   0% {
     outline-width: 2px;
     outline-color: rgba(25, 23, 24, 0.35);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  45% {
+  40% {
     outline-width: 5px;
     outline-color: var(--agx-ink);
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
   }
   100% {
     outline-width: 2px;
