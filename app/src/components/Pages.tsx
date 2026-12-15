@@ -114,7 +114,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 /**
  * Laid out like an orb's page: the switch's state in the big header tile, what each action does in the
- * strip under it, then the sector's money and limits beside the switch's history.
+ * strip under it, then the sector's money (and limits, only if any exist) beside the switch's history.
  */
 export function GuardrailsPage({
   kills,
@@ -195,11 +195,9 @@ export function GuardrailsPage({
             <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">{paper ? "Paper. Never real money." : "Live, real money."}</p>
             <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">Set when the sector was made. It can't be changed later.</p>
           </section>
-          <section>
-            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Sector limits</h2>
-            {limits.length === 0 ? (
-              <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">None set.</p>
-            ) : (
+          {limits.length > 0 && (
+            <section>
+              <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Sector limits</h2>
               <ul className="mt-2 space-y-1">
                 {limits.map(([k, v]) => (
                   <li key={k} className="flex items-baseline justify-between gap-4 text-[13.5px]">
@@ -208,9 +206,8 @@ export function GuardrailsPage({
                   </li>
                 ))}
               </ul>
-            )}
-            <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">A limit never stops a strategy selling what it holds.</p>
-          </section>
+            </section>
+          )}
         </div>
         <section>
           <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">History · {history.length}</h2>
