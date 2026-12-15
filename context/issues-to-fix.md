@@ -48,6 +48,11 @@ Context: limits are the rules the door checks on every new buy (docs/reference/l
 26. **Startup warning from the coingecko thread:** `agentix:thread: list failed: Unsupported quote asset "coingecko:usdc"; expected "spl:usdc"`. Something lists assets with the old `coingecko:` prefix. Hand orders must use `spl:sol` / `spl:usdc`.
 27. **Test entries in the live journal.** Checking limits on 2026-12-15 wrote ~8 `policy.changed` and 2 `blocked` entries to sector 1; the journal is append-only so they stay. All test limits were cleared afterwards (`policy: {}` on sector and orb 1).
 
+28. **"Since start" is only right for paper orbs.** The orb header shows `equity − startingUsdc`. `startingUsdc` comes from `orbs.paper.starting` (host `composition.ts` ~L582), and falls back to `config.defaultStartingUsdc` ($10,000) when it is missing.
+    - Paper is exact: a paper orb gets one opening balance (`connect.ts` posts it against the ledger's `external` account), and simulated threads can't transfer (docs/concepts/capabilities.mdx rule 9), so no money ever comes in or out after the start.
+    - Live would be wrong in two ways: a live orb has no `paper.starting`, so it would show the $10,000 fallback; and any deposit or withdrawal would show up as profit or loss.
+    - Fix (before any live orb): measure against **net money put in**, not a starting number. Sum the orb's ledger legs on the `external` account (opening balance + deposits − withdrawals), each valued in USD when it was posted, and show "+$X on $Y put in". The ledger already records every flow through `external`, so this needs no new bookkeeping, only a per-orb sum. Performance (the orb's P&L chart) already uses closed missions' realized results, so it is not affected by deposits.
+
 ## UI (app/)
 
 10. **The strategy canvas is a lossy summary** (see the section below). It only draws Signal → When → Do from `strategyToVisualGraph`. Nested `line/if/race/watch/let/set/call` blocks (Scout calls, protection races, state writes) are not drawn.

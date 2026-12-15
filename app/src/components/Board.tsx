@@ -145,10 +145,28 @@ function Column({
   const [range, setRange] = useState<DateRange | undefined>(undefined);
   const [picking, setPicking] = useState(false);
   // the bar turns into its mini state once the details (with the action buttons) have gone under it
+  // a quiet down arrow while more of the column sits below the fold (agentix-full's missions-in-sidebar cue)
+  const [more, setMore] = useState(false);
   const onScroll = () => {
     const el = scrollRef.current, details = detailsRef.current;
     if (!el || !details) return;
     setStuck(el.scrollTop >= details.offsetTop + details.offsetHeight - 8);
+    setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  };
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8));
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    for (const child of Array.from(el.children)) ro.observe(child);
+    return () => ro.disconnect();
+  }, []);
+  const scrollDown = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollBy({ top: Math.max(120, Math.round(el.clientHeight * 0.45)), behavior: calm ? "auto" : "smooth" });
   };
 
   const latest = c.runs[0];
@@ -295,6 +313,19 @@ function Column({
             </>
           )}
         </div>
+        {more && (
+          <div className="agx-enter pointer-events-none sticky bottom-2 z-[3] flex h-0 items-end justify-center">
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={scrollDown}
+              aria-label="Scroll down for more"
+              className="pointer-events-auto grid h-6 w-6 place-items-center rounded-full bg-white/90 text-[var(--agx-ink-2)] shadow-[0_1px_3px_rgba(0,0,0,0.12)] ring-1 ring-black/[0.06] backdrop-blur-sm transition-[color,transform] duration-150 hover:text-[var(--agx-ink)] active:scale-[0.94]"
+            >
+              <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+            </button>
+          </div>
+        )}
       </div>
 
       {picking && run && (
@@ -412,11 +443,12 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
         const isRunning = end === undefined && id === open?.id;
         const status = end === undefined && !isRunning ? "Did not finish" : "";
         return (
-          // With several missions, each gets its own line in the left margin, from its name to its last entry
+          // With several missions, each gets its own line in the left margin, from its name to its last entry;
+          // the running one always gets a darker, live line so the eye stays on it
           <section
             key={id}
             aria-label={`Mission ${id}`}
-            className={missions.length > 1 ? "relative before:absolute before:-left-1.5 before:bottom-0.5 before:top-2.5 before:w-px before:bg-[var(--agx-hairline-strong)]" : undefined}
+            className={isRunning ? "agx-live-line relative" : missions.length > 1 ? "relative before:absolute before:-left-1.5 before:bottom-0.5 before:top-2.5 before:w-px before:bg-[var(--agx-hairline-strong)]" : undefined}
           >
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">

@@ -200,21 +200,15 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
       <header className="agx-tile rounded-[20px]">
         <div className="px-6 py-5">
           <div className="flex flex-wrap items-end justify-between gap-6">
-            <div className="flex flex-wrap items-end gap-x-10 gap-y-3 tabular-nums">
-              <div>
-                <p className="text-[11px] text-[var(--agx-ink-3)]">Balance</p>
-                <p className="mt-1 text-[38px] font-light leading-none tracking-[-0.03em] text-[var(--agx-ink)]">{formatUsd(eq)}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-[var(--agx-ink-3)]">Since start</p>
-                <p className="mt-1 text-[17px]" style={{ color: pnl === undefined || Math.abs(pnl) < 0.005 ? "var(--agx-ink)" : pnl > 0 ? "var(--agx-positive)" : "var(--agx-negative)" }}>
+            <div className="min-w-0 tabular-nums">
+              <p className="text-[11px] text-[var(--agx-ink-3)]">Balance</p>
+              <p className="mt-1 text-[38px] font-light leading-none tracking-[-0.03em] text-[var(--agx-ink)]">{formatUsd(eq)}</p>
+              <p className="mt-2 text-[13px] text-[var(--agx-ink-3)]">
+                <span style={{ color: pnl === undefined || Math.abs(pnl) < 0.005 ? "var(--agx-ink)" : pnl > 0 ? "var(--agx-positive)" : "var(--agx-negative)" }}>
                   {pnl === undefined ? "—" : `${pnl >= 0 ? "+" : "−"}${formatUsd(Math.abs(pnl))}`}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-[var(--agx-ink-3)]">Started with</p>
-                <p className="mt-1 text-[17px] text-[var(--agx-ink-2)]">{formatUsd(o.startingUsdc, 0)}</p>
-              </div>
+                </span>{" "}
+                since start · started with {formatUsd(o.startingUsdc, 0)}
+              </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={check} disabled={checking} className="agx-pill inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] text-[var(--agx-ink)]">
@@ -238,14 +232,14 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
             <AlertTriangle className="h-4 w-4 shrink-0" /> The kill switch is on: {myKills[0]!.reason}
           </div>
         )}
-        <nav className="flex items-center gap-3 rounded-b-[20px] border-t border-[var(--agx-hairline)] bg-black/[0.025] px-4" aria-label="Orb sections">
+        <nav className="flex items-center gap-1 rounded-b-[20px] border-t border-[var(--agx-hairline)] bg-black/[0.025] px-4 py-2.5" aria-label="Orb sections">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
               aria-current={tab === t.id ? "page" : undefined}
-              className={`relative my-1 h-8 rounded-[8px] px-2 text-[13px] transition-colors after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full ${tab === t.id ? "text-[var(--agx-ink)] after:bg-[var(--agx-ink)]" : "text-[var(--agx-ink-3)] hover:text-[var(--agx-ink)]"}`}
+              className={`h-8 rounded-[9px] px-3 text-[13px] transition-[background-color,color,box-shadow] duration-150 ${tab === t.id ? "bg-white text-[var(--agx-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.05]" : "text-[var(--agx-ink-3)] hover:bg-black/[0.035] hover:text-[var(--agx-ink)]"}`}
             >
               {t.label}
             </button>
