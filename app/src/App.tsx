@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
-import { BuildHome, IdeaPrompt, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
+import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import type { ChatMessage } from "./components/ChatPanel";
 import { CodeInspectorSheet } from "./components/CodeInspectorSheet";
@@ -13,6 +13,7 @@ import { SectorSelector } from "./components/SectorSelector";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
+import { blankStrategy, slugName } from "./lib/blank";
 import { returnFocus } from "./lib/focusReturn";
 import { trackDockSpace } from "./lib/frame";
 import { checkEveryWords, signalOf, strategyTitle } from "./lib/plain";
@@ -143,6 +144,7 @@ export function App() {
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const undoStack = useRef<Snapshot[]>([]);
+  const opening = useRef(false);
   const msgId = useRef(0);
 
   // Runtime state from the host
@@ -387,8 +389,37 @@ export function App() {
       else navigate(PATH.board, true);
     } else if (route.draft && !strategy) {
       navigate("/new", true);
+    } else if (route.view === "composer" && route.strategyId === undefined && !route.draft && !strategy && !opening.current) {
+      // "+" opens a real, blank, unsaved strategy (lib/blank.ts), checked by the host like any other
+      opening.current = true;
+      const blank = blankStrategy(orb?.thread, (boot.threads ?? []).some((t) => t.name === "indicators"));
+      api
+        .checkStrategy(blank)
+        .then((r) => r.visualGraph && open(blank, r.visualGraph, { check: r.check, noReplay: true }))
+        .catch((err) => say(err instanceof Error ? err.message : "Could not start a new strategy", true))
+        .finally(() => {
+          opening.current = false;
+        });
     }
-  }, [boot, route, savedId, saved, strategy, open, navigate]);
+  }, [boot, route, savedId, saved, strategy, open, navigate, orb]);
+
+  // One way every hand edit lands: remembered for undo, marked unsaved, checked by the host, graph redrawn.
+  const applyEdit = useCallback(
+    async (next: AgentixStrategyFile) => {
+      if (!strategy || !graph) return;
+      undoStack.current.push({ strategy, graph });
+      setStrategy(next);
+      setSaveState("unsaved");
+      try {
+        const r = await api.checkStrategy(next);
+        setCheck(r.check);
+        if (r.visualGraph) setGraph(r.visualGraph);
+      } catch (err) {
+        say(err instanceof Error ? err.message : "Could not check that change", true);
+      }
+    },
+    [strategy, graph],
+  );
 
   const newStrategy = () => {
     setStrategy(null);
@@ -752,21 +783,6 @@ export function App() {
             if (e.target === e.currentTarget) e.currentTarget.classList.add("agx-page-done");
           }}
         >
-        {view === "composer" && (!strategy || !graph) && route.strategyId === undefined && (
-          <div>
-            <div className="agx-tile flex min-h-[calc(100vh-140px)] items-start justify-center rounded-[18px] px-4 pb-10">
-              <IdeaPrompt
-                days={days}
-                phase={buildPhase}
-                error={buildError}
-                onBuild={handleBuild}
-                title="A blank strategy."
-                sub="Say what to trade and when. You get steps you can read, tested on past prices."
-              />
-            </div>
-          </div>
-        )}
-
         {view === "home" && (
           <BuildHome
             days={days}
@@ -820,6 +836,8 @@ export function App() {
             }}
             onReplay={() => void replay(strategy, days, poolAddress)}
             onPatch={handlePatch}
+            onEdit={applyEdit}
+            check={check}
             onSave={handleSave}
             onStart={() => setShowStart(true)}
             onPause={() => thisDeployment && act(() => api.pauseDeployment(thisDeployment.id))}

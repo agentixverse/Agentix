@@ -18,6 +18,7 @@ interface ResultsDeckProps {
 /** Replay summary for the side panel. Every number comes from the replay response; nothing shows before it arrives. */
 export function ReplaySummary({ backtest, loading, error, days, base, onOpenReport }: Omit<ResultsDeckProps, "onExplain">) {
   if (error && !backtest) return <p className="text-[13px] leading-relaxed text-[var(--agx-negative)]">Replay failed: {error}</p>;
+  if (!backtest && !loading) return <p className="text-[13px] text-[var(--agx-ink-3)]">Not replayed yet.</p>;
   if (!backtest) {
     return (
       <p className="flex items-center gap-2 text-[13px] text-[var(--agx-ink-2)]">

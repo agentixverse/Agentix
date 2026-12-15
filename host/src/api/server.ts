@@ -184,6 +184,10 @@ export function serveHost(opts: {
           return json(await host.authorStudioStrategy(body));
         }
 
+        if (method === "POST" && path === "/api/studio/check") {
+          return json(host.checkStudioStrategy(await readJson<{ strategy: AgentixStrategyFile }>(req)));
+        }
+
         if (method === "POST" && path === "/api/studio/patch") {
           const body = await readJson<{
             strategy: AgentixStrategyFile;

@@ -1648,6 +1648,19 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     };
   }
 
+  /** Checks any strategy file as written (the composer's own check) and draws its summary graph, for live editing. */
+  function checkStudioStrategy(input: { strategy: AgentixStrategyFile }) {
+    const d = requireDb();
+    const check = checkStrategyFile(d, input.strategy);
+    let visualGraph: ReturnType<typeof strategyToVisualGraph> | undefined;
+    try {
+      visualGraph = strategyToVisualGraph(input.strategy);
+    } catch {
+      visualGraph = undefined; // a tree too unfinished to summarize still gets checked
+    }
+    return { check, visualGraph };
+  }
+
   function patchStudioStrategy(input: {
     strategy: AgentixStrategyFile;
     inputKey: string;
@@ -2500,6 +2513,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     deleteSavedStrategy,
     authorStudioStrategy,
     patchStudioStrategy,
+    checkStudioStrategy,
     runStudioBacktest,
     explainStudioTrade,
     deployStrategyToPaperOrb,

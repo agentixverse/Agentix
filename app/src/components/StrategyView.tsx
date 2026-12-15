@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
-import type { AgentixStrategyFile, BacktestFill, BacktestResponse, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import { slugName } from "../lib/blank";
 import { baseSymbolOf, strategyTitle } from "../lib/plain";
 import { useSpotFrame } from "../lib/frame";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
@@ -30,6 +31,10 @@ interface StrategyViewProps {
   onChangeDays: (d: TimeHorizonDays) => void;
   onReplay: () => void;
   onPatch: (inputKey: string, value: number) => void;
+  /** a hand edit to the file (name, description, later blocks and connectors); checked by the host */
+  onEdit: (next: AgentixStrategyFile) => void;
+  /** the host's check of the file as it stands */
+  check: CheckStrategyResult | null;
   onSave: () => void;
   onStart: () => void;
   onPause: () => void;
@@ -58,6 +63,8 @@ export function StrategyView(props: StrategyViewProps) {
   const running = Boolean(deployment && ["live", "running"].includes(deployment.status));
   const paused = deployment?.status === "paused";
   const tested = Boolean(backtest);
+  // a strategy with no steps yet has nothing to replay
+  const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
 
   useEffect(() => {
     if (props.chatBusy) {
@@ -83,8 +90,30 @@ export function StrategyView(props: StrategyViewProps) {
       {/* The same page title as every other page; actions on the right */}
       <div ref={titleRef} className="relative z-[1]">
         <PageTitle
-          title={<span title={graph.directions || strategy.directions}>{strategyTitle(strategy)}</span>}
-          sub={<TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />}
+          title={
+            deployment ? (
+              <span title={graph.directions || strategy.directions}>{strategyTitle(strategy)}</span>
+            ) : (
+              <InlineEdit value={strategyTitle(strategy)} label="Strategy name" onCommit={(t) => props.onEdit({ ...strategy, name: slugName(t) })} />
+            )
+          }
+          sub={
+            <span className="block">
+              {!deployment && (
+                <InlineEdit
+                  small
+                  value={strategy.directions ?? ""}
+                  placeholder="Add a description"
+                  label="Description"
+                  onCommit={(t) => props.onEdit({ ...strategy, directions: t })}
+                />
+              )}
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                <TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />
+                <NotReady check={props.check} />
+              </span>
+            </span>
+          }
           right={
             <>
               {running ? (
@@ -170,7 +199,7 @@ export function StrategyView(props: StrategyViewProps) {
             {tab === "replay" && (
               <div className="mb-3 flex items-center gap-2">
                 <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
-                <IconButton label="Replay again" onClick={props.onReplay} disabled={props.backtesting}>
+                <IconButton label="Replay again" onClick={props.onReplay} disabled={props.backtesting || stepless}>
                   <RefreshCw className={`h-4 w-4 ${props.backtesting ? "animate-spin" : ""}`} />
                 </IconButton>
                 <span className="ml-auto truncate text-[11.5px] text-[var(--agx-ink-3)]">
@@ -180,7 +209,11 @@ export function StrategyView(props: StrategyViewProps) {
             )}
             <div className="agx-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
               {tab === "replay" && (
-                <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
+                stepless ? (
+                  <p className="text-[13px] leading-relaxed text-[var(--agx-ink-3)]">Add a first step, then replay it on past prices.</p>
+                ) : (
+                  <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
+                )
               )}
               {tab === "trades" && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
@@ -189,6 +222,63 @@ export function StrategyView(props: StrategyViewProps) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Text you can click to change in place: Enter or leaving the field keeps it, Escape puts it back.
+ * Used for the strategy's name and description while it isn't running.
+ */
+function InlineEdit({ value, onCommit, label, placeholder, small }: { value: string; onCommit: (v: string) => void; label: string; placeholder?: string; small?: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const text = small ? "text-[13.5px] text-[var(--agx-ink-2)]" : "";
+  if (!editing)
+    return (
+      <button
+        type="button"
+        aria-label={`${label}: ${value || "empty"}. Click to change`}
+        onClick={() => {
+          setDraft(value);
+          setEditing(true);
+        }}
+        className={`-mx-1.5 rounded-[8px] px-1.5 text-left transition-colors hover:bg-black/[0.045] ${small ? "w-max max-w-[min(60ch,calc(100vw-48px))] whitespace-normal" : "max-w-full truncate"} ${text} ${value ? "" : "text-[var(--agx-ink-3)]"}`}
+      >
+        {value || placeholder}
+      </button>
+    );
+  const done = (keep: boolean) => {
+    setEditing(false);
+    const v = draft.trim();
+    if (keep && v && v !== value) onCommit(v);
+  };
+  return (
+    <input
+      autoFocus
+      aria-label={label}
+      value={draft}
+      placeholder={placeholder}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => done(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done(true);
+        if (e.key === "Escape") done(false);
+      }}
+      className={`-mx-1.5 w-full min-w-0 rounded-[8px] bg-white/80 px-1.5 outline-none ring-1 ring-[var(--agx-hairline-strong)] focus:ring-[var(--agx-ink)] ${small ? text : "tracking-[-0.03em]"}`}
+    />
+  );
+}
+
+/** What the host's check says is still missing, in plain words; nothing once it passes. */
+function NotReady({ check }: { check: CheckStrategyResult | null }) {
+  if (!check || check.passed) return null;
+  const words = (check.refusals ?? []).map((r) =>
+    r.pointer === "/directions" ? "add a description" : r.pointer === "/tree/children" ? "add a first step" : r.reason,
+  );
+  return (
+    <span className="text-[12.5px] text-[var(--agx-warning)]">
+      <span className="mr-1.5 text-[var(--agx-ink-3)]">·</span>To finish: {[...new Set(words)].join(", ")}
+    </span>
   );
 }
 

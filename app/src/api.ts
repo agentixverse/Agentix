@@ -4,6 +4,7 @@ import type {
   BacktestFill,
   BacktestResponse,
   BootstrapResponse,
+  CheckStrategyResult,
   Deployment,
   JournalEntry,
   KillSwitch,
@@ -13,6 +14,7 @@ import type {
   SectorSummary,
   StrategyTemplate,
   TradeExplanation,
+  VisualGraph,
 } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -95,6 +97,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     });
+  },
+
+  /** The host's own check of a strategy file as written, plus its summary graph (absent while too unfinished). */
+  checkStrategy(strategy: AgentixStrategyFile): Promise<{ check: CheckStrategyResult; visualGraph?: VisualGraph }> {
+    return request("/api/studio/check", { method: "POST", body: JSON.stringify({ strategy }) });
   },
 
   patch(body: {
