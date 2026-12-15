@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
 import { ArrowUp, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
 import type { Deployment, JournalEntry } from "../types";
@@ -136,6 +136,24 @@ function Column({
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [showRuns, setShowRuns] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  const [barH, setBarH] = useState(0);
+  // the bar turns into its mini state once the details (with the action buttons) have gone under it
+  const onScroll = () => {
+    const el = scrollRef.current, details = detailsRef.current, bar = barRef.current;
+    if (!el || !details || !bar) return;
+    setStuck(el.scrollTop + bar.offsetHeight >= details.offsetTop + details.offsetHeight - 8);
+  };
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const ro = new ResizeObserver(() => setBarH(bar.offsetHeight));
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
 
   const latest = c.runs[0];
   const run = c.runs.find((r) => String(r.deployment.id) === picked) ?? latest;
@@ -161,80 +179,100 @@ function Column({
   };
 
   return (
-    <section className="agx-tile flex min-h-[27.5rem] w-[340px] shrink-0 flex-col rounded-[18px]">
-      <header className="border-b border-[var(--agx-hairline)] p-4 pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <button type="button" onClick={() => onOpen(c)} className="min-w-0 text-left">
-            <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
-          </button>
-        </div>
-        <p className="mt-0.5 text-[12px] text-[var(--agx-ink-3)]">
-          {c.saved
-            ? `Rules v${c.saved.versionCount ?? 1} · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}`
-            : "Not saved"}
-          {c.runs.length > 0 ? ` · ${c.runs.length} ${c.runs.length === 1 ? "run" : "runs"}` : ""}
-        </p>
-
-        {d && (
-          <p className="mt-2 text-[12px] leading-relaxed text-[var(--agx-ink-2)]">
-            {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · run #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
-            {vWords(d.versionId) ? ` · ${vWords(d.versionId)}` : ""}
-            {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
-              <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to use it</span>
-            ) : null}
-          </p>
-        )}
-
-        <dl className="mt-3 grid grid-cols-3 gap-1.5">
-          <Stat label="Orders" value={d ? String(d.fillsCount ?? 0) : "—"} />
-          <Stat label="Missions" value={d ? String(missions) : "—"} />
-          <Stat
-            label="Replay 30d"
-            value={!replay ? "—" : replay.state === "loading" ? "…" : replay.state === "error" ? "Failed" : `${replay.ret >= 0 ? "+" : ""}${replay.ret.toFixed(2)}%`}
-            title={replay?.state === "error" ? replay.error : replay?.state === "done" && replay.hold !== undefined ? `Just holding: ${replay.hold.toFixed(2)}%` : "The latest rules, tested on the last 30 days"}
-          />
-        </dl>
-
-        <div className="mt-3 flex gap-1.5">
-          <Pill dark onClick={() => onOpen(c)}>Open</Pill>
-          {isLatest && live && d && (
-            <Pill onClick={() => onPause(d)}>
-              <Pause className="h-3.5 w-3.5" /> Pause
-            </Pill>
-          )}
-          {isLatest && paused && d && (
-            <Pill onClick={() => onResume(d)}>
-              <Play className="h-3.5 w-3.5" /> Resume
-            </Pill>
-          )}
-          {isLatest && current && d && (
-            <Pill danger onClick={() => onStop(d)}>
-              <Square className="h-3 w-3" /> Stop
-            </Pill>
-          )}
-          {!isLatest && <Pill onClick={() => setPicked(null)}>Latest run</Pill>}
-          {c.saved && !c.deployment && (
-            <button
-              type="button"
-              onClick={() => onDelete(c)}
-              aria-label={`Delete ${strategyTitle(c.strategy)}`}
-              title="Delete this strategy"
-              className="ml-auto rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 hover:text-[var(--agx-negative)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
+    <section className="agx-tile flex min-h-[27.5rem] w-[340px] shrink-0 flex-col overflow-hidden rounded-[18px]">
+      {/* The card's top scrolls away with its activity. The name stays pinned; once the details have
+          gone under it, the pinned bar swaps the rules line for the essentials and the actions. */}
+      <div ref={scrollRef} onScroll={onScroll} className="agx-fade-y agx-col-scroll relative min-h-0 flex-1 overflow-y-auto" style={{ "--agx-stick": `${barH}px` } as React.CSSProperties}>
+        <div ref={barRef} className={`agx-col-bar sticky top-0 z-[2] flex items-start justify-between gap-2 px-4 pb-2.5 pt-4 ${stuck ? "agx-col-bar-stuck" : ""}`}>
+          <div className="min-w-0">
+            <button type="button" onClick={() => onOpen(c)} className="block min-w-0 max-w-full text-left">
+              <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
             </button>
+            <div className="mt-0.5 grid text-[12px]">
+              <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
+                {c.saved ? `Rules v${c.saved.versionCount ?? 1} · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : "Not saved"}
+                {c.runs.length > 0 ? ` · ${c.runs.length} ${c.runs.length === 1 ? "run" : "runs"}` : ""}
+              </p>
+              <p className={`agx-swap col-start-1 row-start-1 flex min-w-0 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+                <span className="truncate">
+                  <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
+                  {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className={`agx-swap flex shrink-0 items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+            {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+            {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+            {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+            <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
+              Open
+            </button>
+          </div>
+        </div>
+
+        <div ref={detailsRef} className="border-b border-[var(--agx-hairline)] px-4 pb-3">
+          {d && (
+            <p className="text-[12px] leading-relaxed text-[var(--agx-ink-2)]">
+              {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · run #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
+              {vWords(d.versionId) ? ` · ${vWords(d.versionId)}` : ""}
+              {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
+                <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to use it</span>
+              ) : null}
+            </p>
+          )}
+
+          <dl className={`grid grid-cols-3 gap-1.5 ${d ? "mt-3" : ""}`}>
+            <Stat label="Orders" value={d ? String(d.fillsCount ?? 0) : "—"} />
+            <Stat label="Missions" value={d ? String(missions) : "—"} />
+            <Stat
+              label="Replay 30d"
+              value={!replay ? "—" : replay.state === "loading" ? "…" : replay.state === "error" ? "Failed" : `${replay.ret >= 0 ? "+" : ""}${replay.ret.toFixed(2)}%`}
+              title={replay?.state === "error" ? replay.error : replay?.state === "done" && replay.hold !== undefined ? `Just holding: ${replay.hold.toFixed(2)}%` : "The latest rules, tested on the last 30 days"}
+            />
+          </dl>
+
+          <div className="mt-3 flex gap-1.5">
+            <Pill dark onClick={() => onOpen(c)}>Open</Pill>
+            {isLatest && live && d && (
+              <Pill onClick={() => onPause(d)}>
+                <Pause className="h-3.5 w-3.5" /> Pause
+              </Pill>
+            )}
+            {isLatest && paused && d && (
+              <Pill onClick={() => onResume(d)}>
+                <Play className="h-3.5 w-3.5" /> Resume
+              </Pill>
+            )}
+            {isLatest && current && d && (
+              <Pill danger onClick={() => onStop(d)}>
+                <Square className="h-3 w-3" /> Stop
+              </Pill>
+            )}
+            {!isLatest && <Pill onClick={() => setPicked(null)}>Latest run</Pill>}
+            {c.saved && !c.deployment && (
+              <button
+                type="button"
+                onClick={() => onDelete(c)}
+                aria-label={`Delete ${strategyTitle(c.strategy)}`}
+                title="Delete this strategy"
+                className="ml-auto rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 hover:text-[var(--agx-negative)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="p-3">
+          {!run ? (
+            <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">No runs yet.</p>
+          ) : run.feed.length === 0 ? (
+            <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing yet. Checks, orders and blocked orders show up here as they happen.</p>
+          ) : (
+            <Feed entries={run.feed} now={now} />
           )}
         </div>
-      </header>
-
-      <div className="agx-fade-y min-h-0 flex-1 overflow-y-auto p-3">
-        {!run ? (
-          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">No runs yet.</p>
-        ) : run.feed.length === 0 ? (
-          <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing yet. Checks, orders and blocked orders show up here as they happen.</p>
-        ) : (
-          <Feed entries={run.feed} now={now} />
-        )}
       </div>
 
       {earlier.length > 0 && (
@@ -312,7 +350,7 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
     <div className="space-y-3">
       {groups.map((g) => (
         <div key={g.day}>
-          <div className="sticky top-0 z-[1] -mx-1 bg-[var(--agx-tile-bg,rgba(246,245,243,0.92))] px-1 py-1 text-[11px] font-medium text-[var(--agx-ink-3)] backdrop-blur">{g.day}</div>
+          <div className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 bg-[var(--agx-surface-solid)] px-1 py-1 text-[11px] font-medium text-[var(--agx-ink-3)]">{g.day}</div>
           <ol className="space-y-2">
             {g.items.map((e) => (
               <FeedItem key={e.seq} e={e} now={now} />
@@ -321,6 +359,21 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function MiniButton({ label, icon, onClick, danger, tab }: { label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; tab: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      tabIndex={tab ? 0 : -1}
+      className={`agx-pill flex h-7 w-7 items-center justify-center rounded-[8px] ${danger ? "text-[var(--agx-negative)]" : "text-[var(--agx-ink)]"}`}
+    >
+      {icon}
+    </button>
   );
 }
 
