@@ -1,7 +1,7 @@
 import type { AgentixInputSpec, AgentixNode, AgentixRoomSpec, AgentixStrategyFile, PaperOrb, ThreadStatus } from "../types";
 
 /**
- * The strategy's setup (docs/reference/composer/uses-inputs-rooms.mdx): `uses` (connectors), `inputs` (values the
+ * The strategy's setup (docs/reference/composer/uses-inputs-rooms.mdx): `uses` (handles), `inputs` (values the
  * steps read by name) and `rooms` (streams they listen to). One reading of it for the Setup card on the tree and the
  * Details summary, and the edits both make. Items are keyed "uses/main", "inputs/pair", "rooms/bars".
  */
@@ -10,9 +10,9 @@ export type Section = "uses" | "inputs" | "rooms";
 export type SetupItem = { key: string; section: Section; name: string; says: string };
 
 export const SECTION_WORDS: Record<Section, { title: string; one: string; hint: string }> = {
-  uses: { title: "Connectors", one: "connector", hint: "What this strategy can talk to. An orb handle trades through an account on that market; a thread handle reaches a tool or data thread." },
+  uses: { title: "Uses", one: "handle", hint: "What this strategy can talk to. An orb handle trades through an account on that market; a thread handle reaches a tool or data thread." },
   inputs: { title: "Inputs", one: "input", hint: "Values the steps read by name. Fixed ones change only with a new version; deploy ones can be set each time you deploy." },
-  rooms: { title: "Rooms", one: "room", hint: "Streams the steps listen to, like price bars. Each comes from a connector and keeps its newest items." },
+  rooms: { title: "Rooms", one: "room", hint: "Streams the steps listen to, like price bars. Each comes from a handle in uses and keeps its newest items." },
 };
 
 export const inputType = (s: AgentixInputSpec) => String((s.schema as { type?: string }).type ?? "value");
@@ -69,7 +69,7 @@ export function addItem(file: AgentixStrategyFile, section: Section, threads: Th
   if (section === "uses") {
     const markets = threads.filter((t) => t.kind === "network");
     const others = threads.filter((t) => t.kind !== "network");
-    // the first connector is an orb you have (somewhere for orders to go); then the threads not yet connected
+    // the first handle is an orb you have (somewhere for orders to go); then the threads not yet connected
     const orbMarket = markets.find((m) => orbs.some((o) => o.thread === m.name));
     const hasOrb = Object.values(uses).some((c) => "orb" in c);
     const t = (!hasOrb ? orbMarket : undefined) ?? others.find((x) => !Object.values(uses).some((c) => "thread" in c && c.thread === x.name)) ?? orbMarket;
@@ -105,7 +105,7 @@ export function removeItem(file: AgentixStrategyFile, section: Section, name: st
 }
 
 /**
- * The steps that read a name: a connector as `main.…` in a tool or expression, an input or room as a bare name.
+ * The steps that read a name: a handle as `main.…` in a tool or expression, an input or room as a bare name.
  * A text search over each step's own fields (not its children), so it is a guide, not a proof.
  */
 export function readBy(tree: AgentixNode, section: Section, name: string): { id: string; title: string }[] {

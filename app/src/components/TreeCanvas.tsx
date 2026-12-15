@@ -273,8 +273,8 @@ const SetupCard = memo(function SetupCard({ data }: NodeProps<Node<SetupData>>) 
               ))}
               <button
                 type="button"
-                aria-label={`Add a ${SECTION_WORDS[row.section].one}`}
-                title={`Add a ${SECTION_WORDS[row.section].one}`}
+                aria-label={`Add ${/^[aeiou]/.test(SECTION_WORDS[row.section].one) ? "an" : "a"} ${SECTION_WORDS[row.section].one}`}
+                title={`Add ${/^[aeiou]/.test(SECTION_WORDS[row.section].one) ? "an" : "a"} ${SECTION_WORDS[row.section].one}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   data.onAdd?.(row.section);
@@ -459,7 +459,7 @@ export function TreeCanvas({
   orbs = [],
   onAddSetup,
 }: {
-  /** "+" on a Setup card row: add a connector, input or room */
+  /** "+" on a Setup card row: add a handle (uses), input or room */
   onAddSetup?: (section: Section) => void;
   strategy: AgentixStrategyFile;
   /** this sector's orbs, to name what the Setup card's orb handles trade through */

@@ -39,13 +39,13 @@ interface StrategyViewProps {
   onChangeDays: (d: TimeHorizonDays) => void;
   onReplay: () => void;
   onPatch: (inputKey: string, value: number) => void;
-  /** a hand edit to the file (name, description, later blocks and connectors); checked by the host */
+  /** a hand edit to the file (name, description, blocks and uses); checked by the host */
   onEdit: (next: AgentixStrategyFile) => void;
   /** the host's check of the file as it stands */
   check: CheckStrategyResult | null;
   /** installed threads, for the tools a step can call and the rooms it can listen to */
   threads: ThreadStatus[];
-  /** this sector's orbs, to say whether a connector's market has a connected account */
+  /** this sector's orbs, to say whether a handle's market has a connected account */
   orbs: PaperOrb[];
   /** the saved strategy's id (null for a draft), for its runs */
   strategyId: number | null;

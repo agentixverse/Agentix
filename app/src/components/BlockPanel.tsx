@@ -4,7 +4,7 @@ import type { AgentixNode, AgentixStrategyFile, CheckStrategyResult, ThreadStatu
 import { plainProblem } from "../lib/plain";
 import { KINDS, addAfter, addInside, find, isGroup, move, newNode, position, remove, replace, type Kind } from "../lib/tree";
 
-/** The tools a `call` can name: for each connector in `uses`, its own tools; an orb also has its money tools. */
+/** The tools a `call` can name: for each handle in `uses`, its own tools; an orb also has its money tools. */
 function toolOptions(strategy: AgentixStrategyFile, threads: ThreadStatus[]): string[] {
   const out: string[] = [];
   for (const [handle, cap] of Object.entries(strategy.uses ?? {})) {

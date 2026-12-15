@@ -1,9 +1,9 @@
 import type { AgentixStrategyFile } from "../types";
 
 /**
- * What "+" opens: a strategy with nothing in it yet (docs/reference/composer/uses-inputs-rooms.mdx): no connectors,
+ * What "+" opens: a strategy with nothing in it yet (docs/reference/composer/uses-inputs-rooms.mdx): no handles in uses,
  * inputs or rooms, and one empty line of steps. You add each from the Setup card; the host's check says what is
- * still missing (a description, a connector, a first step).
+ * still missing (a description, a first step).
  */
 export function blankStrategy(): AgentixStrategyFile {
   return {
