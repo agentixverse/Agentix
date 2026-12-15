@@ -247,7 +247,7 @@
   /* an eased feather held back to the window's edges: solid until the last 48px */
   mask-image:
     linear-gradient(to right, transparent 0, rgba(0, 0, 0, 0.2) 8px, rgba(0, 0, 0, 0.55) 20px, rgba(0, 0, 0, 0.85) 34px, #000 48px, #000 calc(100% - 48px), rgba(0, 0, 0, 0.85) calc(100% - 34px), rgba(0, 0, 0, 0.55) calc(100% - 20px), rgba(0, 0, 0, 0.2) calc(100% - 8px), transparent 100%),
-    linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.2) 8px, rgba(0, 0, 0, 0.55) 20px, rgba(0, 0, 0, 0.85) 34px, #000 48px, #000 calc(100% - 48px), rgba(0, 0, 0, 0.85) calc(100% - 34px), rgba(0, 0, 0, 0.55) calc(100% - 20px), rgba(0, 0, 0, 0.2) calc(100% - 8px), transparent 100%);
+    linear-gradient(to bottom, transparent 0, transparent var(--agx-feather-top, 0px), rgba(0, 0, 0, 0.2) calc(var(--agx-feather-top, 0px) + 8px), rgba(0, 0, 0, 0.55) calc(var(--agx-feather-top, 0px) + 20px), rgba(0, 0, 0, 0.85) calc(var(--agx-feather-top, 0px) + 34px), #000 calc(var(--agx-feather-top, 0px) + 48px), #000 calc(100% - 48px), rgba(0, 0, 0, 0.85) calc(100% - 34px), rgba(0, 0, 0, 0.55) calc(100% - 20px), rgba(0, 0, 0, 0.2) calc(100% - 8px), transparent 100%);
   mask-composite: intersect;
   -webkit-mask-composite: source-in;
 }

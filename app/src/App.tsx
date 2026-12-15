@@ -796,6 +796,19 @@ export function App() {
             saveState={saveState}
             versionId={saved.find((x) => x.id === savedId)?.versionCount ?? (versionId ? 1 : null)}
             deployment={thisDeployment}
+            stats={(() => {
+              const rec = saved.find((x) => x.id === savedId);
+              const col = boardColumns.find((c) => c.saved && c.saved.id === savedId);
+              return rec
+                ? {
+                    createdAt: rec.createdAt,
+                    updatedAt: rec.updatedAt,
+                    versions: rec.versionCount ?? 1,
+                    runs: col?.runs.length ?? 0,
+                    orders: (col?.runs ?? []).reduce((n, r) => n + (r.deployment.fillsCount ?? 0), 0),
+                  }
+                : null;
+            })()}
             chat={chat}
             chatBusy={chatBusy}
             onChangeDays={(d) => {

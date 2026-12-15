@@ -23,6 +23,8 @@ interface StrategyViewProps {
   saveState: SaveState;
   versionId: number | null;
   deployment: Deployment | null;
+  /** Small facts about the saved strategy, shown under the title. Null for a draft. */
+  stats: { createdAt: number; updatedAt?: number; versions: number; runs: number; orders: number } | null;
   chat: ChatMessage[];
   chatBusy: boolean;
   onChangeDays: (d: TimeHorizonDays) => void;
@@ -50,6 +52,8 @@ export function StrategyView(props: StrategyViewProps) {
   const [canvas, setCanvas] = useState<"tree" | "summary">("tree");
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
+  const titleFrame = useSpotFrame(titleRef);
   const frame = useSpotFrame(spotRef, [aiOpen]);
   const running = Boolean(deployment && ["live", "running"].includes(deployment.status));
   const paused = deployment?.status === "paused";
@@ -77,10 +81,10 @@ export function StrategyView(props: StrategyViewProps) {
   return (
     <div>
       {/* The same page title as every other page; actions on the right */}
-      <div className="relative z-[1]">
+      <div ref={titleRef} className="relative z-[1]">
         <PageTitle
           title={<span title={graph.directions || strategy.directions}>{strategyTitle(strategy)}</span>}
-          sub={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : undefined}
+          sub={<TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />}
           right={
             <>
               {running ? (
@@ -117,11 +121,22 @@ export function StrategyView(props: StrategyViewProps) {
 
       {/* Canvas + AI */}
       <div className={`mt-5 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
+        <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
           {/* The tree's layer covers the whole window and feathers out at its edges; it fits into this spot */}
           <div
             className="agx-fade-all absolute"
-            style={frame ? { left: -frame.left, top: -frame.top, width: frame.width, height: frame.height } : { inset: 0 }}
+            style={
+              frame
+                ? ({
+                    left: -frame.left,
+                    top: -frame.top,
+                    width: frame.width,
+                    height: frame.height,
+                    // the top feather starts right under the title block, not at the window's top
+                    "--agx-feather-top": `${titleFrame ? Math.max(0, Math.round(titleFrame.height - titleFrame.bottom) - 12) : 0}px`,
+                  } as React.CSSProperties)
+                : { inset: 0 }
+            }
           >
             {!frame ? null : canvas === "tree" ? (
               <TreeCanvas strategy={strategy} backtest={backtest} frame={frame} />
@@ -143,7 +158,7 @@ export function StrategyView(props: StrategyViewProps) {
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile relative z-[1] flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
+          <aside className="agx-tile relative z-[1] flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
             <div className="mb-3">
               <Segmented
                 value={tab}
@@ -174,6 +189,35 @@ export function StrategyView(props: StrategyViewProps) {
         )}
       </div>
     </div>
+  );
+}
+
+function TitleStats({ stats, now, save }: { stats: StrategyViewProps["stats"]; now: number; save: React.ReactNode }) {
+  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  const bits = stats
+    ? [
+        `Created ${day(stats.createdAt)}`,
+        `Rules v${stats.versions}`,
+        `${stats.runs} ${stats.runs === 1 ? "run" : "runs"}`,
+        `${stats.orders} ${stats.orders === 1 ? "order" : "orders"}`,
+        stats.updatedAt && stats.updatedAt !== stats.createdAt ? `Edited ${timeAgo(stats.updatedAt, now)}` : null,
+      ].filter(Boolean)
+    : [];
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12.5px] tabular-nums text-[var(--agx-ink-3)]">
+      {bits.map((b, i) => (
+        <span key={b as string}>
+          {i > 0 && <span className="mr-1.5">·</span>}
+          {b}
+        </span>
+      ))}
+      {save && (
+        <span>
+          {bits.length > 0 && <span className="mr-1.5">·</span>}
+          {save}
+        </span>
+      )}
+    </span>
   );
 }
 
