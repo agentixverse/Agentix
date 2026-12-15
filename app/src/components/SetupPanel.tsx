@@ -122,7 +122,7 @@ export function SetupSummary({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 py-1">
+    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-center gap-2 py-1">
       <dt className="text-[12px] text-[var(--agx-ink-3)]">{label}</dt>
       <dd className="min-w-0 text-[12.5px] text-[var(--agx-ink)]">{children}</dd>
     </div>
@@ -288,7 +288,7 @@ export function SetupItemPage({
             <option value="block">Stops the replay</option>
           </select>
         </Row>
-        <p className="pb-1 pl-[7rem] text-[11.5px] leading-relaxed text-[var(--agx-ink-3)]">{TESTS[cap.in_test ?? "pass"]}</p>
+        <p className="pb-1 pl-[4.75rem] text-[11.5px] leading-relaxed text-[var(--agx-ink-3)]">{TESTS[cap.in_test ?? "pass"]}</p>
         <Row label="Tools">
           {tools.length === 0 ? (
             <span className="text-[var(--agx-ink-3)]">None</span>

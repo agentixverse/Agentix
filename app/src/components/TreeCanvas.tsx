@@ -529,6 +529,8 @@ export function TreeCanvas({
         minZoom={0.2}
         maxZoom={1.6}
         nodesConnectable={false}
+        nodesFocusable={false}
+        edgesFocusable={false}
         nodesDraggable={false}
         elementsSelectable={false}
         panOnScroll

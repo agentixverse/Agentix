@@ -318,6 +318,8 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame
         minZoom={0.4}
         maxZoom={1.6}
         nodesConnectable={false}
+        nodesFocusable={false}
+        edgesFocusable={false}
         nodesDraggable={false}
         elementsSelectable={false}
         panOnScroll
