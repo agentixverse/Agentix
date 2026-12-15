@@ -603,7 +603,7 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
             }}
             className="relative"
           >
-            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} />}
+            {missions.length > 1 && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} />}
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
@@ -623,8 +623,9 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
         );
       })}
     </div>
-    {/* room after the last mission, so its name can reach the top too (the down arrow ignores it) */}
-    <div data-agx-tail aria-hidden style={{ height: view.tail }} />
+    {/* in a group, room after the last mission so its name can reach the top too (the down arrow ignores it);
+        a single mission has no line, so it needs none */}
+    {missions.length > 1 && <div data-agx-tail aria-hidden style={{ height: view.tail }} />}
     </>
   );
 }
