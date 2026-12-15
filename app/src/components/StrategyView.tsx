@@ -113,7 +113,7 @@ export function StrategyView(props: StrategyViewProps) {
 
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div className="relative h-[440px] overflow-hidden rounded-[20px] bg-white/25 lg:h-[calc(100vh-160px)] lg:min-h-[460px]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" }}>
+        <div className="relative h-[440px] overflow-hidden lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
           <div className="agx-fade-all absolute inset-0">
             {canvas === "tree" ? (
               <TreeCanvas strategy={strategy} backtest={backtest} />
