@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 
 export type Insight = {
@@ -15,14 +15,42 @@ export type Insight = {
  */
 export function InsightsToast({ insights, onDismiss }: { insights: Insight[]; onDismiss: (key: string) => void }) {
   const [i, setI] = useState(0);
+  const cardRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (i >= insights.length) setI(Math.max(0, insights.length - 1));
   }, [insights.length, i]);
   const item = insights[i];
+  const visible = Boolean(item);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const el = cardRef.current;
+    if (!visible || !el) {
+      root.style.setProperty("--agx-insights-space", "0px");
+      return;
+    }
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      root.style.setProperty("--agx-insights-space", h > 0 ? `${h + 12}px` : "0px");
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+      root.style.setProperty("--agx-insights-space", "0px");
+    };
+  }, [visible]);
   if (!item) return null;
 
   return (
-    <aside aria-live="polite" aria-label="Insights" className="agx-insights-card fixed bottom-20 right-4 z-40 flex h-[184px] w-[320px] flex-col rounded-[18px] p-4 lg:bottom-5 lg:right-5">
+    <aside
+      ref={cardRef}
+      aria-live="polite"
+      aria-label="Insights"
+      className="agx-insights-card fixed inset-x-3 bottom-20 z-40 flex flex-col rounded-[16px] p-3.5 sm:inset-x-auto sm:right-4 sm:h-[184px] sm:w-[320px] sm:rounded-[18px] sm:p-4 lg:bottom-5 lg:right-5"
+    >
       <div className="flex h-5 items-center justify-between text-[11.5px] font-medium text-white/85">
         <span className="inline-flex items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5" strokeWidth={1.7} /> Insights
@@ -43,13 +71,15 @@ export function InsightsToast({ insights, onDismiss }: { insights: Insight[]; on
           )}
         </span>
       </div>
-      <div key={item.key} className="agx-fade mt-2.5 min-h-0 flex-1">
-        <div className="line-clamp-2 text-[14px] font-medium leading-snug tracking-[-0.01em] text-white">{item.title}</div>
-        <p className="mt-1 line-clamp-2 text-[12px] leading-[1.45] text-white/85" title={item.body}>
+      <div key={item.key} className="agx-fade mt-2 min-h-0 flex-1 sm:mt-2.5">
+        <div className="line-clamp-1 text-[13.5px] font-medium leading-snug tracking-[-0.01em] text-white sm:line-clamp-2 sm:text-[14px]" title={item.title}>
+          {item.title}
+        </div>
+        <p className="mt-0.5 line-clamp-1 text-[12px] leading-[1.45] text-white/85 sm:mt-1 sm:line-clamp-2" title={item.body}>
           {item.body}
         </p>
       </div>
-      <div className="flex h-8 items-center gap-2">
+      <div className="mt-2.5 flex h-8 items-center gap-2 sm:mt-0">
         {item.action && (
           <button
             type="button"

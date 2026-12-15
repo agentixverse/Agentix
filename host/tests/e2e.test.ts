@@ -15,6 +15,7 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
   let baseUrl: string;
   let defaultOrbId: string;
   let authoredStrategy: any;
+  let deployedMissionId: number;
 
   async function api<T = any>(path: string, init?: RequestInit): Promise<{ status: number; body: T }> {
     const res = await fetch(`${baseUrl}${path}`, {
@@ -233,6 +234,24 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect(journalAfterTick.status).toBe(200);
     expect(journalAfterTick.body.missions.some((m: any) => String(m.deployment_id) === String(depId))).toBe(true);
 
+    deployedMissionId = journalAfterTick.body.missions.find((m: any) => String(m.deployment_id) === String(depId)).id;
+    const detail = await api(`/api/missions/${deployedMissionId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.state).toBe("exploring");
+    expect(detail.body.waitingOn?.title).toBeTruthy();
+    expect(detail.body.entries.some((e: any) => e.isDirections)).toBe(true);
+    const board = await api("/api/missions/results");
+    expect(board.body.missions.some((m: any) => m.id === String(deployedMissionId))).toBe(true);
+    const chat = await api(`/api/missions/${deployedMissionId}/chat`, { method: "POST", body: JSON.stringify({ text: "What is it waiting for?" }) });
+    expect(chat.status).toBe(200);
+    expect(chat.body.entry.by_kind).toBe("user");
+    expect(chat.body.reply.by_kind).toBe("scout");
+    expect(chat.body.reply.seq).toBe(chat.body.entry.seq + 1);
+    expect(chat.body.reply.detail.text).toContain("Offline summary");
+    const again = await api(`/api/missions/${deployedMissionId}`);
+    expect(again.body.entries.some((e: any) => e.seq === chat.body.reply.seq)).toBe(true);
+    expect(again.body.state).toBe("exploring");
+
     const pauseRes = await api(`/api/deployments/${depId}/pause`, { method: "POST" });
     expect(pauseRes.status).toBe(200);
     expect(pauseRes.body.deployment.status).toBe("paused");
@@ -273,6 +292,14 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect(buyRes.body.orb.manualPositions.length).toBeGreaterThanOrEqual(1);
     const missionId = buyRes.body.action.missionId;
 
+    const position = await api(`/api/missions/${missionId}`);
+    expect(position.status).toBe(200);
+    expect(position.body.state).toBe("live");
+    expect(position.body.hasFills).toBe(true);
+    expect(position.body.qty).toBeGreaterThan(0);
+    expect(position.body.stopPrice).toBeGreaterThan(0);
+    expect(position.body.unrealizedUsd).toBeCloseTo(buyRes.body.orb.statement.equityUsd - 10_000, 2);
+
     // Retrying with same commandId is idempotent (no duplicate mission)
     const retryRes = await api(`/api/orbs/${defaultOrbId}/trade`, {
       method: "POST",
@@ -311,6 +338,18 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect(sellRes.body.action.missionId).toBe(missionId);
     expect(sellRes.body.orb.reconciliation?.status).toBe("matched");
 
+    const closed = await api(`/api/missions/${missionId}`);
+    expect(closed.body.state).toBe("closed");
+    expect(closed.body.realizedUsd).toBeCloseTo(sellRes.body.orb.statement.equityUsd - 10_000, 2);
+    expect(closed.body.feesUsd).toBeGreaterThan(0);
+    expect(closed.body.closedAt).toBeGreaterThanOrEqual(closed.body.createdAt);
+    const question = await api(`/api/missions/${missionId}/chat`, { method: "POST", body: JSON.stringify({ text: "What was my P&L?" }) });
+    expect(question.status).toBe(200);
+    expect(question.body.reply.detail.text).toContain("realized");
+    const after = await api(`/api/missions/${missionId}`);
+    expect(after.body.state).toBe("closed");
+    expect(after.body.closedAt).toEqual(closed.body.closedAt);
+    expect(after.body.realizedUsd).toBeCloseTo(closed.body.realizedUsd, 2);
     // Descending journal pagination with ?before=<seq>
     const page1 = await api("/api/journal?limit=3");
     expect(page1.status).toBe(200);
@@ -361,5 +400,173 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     const liftRes = await api(`/api/kills/${encodeURIComponent(killId)}`, { method: "DELETE" });
     expect(liftRes.status).toBe(200);
     expect(liftRes.body.lifted).toBe(true);
+  }, 45_000);
+
+  test("Multi-orb lifecycle: fresh paper-net & coingecko orbs connect, reconcile, serve panels, save limits, and preserve defaultOrbId", async () => {
+    // 1. Create a fresh paper-net orb -> connects, reconciles, does NOT hijack defaultOrbId
+    const paperRes = await api("/api/orbs", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Offline Paper Desk",
+        thread: "paper-net",
+        startingUsdc: 5_000,
+        fresh: true,
+      }),
+    });
+    expect(paperRes.status).toBe(201);
+    expect(paperRes.body.orb.name).toBe("Offline Paper Desk");
+    expect(paperRes.body.orb.thread).toBe("paper-net");
+    expect(paperRes.body.orb.status).toBe("connected");
+    expect(paperRes.body.orb.statement?.equityUsd).toBe(5_000);
+    expect(paperRes.body.orb.reconciliation?.status).toBe("matched");
+
+    const bootAfterPaper = await api("/api/bootstrap");
+    expect(bootAfterPaper.status).toBe(200);
+    expect(bootAfterPaper.body.defaultOrbId).toBe(defaultOrbId);
+    expect(bootAfterPaper.body.orbs.some((o: { id: string }) => o.id === paperRes.body.orb.id)).toBe(true);
+
+    // 2. Both thread orb panels render with theme CSS variables (no hardcoded dark canvas)
+    const cgPanel = await api("/api/threads/coingecko/ui/orb");
+    expect(cgPanel.status).toBe(200);
+    expect(cgPanel.body.srcdoc).toContain("--agx-foreground");
+
+    const pnPanel = await api("/api/threads/paper-net/ui/orb");
+    expect(pnPanel.status).toBe(200);
+    expect(pnPanel.body.srcdoc).toContain("--agx-foreground");
+    expect(pnPanel.body.srcdoc).not.toContain("#20242f");
+
+    // 3. Create a second coingecko orb, update its limits, reconcile it, and deploy specifically to it
+    const cg2Res = await api("/api/orbs", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "SOL Swing Orb",
+        thread: "coingecko",
+        startingUsdc: 2_500,
+        fresh: true,
+      }),
+    });
+    expect(cg2Res.status).toBe(201);
+    const cg2Id = cg2Res.body.orb.id as string;
+    expect(cg2Res.body.orb.status).toBe("connected");
+    expect(cg2Res.body.orb.statement?.equityUsd).toBe(2_500);
+    expect(cg2Res.body.orb.reconciliation?.status).toBe("matched");
+
+    const policyRes = await api(`/api/orbs/${encodeURIComponent(cg2Id)}/policy`, {
+      method: "PUT",
+      body: JSON.stringify({
+        max_per_trade: { asset: "fiat:usd", amount: "50000000000" },
+        max_trades_per_day: 8,
+      }),
+    });
+    expect(policyRes.status).toBe(200);
+    expect(policyRes.body.orb.policy.max_trades_per_day).toBe(8);
+
+    const recRes = await api(`/api/orbs/${encodeURIComponent(cg2Id)}/reconcile`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    expect(recRes.status).toBe(200);
+    expect(recRes.body.orb.reconciliation?.status).toBe("matched");
+
+    const missionsRes = await api(`/api/orbs/${encodeURIComponent(cg2Id)}/missions`);
+    expect(missionsRes.status).toBe(200);
+    expect(Array.isArray(missionsRes.body.missions)).toBe(true);
+
+    // Explicit orbId deployment binds to cg2Id rather than defaultOrbId
+    const depRes = await api("/api/deployments/deploy", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy: authoredStrategy,
+        orbId: cg2Id,
+        name: "Orb2 Explicit Deploy",
+        review: true,
+      }),
+    });
+    expect(depRes.status).toBe(201);
+    expect(depRes.body.deployment.orbId).toBe(cg2Id);
+
+    const approve2 = await api(`/api/deployments/${depRes.body.deployment.id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ valuesHash: depRes.body.deployment.valuesHash }),
+    });
+    expect(approve2.status).toBe(200);
+    expect(approve2.body.deployment.orbId).toBe(cg2Id);
+
+    const undeployRes = await api(`/api/deployments/${depRes.body.deployment.id}/undeploy`, {
+      method: "POST",
+      body: JSON.stringify({ close: false }),
+    });
+    expect(undeployRes.status).toBe(200);
+  }, 45_000);
+
+  test("Multi-sector isolation: new sector gets its own orb, limits, kills, deployments, journal, replays, and rejects cross-sector orb access", async () => {
+    const createSec = await api("/api/sectors", {
+      method: "POST",
+      body: JSON.stringify({ name: "Momentum" }),
+    });
+    expect(createSec.status).toBe(201);
+    const sec2Id = createSec.body.sector.id as string;
+
+    const selectSec2 = await api(`/api/sectors/${encodeURIComponent(sec2Id)}/select`, { method: "POST" });
+    expect(selectSec2.status).toBe(200);
+    expect(selectSec2.body.sector.id).toBe(sec2Id);
+    expect(selectSec2.body.sector.name).toBe("Momentum");
+    expect((await api(`/api/missions/${deployedMissionId}`)).status).toBe(404);
+    expect((await api(`/api/missions/${deployedMissionId}/chat`, {method: "POST", body: JSON.stringify({text: "How did it end?"})})).status).toBe(404);
+    expect((await api("/api/missions/results")).body.missions).toEqual([]);
+    const ask = (sectorId: string, orbId?: string) => api("/api/assistant/ask", {method: "POST", body: JSON.stringify({prompt: "Where am I?", sectorId, view: "orbs", tab: "settings", orbId})});
+    expect((await ask("1")).status).toBe(409);
+    expect((await ask(sec2Id, defaultOrbId)).status).toBe(404);
+    const here = await ask(sec2Id);
+    expect(here.body.text).toContain("settings");
+    expect(here.body.text).toContain("Momentum Paper Orb");
+    expect(here.body.text).not.toContain("Solana Paper Orb");
+    expect(selectSec2.body.orbs.length).toBe(1);
+    expect(selectSec2.body.orbs[0].name).toBe("Momentum Paper Orb");
+    expect(selectSec2.body.orbs[0].reconciliation?.status).toBe("matched");
+    expect(selectSec2.body.deployments.length).toBe(0);
+    expect(selectSec2.body.kills.length).toBe(0);
+
+    // Cross-sector orb access to Sector 1's default orb must fail with 404
+    const crossRec = await api(`/api/orbs/${defaultOrbId}/reconcile`, { method: "POST", body: "{}" });
+    expect(crossRec.status).toBe(404);
+    const crossMissions = await api(`/api/orbs/${defaultOrbId}/missions`);
+    expect(crossMissions.status).toBe(404);
+    const crossTrade = await api(`/api/orbs/${defaultOrbId}/trade`, {
+      method: "POST",
+      body: JSON.stringify({ assets: ["spl:sol", "spl:usdc"], side: "buy", quoteUsd: 100 }),
+    });
+    expect(crossTrade.status).toBe(404);
+
+    // Saved replay from Sector 1 must not bleed into Sector 2
+    const sec2Replay = await api("/api/studio/replay/saved", {
+      method: "POST",
+      body: JSON.stringify({ strategy: authoredStrategy, days: 7, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10 }),
+    });
+    expect(sec2Replay.status).toBe(200);
+    expect(sec2Replay.body.report).toBeNull();
+
+    // Set sector limits + raise kill switch in Sector 2
+    const sec2Lim = await api("/api/sector/policy", {
+      method: "PUT",
+      body: JSON.stringify({ max_trades_per_day: 5 }),
+    });
+    expect(sec2Lim.status).toBe(200);
+    const sec2Kill = await api("/api/kills", {
+      method: "POST",
+      body: JSON.stringify({ level: "reduce", reason: "Momentum halt", scope: "sector" }),
+    });
+    expect(sec2Kill.status).toBe(201);
+
+    // Switch back to Sector 1 -> Sector 1 must be completely untouched
+    const selectSec1 = await api("/api/sectors/1/select", { method: "POST" });
+    expect(selectSec1.status).toBe(200);
+    expect(selectSec1.body.sector.id).toBe("1");
+    expect(selectSec1.body.kills.length).toBe(0);
+    expect(selectSec1.body.sector.policy).toEqual({});
+    expect(selectSec1.body.orbs.some((o: { name: string }) => o.name === "Momentum Paper Orb")).toBe(false);
+    const sec1Journal = await api("/api/journal?limit=10");
+    expect(sec1Journal.status).toBe(200);
+    expect(JSON.stringify(sec1Journal.body.entries)).not.toContain("Momentum halt");
   }, 45_000);
 });

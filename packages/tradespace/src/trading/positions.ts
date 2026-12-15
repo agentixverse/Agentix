@@ -247,39 +247,56 @@ function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" |
   }
 }
 
+function addWire(
+  totals: Map<string, { amount: bigint; asset: string; decimals: number }>,
+  wire: { amount: string; asset: string; decimals: number },
+): void {
+  const prev = totals.get(wire.asset);
+  const delta = BigInt(wire.amount);
+  if (!prev) {
+    totals.set(wire.asset, { asset: wire.asset, decimals: wire.decimals, amount: delta });
+    return;
+  }
+  if (prev.decimals === wire.decimals) {
+    prev.amount += delta;
+    return;
+  }
+  const decimals = Math.max(prev.decimals, wire.decimals);
+  const a = prev.amount * 10n ** BigInt(decimals - prev.decimals);
+  const b = delta * 10n ** BigInt(decimals - wire.decimals);
+  totals.set(wire.asset, { asset: wire.asset, decimals, amount: a + b });
+}
+
 function realizedOf(db: Database, sectorId: number, missionId: number): { amount: string; asset: string; decimals: number }[] | null {
   const fills = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill'").all(sectorId, missionId) as { content: string }[];
   if (!fills.length) return [];
   const parsed = fills.map(
     (f) =>
       JSON.parse(f.content) as {
+        assets?: unknown;
         pnl?: { amount: string; asset: string; decimals: number };
         moved?: { amount: string; asset: string; decimals: number }[];
       },
   );
 
-  if (parsed.every((c) => c.pnl)) {
-    const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
-    for (const c of parsed) {
-      const p = c.pnl!;
-      const prev = totals.get(p.asset);
-      totals.set(p.asset, { asset: p.asset, decimals: p.decimals, amount: (prev?.amount ?? 0n) + BigInt(p.amount) });
-    }
-    return [...totals.values()].map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
-  }
-
+  // Prefer per-fill `moved` whenever every fill carries it: it is the mission's own exact
+  // net cashflow (including all open/close fees once) and is not skewed by orb-wide pooled cost basis.
   if (parsed.every((c) => Array.isArray(c.moved) && c.moved.length > 0)) {
     const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
     for (const c of parsed) {
-      for (const m of c.moved!) {
-        const prev = totals.get(m.asset);
-        totals.set(m.asset, { asset: m.asset, decimals: m.decimals, amount: (prev?.amount ?? 0n) + BigInt(m.amount) });
-      }
+      for (const m of c.moved!) addWire(totals, m);
     }
     const nonZero = [...totals.values()].filter((t) => t.amount !== 0n);
     if (nonZero.length > 0) return nonZero.map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
-    const first = [...totals.values()][0];
-    return first ? [{ amount: "0", asset: first.asset, decimals: first.decimals }] : [];
+    const quoteAsset = parsed.find((c) => Array.isArray(c.assets) && typeof c.assets[1] === "string")?.assets as string[] | undefined;
+    const preferred = (quoteAsset?.[1] ? totals.get(quoteAsset[1]) : undefined) ?? [...totals.values()].at(-1);
+    return preferred ? [{ amount: "0", asset: preferred.asset, decimals: preferred.decimals }] : [];
+  }
+
+  if (parsed.every((c) => c.pnl)) {
+    const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
+    for (const c of parsed) addWire(totals, c.pnl!);
+    return [...totals.values()].map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
   }
 
   return null;

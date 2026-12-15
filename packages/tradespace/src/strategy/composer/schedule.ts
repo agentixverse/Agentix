@@ -131,8 +131,37 @@ export function tickExplorations(db: Database, now = Date.now(), runningIds?: Re
       if (!open) continue;
       if (typeof explore === "object" && explore !== null && "every" in explore) {
         const everyMs = clockMs(String((explore as { every: unknown }).every));
-        const last = row(z.object({ created_at: z.number() }), db.query("SELECT created_at FROM missions WHERE deployment_id = ? ORDER BY created_at DESC LIMIT 1").get(id));
-        if (everyMs !== null && last && now - last.created_at < everyMs) continue;
+        const last = row(
+          z.object({ id: z.number(), state: z.string(), created_at: z.number() }),
+          db.query("SELECT id, state, created_at FROM missions WHERE deployment_id = ? ORDER BY created_at DESC LIMIT 1").get(id),
+        );
+        if (everyMs !== null && last && now - last.created_at < everyMs) {
+          // If the last mission was only an exploration aborted by a host restart (zero actions/fills, closed by host),
+          // resume exploring immediately instead of sitting blind for the rest of the cadence window.
+          let interruptedByRestart = false;
+          if (last.state === "closed") {
+            const closed = row(
+              z.object({ by_kind: z.string(), content: z.string() }),
+              db.query("SELECT by_kind, content FROM journal WHERE mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").get(last.id),
+            );
+            const hasActions = db.query("SELECT 1 FROM actions WHERE mission_id = ? LIMIT 1").get(last.id) !== null;
+            const hasFailedBlock =
+              db
+                .query("SELECT 1 FROM journal WHERE mission_id = ? AND type = 'block.moved' AND json_extract(content, '$.to') = 'failed' LIMIT 1")
+                .get(last.id) !== null;
+            if (closed && closed.by_kind === "host" && !hasActions && !hasFailedBlock) {
+              try {
+                const parsed = JSON.parse(closed.content) as { by?: string; realized?: unknown[] };
+                if (parsed.by === "host" && (!parsed.realized || parsed.realized.length === 0)) {
+                  interruptedByRestart = true;
+                }
+              } catch {
+                // ignore malformed journal payload
+              }
+            }
+          }
+          if (!interruptedByRestart) continue;
+        }
       }
       beginExploration(db, { deploymentId: id, commandId: `explore:${id}:${now}`, at: now });
       begun.push(id);

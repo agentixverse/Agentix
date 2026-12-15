@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { PanelRight, Pause, Play, Square } from "lucide-react";
-import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, FlaskConical, Loader2, PanelRight, Pause, Play, Square } from "lucide-react";
+import { api } from "../api";
+import type { AssistantSelection, AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, MissionDetailData, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
 import { find } from "../lib/tree";
@@ -8,13 +9,14 @@ import { useSpotFrame } from "../lib/frame";
 import { oneOf, useUrlState } from "../lib/urlState";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
-import { SETUP_ID, TreeCanvas } from "./TreeCanvas";
+import { navigableStepIds, SETUP_ID, TreeCanvas } from "./TreeCanvas";
 import { BacktestView } from "./BacktestView";
 import { BlockPanel, KindMenu } from "./BlockPanel";
 import { JsonEditor } from "./JsonEditor";
 import { SetupItemPage, SetupSummary } from "./SetupPanel";
-import { addItem, type Section } from "../lib/setup";
+import { addItem, setupItems, type Section } from "../lib/setup";
 import { RunsPanel } from "./RunsPanel";
+import { MissionInspector } from "./MissionInspector";
 import { addInside, newNode } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
@@ -37,6 +39,7 @@ interface StrategyViewProps {
   chat: ChatMessage[];
   chatBusy: boolean;
   onChangeDays: (d: TimeHorizonDays) => void;
+  onEnsureReplay: () => void;
   onReplay: () => void;
   onPatch: (inputKey: string, value: number) => void;
   /** a hand edit to the file (name, description, blocks and uses); checked by the host */
@@ -59,7 +62,7 @@ interface StrategyViewProps {
   onNew: () => void;
   onDownload: () => void;
   onExplain: (fill: BacktestFill) => Promise<TradeExplanation | null>;
-  onAsk: (text: string) => void;
+  onAsk: (text: string, selection: Pick<AssistantSelection, "tab" | "panel" | "selectedStep">) => void;
   onUndo: () => void;
 }
 
@@ -88,6 +91,19 @@ export function StrategyView(props: StrategyViewProps) {
   };
   const stepNode = selected && !selected.startsWith(SETUP_ID) ? (find(strategy.tree, selected)?.node ?? null) : null;
   const [page, setPage] = useUrlState<Page>("page", "rules", oneOf(PAGES));
+  const [missionId, setMissionId] = useUrlState<string | null>("mission", null, (v) => /^\d+$/.test(v));
+  const [missionDetail, setMissionDetail] = useState<MissionDetailData | null>(null);
+  useEffect(() => {
+    setMissionDetail(null);
+  }, [missionId, props.strategyId]);
+  const activeMissionDetail =
+    missionId !== null &&
+    missionDetail !== null &&
+    String(missionDetail.id) === missionId &&
+    (props.strategyId === null || missionDetail.strategyId === undefined || missionDetail.strategyId === props.strategyId)
+      ? missionDetail
+      : null;
+  const inspectMission = page === "missions" && missionId !== null;
   // how the rules are seen; the last choice sticks for the session, across strategies
   const [view, setView] = useUrlState<View>("view", "tree", oneOf(VIEWS), "push", "rules-view");
   const shown = (v: View) => page === "rules" && view === v;
@@ -97,6 +113,11 @@ export function StrategyView(props: StrategyViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, view]);
   const setupKey = selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null;
+  const cardIds = useMemo(() => [SETUP_ID, ...navigableStepIds(strategy.tree)], [strategy.tree]);
+  const setupKeys = useMemo(() => {
+    const it = setupItems(strategy, props.orbs);
+    return [...it.uses, ...it.inputs, ...it.rooms].map((x) => x.key);
+  }, [strategy, props.orbs]);
   const addSetup = (section: Section) => {
     const added = addItem(strategy, section, props.threads, props.orbs);
     if (!added) return;
@@ -113,6 +134,20 @@ export function StrategyView(props: StrategyViewProps) {
   const tested = Boolean(backtest);
   // a strategy with no steps yet has nothing to replay
   const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
+  const rulesReady = !stepless && (props.check === null || props.check.passed);
+
+  const runBacktestStep = () => {
+    setPage("backtest");
+    if (!backtest && !props.backtesting) props.onEnsureReplay();
+  };
+
+  // Opening the Backtest page on a ready, untested strategy starts its replay automatically.
+  const { onEnsureReplay, backtesting, backtestError } = props;
+  useEffect(() => {
+    if (page === "backtest" && rulesReady && !backtest && !backtesting && !backtestError) {
+      onEnsureReplay();
+    }
+  }, [page, rulesReady, backtest, backtesting, backtestError, onEnsureReplay]);
 
   useEffect(() => {
     if (props.chatBusy) {
@@ -120,6 +155,81 @@ export function StrategyView(props: StrategyViewProps) {
       setTab("ai");
     }
   }, [props.chatBusy]);
+
+  // Keyboard navigation across cards and within Setup items on the Full tree view.
+  useEffect(() => {
+    if (page !== "rules" || view !== "tree") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.closest('[role="menu"], [role="listbox"], [role="dialog"]'))
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        if (!selected) return;
+        e.preventDefault();
+        if (setupKey) select(SETUP_ID);
+        else select(null);
+        return;
+      }
+      if (e.key === "Enter" && selected === SETUP_ID && setupKeys.length > 0) {
+        const tag = target?.tagName;
+        if (tag === "BUTTON" || tag === "A") return;
+        e.preventDefault();
+        select(`${SETUP_ID}/${setupKeys[0]}`);
+        return;
+      }
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      if (target?.closest(".react-flow")) target.blur();
+      if (!selected) {
+        select(e.key === "ArrowLeft" || e.key === "ArrowUp" ? (cardIds[cardIds.length - 1] ?? null) : (cardIds[0] ?? null));
+        return;
+      }
+      if (selected === SETUP_ID) {
+        if (e.key === "ArrowDown") {
+          if (setupKeys.length > 0) select(`${SETUP_ID}/${setupKeys[0]}`);
+          else if (cardIds.length > 1) select(cardIds[1]!);
+        } else if (e.key === "ArrowRight" && cardIds.length > 1) {
+          select(cardIds[1]!);
+        }
+        return;
+      }
+      if (setupKey) {
+        const idx = setupKeys.indexOf(setupKey);
+        if (idx < 0) return;
+        if (e.key === "ArrowDown") {
+          if (idx < setupKeys.length - 1) select(`${SETUP_ID}/${setupKeys[idx + 1]}`);
+        } else if (e.key === "ArrowUp") {
+          if (idx > 0) select(`${SETUP_ID}/${setupKeys[idx - 1]}`);
+          else select(SETUP_ID);
+        } else if (e.key === "ArrowRight") {
+          if (idx < setupKeys.length - 1) select(`${SETUP_ID}/${setupKeys[idx + 1]}`);
+          else if (cardIds.length > 1) select(cardIds[1]!);
+        } else if (e.key === "ArrowLeft") {
+          if (idx > 0) select(`${SETUP_ID}/${setupKeys[idx - 1]}`);
+          else select(SETUP_ID);
+        }
+        return;
+      }
+      const idx = cardIds.indexOf(selected);
+      if (idx < 0) return;
+      if ((e.key === "ArrowRight" || e.key === "ArrowDown") && idx < cardIds.length - 1) {
+        select(cardIds[idx + 1]!);
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowUp") && idx > 0) {
+        select(cardIds[idx - 1]!);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [page, view, selected, setupKey, cardIds, setupKeys]);
 
   const { onSave } = props;
   useEffect(() => {
@@ -136,7 +246,7 @@ export function StrategyView(props: StrategyViewProps) {
   return (
     <div>
       {/* The same page title as every other page; actions on the right */}
-      <div ref={titleRef} className="relative z-[1]">
+      <div ref={titleRef} className="relative z-20">
         <PageTitle
           title={
             // editable while it runs too: a change saves a new version; the running copy keeps its rules until redeployed
@@ -145,7 +255,13 @@ export function StrategyView(props: StrategyViewProps) {
           sub={
             <span className="block">
               <span className="flex flex-wrap items-center gap-x-1.5">
-                <TitleStats stats={props.stats} now={now} save={<SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} />} />
+                <TitleStats
+                  stats={props.stats}
+                  strategyId={props.strategyId}
+                  onPickVersion={(file) => props.onEdit(file)}
+                  now={now}
+                  save={<SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} />}
+                />
                 <NotReady check={props.check} strategy={strategy} />
               </span>
             </span>
@@ -170,9 +286,22 @@ export function StrategyView(props: StrategyViewProps) {
                     <Square className="h-3 w-3" /> Stop
                   </Pill>
                 </>
-              ) : (
-                <Pill onClick={props.onStart} dark disabled={!tested || props.backtesting} title={tested ? undefined : "Wait for the replay to finish"}>
+              ) : tested ? (
+                <Pill onClick={props.onStart} dark disabled={props.backtesting}>
                   <Play className="h-3.5 w-3.5" /> Deploy to paper
+                </Pill>
+              ) : props.backtesting ? (
+                <Pill onClick={() => setPage("backtest")} dark>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Backtesting…
+                </Pill>
+              ) : (
+                <Pill
+                  onClick={runBacktestStep}
+                  dark
+                  disabled={!rulesReady}
+                  title={rulesReady ? `Test these rules on ${props.days} days of real prices before deploying` : "Finish the rules first"}
+                >
+                  <FlaskConical className="h-3.5 w-3.5" /> Backtest rules
                 </Pill>
               )}
               <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
@@ -232,7 +361,17 @@ export function StrategyView(props: StrategyViewProps) {
             )}
             {frame && summarySeen && (
               <div className={`absolute inset-0 ${shown("summary") ? "" : "pointer-events-none invisible opacity-0"}`}>
-                <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
+                <FlowCanvas
+                  strategy={strategy}
+                  graph={graph}
+                  backtest={backtest}
+                  days={props.days}
+                  busy={props.patching || props.backtesting}
+                  failed={Boolean(props.backtestError) && !props.backtesting}
+                  onPatch={props.onPatch}
+                  onOpenTree={() => setView("tree")}
+                  frame={frame}
+                />
               </div>
             )}
           </div>
@@ -250,12 +389,14 @@ export function StrategyView(props: StrategyViewProps) {
           )}
           {page === "missions" && (
             <div className="absolute inset-0 flex flex-col pt-[52px]">
-              <div className="agx-tile flex min-h-0 flex-1 flex-col rounded-[20px] p-5 pb-0">
-                <div className="agx-tile-scroll -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-                  <div className="max-w-[760px]">
-                    <RunsPanel strategyId={props.strategyId} journal={props.journal} />
-                  </div>
-                </div>
+              <div className="agx-tile flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
+                <RunsPanel
+                  strategyId={props.strategyId}
+                  journal={props.journal}
+                  missionId={missionId}
+                  onSelectMission={setMissionId}
+                  onDetail={setMissionDetail}
+                />
               </div>
             </div>
           )}
@@ -290,42 +431,70 @@ export function StrategyView(props: StrategyViewProps) {
           </div>
           {page === "rules" && view !== "json" && (
             <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-              {view === "tree" ? "Click a step to change it" : "Click any number to change it"}
+              {view === "tree" ? "Click a card or item · Arrow keys to move" : "Click any number to change it"}
             </div>
           )}
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile relative z-[1] flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
-            <div className="mb-3">
-              <Segmented
-                value={tab}
-                options={[...TABS]}
-                labels={{ details: "Details", ai: "Agent" }}
-                onChange={setTab}
-              />
-            </div>
-            <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
-              {tab === "details" &&
-                (stepNode ? (
-                  <BlockPanel strategy={strategy} selected={stepNode.id} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
-                ) : setupKey ? (
-                  <SetupItemPage
-                    strategy={strategy}
-                    itemKey={setupKey}
-                    threads={props.threads}
-                    orbs={props.orbs}
-                    check={props.check}
-                    onEdit={props.onEdit}
-                    onOpen={(k) => select(`${SETUP_ID}/${k}`)}
-                    onBack={() => select(null)}
-                    onStep={(id) => select(id)}
+          <aside className="agx-tile relative z-[1] flex h-[440px] min-w-0 flex-col rounded-[20px] p-4 lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
+            {inspectMission ? (
+              <div className="-m-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px]">
+                <MissionInspector key={missionId} missionId={missionId} detail={activeMissionDetail} now={now} />
+              </div>
+            ) : (
+              <>
+                <div className="mb-3">
+                  <Segmented
+                    value={tab}
+                    options={[...TABS]}
+                    labels={{ details: "Details", ai: "Agent" }}
+                    onChange={setTab}
                   />
-                ) : (
-                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} onDownload={props.onDownload} />
-                ))}
-              {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
-            </div>
+                </div>
+                <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
+                  {tab === "details" &&
+                    (stepNode ? (
+                      <BlockPanel
+                        strategy={strategy}
+                        selected={stepNode.id}
+                        check={props.check}
+                        threads={props.threads}
+                        onEdit={props.onEdit}
+                        onSelect={select}
+                        onBack={() => select(null)}
+                      />
+                    ) : setupKey ? (
+                      <SetupItemPage
+                        strategy={strategy}
+                        itemKey={setupKey}
+                        threads={props.threads}
+                        orbs={props.orbs}
+                        check={props.check}
+                        onEdit={props.onEdit}
+                        onOpen={(k) => select(`${SETUP_ID}/${k}`)}
+                        onBack={() => select(SETUP_ID)}
+                        onStep={(id) => select(id)}
+                      />
+                    ) : (
+                      <SetupSummary
+                        strategy={strategy}
+                        orbs={props.orbs}
+                        check={props.check}
+                        editable
+                        onEdit={props.onEdit}
+                        onOpen={(k) => select(`${SETUP_ID}/${k}`)}
+                        onDownload={props.onDownload}
+                      />
+                    ))}
+                  {tab === "ai" && (
+                    <ChatPanel messages={props.chat} busy={props.chatBusy} onUndo={props.onUndo} create={stepless}
+                      suggestions={page === "backtest" ? ["Explain this backtest", "How much did fees cost?"] : page === "missions" ? ["Which version is running?", "Have any orders filled?"] : [selected ? "Explain this step" : "Explain the entry rule", "How is my position protected?"]}
+                      onSend={(text) => props.onAsk(text, { tab: page, panel: page === "rules" ? view : undefined, selectedStep: page === "rules" ? selected ?? undefined : undefined })} />
+                  )}
+                </div>
+              </>
+            )}
           </aside>
         )}
       </div>
@@ -346,6 +515,7 @@ function InlineEdit({ value, onCommit, label, placeholder, small }: { value: str
       <button
         type="button"
         aria-label={`${label}: ${value || "empty"}. Click to change`}
+        title={value || placeholder}
         onClick={() => {
           setDraft(value);
           setEditing(true);
@@ -400,23 +570,125 @@ function NotReady({ check, strategy }: { check: CheckStrategyResult | null; stra
   );
 }
 
-function TitleStats({ stats, now, save }: { stats: StrategyViewProps["stats"]; now: number; save: React.ReactNode }) {
+function VersionPicker({
+  strategyId,
+  count,
+  now,
+  onPick,
+}: {
+  strategyId: number;
+  count: number;
+  now: number;
+  onPick: (file: AgentixStrategyFile) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<{ versionId: number; versionNumber: number; createdAt: number; strategy: AgentixStrategyFile }[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setLoading(true);
+    api
+      .strategyVersions(strategyId)
+      .then((r) => alive && setItems(r.versions))
+      .catch(() => alive && setItems([]))
+      .finally(() => alive && setLoading(false));
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => {
+      alive = false;
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open, strategyId]);
+
+  if (count <= 1) return <>Rules v{count}</>;
+
+  return (
+    <span ref={box} className="relative inline-block">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-0.5 rounded-[6px] px-1 -mx-1 hover:bg-black/[0.05] hover:text-[var(--agx-ink)]"
+        title="View or load an earlier saved version"
+      >
+        Rules v{count}
+        <ChevronDown className="h-3 w-3" />
+      </button>
+      {open && (
+        <div role="menu" className="agx-sheet agx-enter absolute left-0 top-[calc(100%+6px)] z-30 w-[230px] rounded-[12px] p-1.5 text-left">
+          <p className="px-2 pb-1 pt-0.5 text-[11px] text-[var(--agx-ink-3)]">Saved versions (loads as draft)</p>
+          {loading ? (
+            <p className="px-2 py-1.5 text-[12px] text-[var(--agx-ink-3)]">Loading…</p>
+          ) : !items || items.length === 0 ? (
+            <p className="px-2 py-1.5 text-[12px] text-[var(--agx-ink-3)]">No versions found.</p>
+          ) : (
+            <ul className="max-h-[220px] space-y-0.5 overflow-y-auto">
+              {items.map((v, idx) => (
+                <li key={v.versionId}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onPick(v.strategy);
+                      setOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-[12px] text-[var(--agx-ink)] hover:bg-black/[0.05]"
+                  >
+                    <span className="font-medium">
+                      v{v.versionNumber}
+                      {idx === 0 ? <span className="ml-1 font-normal text-[var(--agx-ink-3)]">latest</span> : null}
+                    </span>
+                    <span className="text-[11px] tabular-nums text-[var(--agx-ink-3)]">{timeAgo(v.createdAt, now)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function TitleStats({
+  stats,
+  strategyId,
+  onPickVersion,
+  now,
+  save,
+}: {
+  stats: StrategyViewProps["stats"];
+  strategyId: number | null;
+  onPickVersion: (file: AgentixStrategyFile) => void;
+  now: number;
+  save: React.ReactNode;
+}) {
   const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
-  const bits = stats
+  const bits: { key: string; node: React.ReactNode }[] = stats
     ? [
-        `Created ${day(stats.createdAt)}`,
-        `Rules v${stats.versions}`,
-        `${stats.runs} ${stats.runs === 1 ? "run" : "runs"}`,
-        `${stats.orders} ${stats.orders === 1 ? "order" : "orders"}`,
-        stats.updatedAt && stats.updatedAt !== stats.createdAt ? `Edited ${timeAgo(stats.updatedAt, now)}` : null,
-      ].filter(Boolean)
+        { key: "created", node: `Created ${day(stats.createdAt)}` },
+        {
+          key: "versions",
+          node: strategyId !== null ? <VersionPicker strategyId={strategyId} count={stats.versions} now={now} onPick={onPickVersion} /> : `Rules v${stats.versions}`,
+        },
+        { key: "runs", node: `${stats.runs} ${stats.runs === 1 ? "deployment" : "deployments"}` },
+        { key: "orders", node: `${stats.orders} ${stats.orders === 1 ? "order" : "orders"}` },
+        ...(stats.updatedAt && stats.updatedAt !== stats.createdAt ? [{ key: "edited", node: `Edited ${timeAgo(stats.updatedAt, now)}` }] : []),
+      ]
     : [];
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12.5px] tabular-nums text-[var(--agx-ink-3)]">
       {bits.map((b, i) => (
-        <span key={b as string}>
+        <span key={b.key}>
           {i > 0 && <span className="mr-1.5">·</span>}
-          {b}
+          {b.node}
         </span>
       ))}
       {save && (

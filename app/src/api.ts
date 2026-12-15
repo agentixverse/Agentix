@@ -1,6 +1,9 @@
 import type {
   AgentixStrategyFile,
   AuthorResponse,
+  AssistantSelection,
+  MissionDetailData,
+  MissionResult,
   BacktestFill,
   BacktestResponse,
   BootstrapResponse,
@@ -258,7 +261,33 @@ export const api = {
     return request(`/api/strategies/${strategyId}/runs`);
   },
 
-  orbMissions(orbId: string): Promise<{ missions: { id: number; state: string; created_at: number; realized_usd: { amount: string } | null; pair?: string | null; strategy_name?: string | null }[] }> {
+  strategyVersions(strategyId: number): Promise<{
+    strategy: SavedStrategyRecord;
+    versions: { versionId: number; versionNumber: number; hash: string; createdAt: number; strategy: AgentixStrategyFile; visualGraph: VisualGraph }[];
+  }> {
+    return request(`/api/strategies/${strategyId}`);
+  },
+
+  boardResults(): Promise<{ sectorId: string; missions: MissionResult[] }> {
+    return request("/api/missions/results");
+  },
+
+  mission(id: string): Promise<MissionDetailData> {
+    return request(`/api/missions/${encodeURIComponent(id)}`);
+  },
+
+  ask(body: AssistantSelection & { prompt: string; history: { role: "user" | "assistant"; content: string }[] }): Promise<{ text: string; assistant: boolean }> {
+    return request("/api/assistant/ask", { method: "POST", body: JSON.stringify(body) });
+  },
+
+  chatMission(missionId: string | number, text: string): Promise<{ ok: boolean; entry: JournalEntry; reply: JournalEntry; assistant: boolean }> {
+    return request(`/api/missions/${encodeURIComponent(String(missionId))}/chat`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  orbMissions(orbId: string): Promise<{ missions: { id: number; state: string; created_at: number; closed_at?: number; realized_usd: { amount: string } | null; pair?: string | null; strategy_name?: string | null }[] }> {
     return request(`/api/orbs/${encodeURIComponent(orbId)}/missions`);
   },
 
@@ -277,7 +306,7 @@ export const api = {
   },
 
   journal(limit = 100, before?: number) {
-    return request<{ entries: JournalEntry[]; missions?: { id: number; state: string; deployment_id: number; created_at: number }[]; hasMore?: boolean; nextBefore?: number }>(
+    return request<{ sectorId: string; entries: JournalEntry[]; missions?: { id: number; state: string; deployment_id: number; created_at: number }[]; hasMore?: boolean; nextBefore?: number }>(
       `/api/journal?limit=${limit}${before ? `&before=${before}` : ""}`,
     );
   },

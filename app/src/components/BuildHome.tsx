@@ -12,7 +12,7 @@ const IDEAS = [
   "Buy WIF after a 10% dip, $100 per trade",
 ];
 
-export type BuildPhase = "idle" | "writing" | "testing";
+export type BuildPhase = "idle" | "writing";
 export type ReplayState = { state: "loading" } | { state: "done"; ret: number; hold?: number; at: number } | { state: "error"; error: string; at: number };
 export type HomeStrategy = {
   key: string;
@@ -30,7 +30,7 @@ interface BuildHomeProps {
   replays: Record<string, ReplayState>;
   loading: boolean;
   onReplay: (name: string) => void;
-  orb: PaperOrb | null;
+  orbs: PaperOrb[];
   threads: ThreadStatus[];
   journal: JournalEntry[];
   onBuild: (prompt: string) => void;
@@ -52,8 +52,9 @@ export function BuildHome(props: BuildHomeProps) {
   const paused = props.strategies.filter((s) => s.deployment?.status === "paused");
   const saved = props.strategies.filter((s) => s.saved);
   const orders = props.strategies.reduce((sum, s) => sum + (s.deployment?.fillsCount ?? 0), 0);
-  const equity = props.orb?.statement?.equityUsd;
-  const start = props.orb?.startingUsdc;
+  const priced = props.orbs.length > 0 && props.orbs.every(o => o.statement?.equityUsd !== undefined && o.startingUsdc !== undefined);
+  const equity = priced ? props.orbs.reduce((sum, o) => sum + o.statement!.equityUsd!, 0) : undefined;
+  const start = priced ? props.orbs.reduce((sum, o) => sum + o.startingUsdc!, 0) : undefined;
   const pnl = equity !== undefined && start !== undefined ? equity - start : undefined;
   const day = props.journal.filter((e) => now - toMs(e.at) < 86_400_000);
   const refusals = day.filter((e) => /refus/i.test(`${e.type} ${e.summary ?? ""}`));
@@ -82,7 +83,7 @@ export function BuildHome(props: BuildHomeProps) {
             <MetricTile title="Orders filled" badge="Running" caption="By running strategies" value={props.loading ? "…" : String(orders)} onClick={() => props.onGo("board")} />
             <MetricTile
               title="Paper P&L"
-              badge="Since start"
+              badge="Sector · since start"
               caption={props.loading ? "Loading…" : pnl !== undefined && start ? `${formatPct((pnl / start) * 100)} on paper` : "No balance yet"}
               value={props.loading ? "…" : pnl !== undefined ? `${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : "—"}
               onClick={() => props.onGo("orbs")}
@@ -160,7 +161,9 @@ function MetricTile({ title, badge, caption, value, spark, onClick }: { title: s
       </div>
       <div className="mt-2 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-[10.5px] text-[var(--agx-ink-3)]">{caption}</div>
+          <div className="truncate text-[10.5px] text-[var(--agx-ink-3)]" title={caption}>
+            {caption}
+          </div>
           <div className="mt-0.5 text-[21px] font-light leading-none tracking-[-0.03em] tabular-nums text-[var(--agx-ink)]">{value}</div>
         </div>
         {spark && spark.length > 1 && <TendencySparkline values={spark} width={64} height={18} />}
@@ -182,9 +185,9 @@ function toMs(at: string | number): number {
   return typeof at === "number" ? at : Date.parse(at);
 }
 
-/** The describe-an-idea box: on Home, and on a blank strategy in the Composer. */
+/** The describe-an-idea box: drafts readable rules first, then lets you review, backtest, and deploy in steps. */
 export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: string | null; onBuild: (prompt: string) => void; onChangeDays?: (d: 7 | 30 | 90) => void; title?: string; sub?: string }) {
-  const { phase, days } = props;
+  const { phase } = props;
   const [prompt, setPrompt] = useState("");
   const [sent, setSent] = useState("");
   const busy = phase !== "idle";
@@ -197,16 +200,15 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
   return (
       <div className="mx-auto max-w-[760px] pt-[6vh] text-center">
         <h1 className="text-[34px] font-normal leading-tight tracking-[-0.03em] text-[var(--agx-ink)] sm:text-[40px]">{props.title ?? "Describe a trade idea."}</h1>
-        <p className="mx-auto mt-2 max-w-[520px] text-[13px] leading-relaxed text-[var(--agx-ink-3)]">
-          {props.sub ?? "You get rules you can read, tested on real prices. It trades with paper money."}
+        <p className="mx-auto mt-2 max-w-[540px] text-[13px] leading-relaxed text-[var(--agx-ink-3)]">
+          {props.sub ?? "Get readable rules right away. Review and tweak them, backtest on real prices, then deploy on paper."}
         </p>
         {busy ? (
           <div className="mt-8 rounded-[20px] border border-black/[0.07] bg-white/90 p-4 text-left">
             <p className="rounded-[10px] bg-black/[0.04] px-3 py-2 text-[14px] text-[var(--agx-ink)]">{sent}</p>
             <ul className="mt-3 space-y-2 px-1">
-              <Step done={phase === "testing"} active={phase === "writing"} text="Reading your idea and finding the market" />
-              <Step done={phase === "testing"} active={phase === "writing"} text="Writing the buy and sell rules" />
-              <Step done={false} active={phase === "testing"} text={`Testing it on the last ${days} days of real prices`} />
+              <Step done={false} active={phase === "writing"} text="Reading your idea and finding the market" />
+              <Step done={false} active={phase === "writing"} text="Drafting your buy, stop, and exit rules" />
             </ul>
           </div>
         ) : (
@@ -233,27 +235,17 @@ export function IdeaPrompt(props: { days: number; phase: BuildPhase; error: stri
               style={{ outline: "none", boxShadow: "none" }}
             />
             <div className="mt-2 flex items-center justify-between gap-2">
-              {props.onChangeDays ? (
-                <button
-                  type="button"
-                  onClick={() => props.onChangeDays!(days === 7 ? 30 : days === 30 ? 90 : 7)}
-                  title="How many days of past prices to test on. Click to change."
-                  className="h-7 rounded-[8px] px-2 text-[12.5px] text-[var(--agx-ink-2)] transition-colors hover:bg-black/[0.05] hover:text-[var(--agx-ink)]"
-                >
-                  Replay {days} days
-                </button>
-              ) : (
-                <span />
-              )}
+              <span className="px-1 text-[12px] text-[var(--agx-ink-3)]">1. Draft rules → 2. Backtest → 3. Deploy to paper</span>
               <button
                 type="submit"
                 disabled={!prompt.trim()}
-                aria-label="Build"
-                className={`flex h-8 w-8 items-center justify-center rounded-[9px] transition-[background-color,transform] duration-150 active:scale-[0.94] ${
+                aria-label="Build rules"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] font-medium transition-[background-color,transform] duration-150 active:scale-[0.96] ${
                   prompt.trim() ? "bg-[var(--agx-ink)] text-white" : "bg-black/[0.16] text-white"
                 }`}
               >
-                <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                Build rules
+                <ArrowUp className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
             </div>
           </form>

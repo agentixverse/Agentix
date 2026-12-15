@@ -59,8 +59,24 @@ export async function callIndicatorWasm(tool: string, input: unknown): Promise<u
 /**
  * PureInvokeFn for Studio backtests: routes `indicators.<fn>` straight through the compiled
  * TA-Lib WASM binary (zero network, deterministic, identical to the `indicators` workerd sandbox).
+ * Memoizes deterministic indicator outputs per invoker (bounded to 4,000 entries) so stress-test
+ * cost scenarios sharing the same bars do not recompute identical indicator series 3× over.
  */
 export function createPureIndicatorInvoker(): PureInvokeFn {
+  const MAX_CACHE = 4000;
+  const cache = new Map<string, { output: unknown }>();
+  const callCached = async (toolName: string, input: unknown): Promise<unknown> => {
+    const key = `${toolName}:${JSON.stringify(input ?? {})}`;
+    const hit = cache.get(key);
+    if (hit) return hit.output;
+    const output = await callIndicatorWasm(toolName, input);
+    if (cache.size >= MAX_CACHE) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, { output });
+    return output;
+  };
   return async (threadName, toolName, input) => {
     if (threadName !== "indicators") {
       return {
@@ -76,7 +92,7 @@ export function createPureIndicatorInvoker(): PureInvokeFn {
         const results = await Promise.all(
           jobs.map(async (job) => {
             try {
-              return await callIndicatorWasm(toolName, job);
+              return await callCached(toolName, job);
             } catch (err) {
               return { error: { kind: "tool", message: err instanceof Error ? err.message : String(err) } };
             }
@@ -84,7 +100,7 @@ export function createPureIndicatorInvoker(): PureInvokeFn {
         );
         return { output: { jobs: results } };
       }
-      const output = await callIndicatorWasm(toolName, input);
+      const output = await callCached(toolName, input);
       return { output };
     } catch (err) {
       return {

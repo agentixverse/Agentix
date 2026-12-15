@@ -51,6 +51,7 @@ export interface ActionNodeData {
   side: "buy" | "sell";
   baseSymbol: string;
   orderUsd?: number;
+  orderQty?: number;
   stopLossPct?: number;
   takeProfitPct?: number;
   maxHoldHours?: number;
@@ -206,8 +207,15 @@ function makeField(
 function formatInputLabel(key: string): { label: string; unit?: string } {
   const map: Record<string, { label: string; unit?: string }> = {
     order_usd: { label: "Order Size", unit: "USD" },
+    qty: { label: "Order Qty" },
+    base_qty: { label: "Order Qty" },
     stop_loss_pct: { label: "Stop Loss", unit: "%" },
+    stop_pct: { label: "Stop Loss", unit: "%" },
     take_profit_pct: { label: "Take Profit", unit: "%" },
+    tp_pct: { label: "Take Profit", unit: "%" },
+    risk_atr: { label: "Stop Risk", unit: "ATR" },
+    trail_atr: { label: "Trail Stop", unit: "ATR" },
+    tp_r: { label: "Take Profit", unit: "R" },
     max_hold_ms: { label: "Max Hold", unit: "ms" },
     rsi_period: { label: "RSI Period", unit: "bars" },
     rsi_entry: { label: "RSI Entry" },
@@ -318,18 +326,20 @@ export function strategyToVisualGraph(
   // no pair input: say so, rather than show a pair the strategy never named
   const pairLabel = hasPair ? `${baseSymbol} / ${quoteSymbol}` : "No pair set";
 
-  const mainCap = strategyJson.uses.main;
+  const mainCap = strategyJson.uses?.main ?? Object.values(strategyJson.uses ?? {})[0];
   const orb =
     mainCap && "orb" in mainCap && typeof mainCap.orb === "string"
       ? mainCap.orb
-      : "coingecko";
+      : mainCap && "thread" in mainCap && typeof mainCap.thread === "string"
+        ? mainCap.thread
+        : "";
 
   const barsRoom =
     strategyJson.rooms?.bars?.room ??
     Object.values(strategyJson.rooms ?? {})[0]?.room ??
-    "market.{assets}.bar.1h";
+    "";
   const intervalMatch = barsRoom.match(/\.bar\.([0-9]+[mhdw])$/);
-  const interval = intervalMatch?.[1] ?? "1h";
+  const interval = intervalMatch?.[1] ?? "";
 
   const indicators = extractIndicators(walked.allCelExpressions, inputs);
 
@@ -354,8 +364,12 @@ export function strategyToVisualGraph(
     id: "node-signal",
     kind: "signal",
     title: pairLabel,
-    subtitle: `${interval} bars · ${indicators.length > 0 ? indicators.join(" + ") : "price action"}`,
-    badge: `${orb} · workerd`,
+    subtitle: interval
+      ? `${interval} bars · ${indicators.length > 0 ? indicators.join(" + ") : "price action"}`
+      : indicators.length > 0
+        ? indicators.join(" + ")
+        : "No market stream set",
+    badge: orb ? `${orb} · workerd` : undefined,
     position: { x: 0, y: 0 },
     blockIds: ["root"],
     fields: signalFields,
@@ -364,7 +378,7 @@ export function strategyToVisualGraph(
       pair,
       interval,
       orb,
-      threadBadge: `${orb} · workerd`,
+      threadBadge: orb ? `${orb} · workerd` : "",
       indicators,
       latestPrice: meta?.latestPrice,
       priceChangePct: meta?.priceChangePct,
@@ -378,8 +392,8 @@ export function strategyToVisualGraph(
   const signalKeySet = new Set(signalInputKeys);
 
   for (const w of walked.waitNodes) {
-    if (w.expr.includes("stop_ord.state")) {
-      // Venue stop fill wait belongs to protection/action tracking, still linkable
+    if (w.expr.includes("stop_ord.state") && !w.expr.includes("||")) {
+      // Pure venue stop fill wait belongs to protection/action tracking, still linkable
       continue;
     }
     const role: "entry" | "exit" =
@@ -452,18 +466,34 @@ export function strategyToVisualGraph(
           ? "Door · Harness Only"
           : "Unprotected";
 
+  const rawQty =
+    typeof inputs.qty?.default === "number"
+      ? inputs.qty.default
+      : typeof inputs.base_qty?.default === "number"
+        ? inputs.base_qty.default
+        : undefined;
   const orderUsd =
     typeof inputs.order_usd?.default === "number"
       ? inputs.order_usd.default
-      : undefined;
+      : rawQty !== undefined && typeof meta?.latestPrice === "number" && meta.latestPrice > 0
+        ? Math.round(rawQty * meta.latestPrice * 100) / 100
+        : undefined;
   const stopLossPct =
     typeof inputs.stop_loss_pct?.default === "number"
       ? inputs.stop_loss_pct.default
-      : undefined;
+      : typeof inputs.stop_pct?.default === "number"
+        ? inputs.stop_pct.default <= 1
+          ? Math.round(inputs.stop_pct.default * 10_000) / 100
+          : inputs.stop_pct.default
+        : undefined;
   const takeProfitPct =
     typeof inputs.take_profit_pct?.default === "number"
       ? inputs.take_profit_pct.default
-      : undefined;
+      : typeof inputs.tp_pct?.default === "number"
+        ? inputs.tp_pct.default <= 1
+          ? Math.round(inputs.tp_pct.default * 10_000) / 100
+          : inputs.tp_pct.default
+        : undefined;
   const maxHoldMs =
     typeof inputs.max_hold_ms?.default === "number"
       ? inputs.max_hold_ms.default
@@ -473,8 +503,15 @@ export function strategyToVisualGraph(
 
   const actionInputKeys = [
     "order_usd",
+    "qty",
+    "base_qty",
     "stop_loss_pct",
+    "stop_pct",
+    "risk_atr",
+    "trail_atr",
     "take_profit_pct",
+    "tp_pct",
+    "tp_r",
     "max_hold_ms",
   ];
   const actionFields: EditableField[] = [];
@@ -499,8 +536,11 @@ export function strategyToVisualGraph(
 
   const actionParts: string[] = [];
   if (orderUsd !== undefined) actionParts.push(`Buy $${orderUsd}`);
+  else if (rawQty !== undefined) actionParts.push(`Buy ${rawQty.toLocaleString("en-US")} ${baseSymbol}`);
   if (stopLossPct !== undefined) actionParts.push(`SL -${stopLossPct}%`);
+  else if (typeof inputs.risk_atr?.default === "number") actionParts.push(`SL ${inputs.risk_atr.default}× ATR`);
   if (takeProfitPct !== undefined) actionParts.push(`TP +${takeProfitPct}%`);
+  else if (typeof inputs.tp_r?.default === "number") actionParts.push(`TP ${inputs.tp_r.default}R`);
 
   const actionNode: VisualGraphNode = {
     id: "node-action",
@@ -515,6 +555,7 @@ export function strategyToVisualGraph(
       side: "buy",
       baseSymbol,
       orderUsd,
+      orderQty: rawQty,
       stopLossPct,
       takeProfitPct,
       maxHoldHours,

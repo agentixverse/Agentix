@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { AgentixNode, AgentixStrategyFile, CheckStrategyResult, ThreadStatus } from "../types";
 import { plainProblem } from "../lib/plain";
 import { KINDS, addAfter, addInside, find, isGroup, move, newNode, position, remove, replace, type Kind } from "../lib/tree";
@@ -185,6 +185,7 @@ export function BlockPanel({
   threads,
   onEdit,
   onSelect,
+  onBack,
 }: {
   strategy: AgentixStrategyFile;
   selected: string | null;
@@ -192,6 +193,7 @@ export function BlockPanel({
   threads: ThreadStatus[];
   onEdit: (next: AgentixStrategyFile) => void;
   onSelect: (id: string | null) => void;
+  onBack?: () => void;
 }) {
   const at = selected ? find(strategy.tree, selected) : null;
   if (!at) {
@@ -221,9 +223,23 @@ export function BlockPanel({
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-[11px] text-[var(--agx-ink-3)]">
-          {kindWord} · <span className="font-mono-code">{n.id}</span>
-        </p>
+        <div className="-mx-1 flex items-center gap-1.5">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to Details"
+              title="Back to Details"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] text-[var(--agx-ink-3)] hover:bg-black/[0.05] hover:text-[var(--agx-ink)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <span className="shrink-0 text-[11.5px] text-[var(--agx-ink-3)]">{kindWord} ·</span>
+          <span className="min-w-0 flex-1 truncate font-mono-code text-[12.5px] text-[var(--agx-ink)]" title={`${kindWord} · ${n.id}`}>
+            {n.id}
+          </span>
+        </div>
         <div className="mt-2">
           <Field label="Name on the canvas" value={n.title ?? ""} placeholder={n.id.replace(/[_-]+/g, " ")} onCommit={(t) => set({ ...n, title: t.trim() || undefined } as AgentixNode)} />
         </div>

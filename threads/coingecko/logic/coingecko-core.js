@@ -853,7 +853,9 @@ export function parseOhlcvRow(row) {
   }
 
   const timeMs = rawTs > 1e12 ? Math.trunc(rawTs) : Math.trunc(rawTs) * 1000;
-  return { time: timeMs, open, high, low, close, volume };
+  // GeckoTerminal OHLCV reports row[5] as USD volume, while Agentix market bars and replay volumeCap expect base token units.
+  const baseVolume = volume > 0 ? volume / close : 0;
+  return { time: timeMs, open, high, low, close, volume: baseVolume };
 }
 
 export async function fetchPoolBars(poolAddress, { interval, from, to }, options = {}) {

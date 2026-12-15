@@ -187,12 +187,20 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         spec.last,
         (msg) => {
           if (stopped) return;
+          const barTime = msg.time ?? Date.now();
+          if (msg.room.includes(".bar.") && Number.isFinite(barTime)) {
+            try {
+              deps.db.query("UPDATE deployments SET last_bar = MAX(COALESCE(last_bar, 0), ?) WHERE id = ?").run(Math.trunc(barTime), deps.deploymentId);
+            } catch {
+              // best-effort telemetry
+            }
+          }
           void deliver({
             kind: "data",
-            id: `room:${room}:${msg.time ?? Date.now()}`,
+            id: `room:${room}:${barTime}`,
             room: msg.room,
-            time: msg.time ?? Date.now(),
-            visible_at: msg.visible_at ?? msg.time ?? Date.now(),
+            time: barTime,
+            visible_at: msg.visible_at ?? barTime,
             body: msg.body ?? [],
           });
         },

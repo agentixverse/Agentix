@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { oneOf, useUrlState } from "../lib/urlState";
 import { ChevronDown, Loader2 } from "lucide-react";
 import type { JournalEntry } from "../types";
 import { journalSentence } from "../lib/plain";
@@ -47,7 +48,7 @@ export function JournalPage(props: {
   onLoadMore: () => void;
 }) {
   const now = useNow(10_000);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useUrlState<Filter>("tab", "all", oneOf(FILTERS));
   const [open, setOpen] = useState<number | null>(null);
 
   const shown = useMemo(() => (filter === "all" ? props.entries : props.entries.filter((e) => kindOf(e.type) === filter)), [props.entries, filter]);

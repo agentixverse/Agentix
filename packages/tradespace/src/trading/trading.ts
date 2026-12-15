@@ -772,7 +772,19 @@ export function createTrading(deps: {
       }
       const holdingsAssets = new Set(needSector ? holdings(d, { sectorId: orb.sector_id }).map((h) => h.asset) : []);
       const assets = new Set([riskOf(i.assets, held).asset, ...open.map((m) => riskOf(m.assets, m.held).asset), ...committedEntries.map(({ m }) => riskOf(m.assets, m.held).asset), ...holdingsAssets]);
-      const quotes = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.quoteOf(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
+      const quoteMode = madeUpMoney(d, orbId) ? "paper" : "live";
+      const fetchFreshQuote = async (asset: string) => {
+        const read = () => deps.valuation.quoteOf(asset, { mode: quoteMode, orbId });
+        try {
+          const first = await read();
+          if (Date.now() - first.quote.as_of <= 60_000) return first;
+        } catch (err) {
+          if (!(err instanceof NoValue)) throw err;
+        }
+        await new Promise((r) => setTimeout(r, 200));
+        return read();
+      };
+      const quotes = new Map(await Promise.all([...assets].map(async (asset) => [asset, await fetchFreshQuote(asset)] as const)));
       const usdOf = (asset: string, m: Parameters<typeof valueInUsd>[0]) =>
         valueInUsd(m, quotes.get(asset)!.quote, { at: Date.now(), maxAgeMs: 60_000, source: quotes.get(asset)!.source }).usd.amount;
       const prices = new Map([...quotes].map(([asset, q]) => [asset, { closed: q.quote.closed === true, usd: (m: Parameters<typeof valueInUsd>[0]) => usdOf(asset, m) }] as const));

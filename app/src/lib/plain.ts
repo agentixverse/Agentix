@@ -21,7 +21,7 @@ export function baseSymbolOf(graph: VisualGraph | null | undefined): string {
   return label?.includes("/") ? label.split("/")[0]!.trim() || "the asset" : "the asset";
 }
 
-/** Fields stored in milliseconds are shown and edited in hours. */
+/** Fields stored in milliseconds are shown in hours; fractional percentages (max <= 1) are shown in whole %. */
 export function displayField(field: EditableField): { value: number | string; unit: string; step: number; min?: number; max?: number } {
   if (field.unit === "ms" && typeof field.value === "number") {
     return {
@@ -32,11 +32,21 @@ export function displayField(field: EditableField): { value: number | string; un
       max: field.max !== undefined ? Math.round(field.max / HOUR_MS) : undefined,
     };
   }
+  if (field.unit === "%" && typeof field.value === "number" && field.max !== undefined && field.max <= 1) {
+    return {
+      value: Math.round(field.value * 10_000) / 100,
+      unit: "%",
+      step: 0.5,
+      min: field.min !== undefined ? Math.round(field.min * 10_000) / 100 : 0.5,
+      max: Math.round(field.max * 10_000) / 100,
+    };
+  }
   return { value: field.value, unit: unitLabel(field.unit), step: field.step ?? 1, min: field.min, max: field.max };
 }
 
 export function toStoredValue(field: EditableField, shown: number): number {
   if (field.unit === "ms") return Math.round(shown * HOUR_MS);
+  if (field.unit === "%" && field.max !== undefined && field.max <= 1) return Math.round(shown * 100) / 10_000;
   return field.type === "integer" ? Math.round(shown) : shown;
 }
 
@@ -109,7 +119,8 @@ export function journalSentence(entry: JournalEntry): string {
     if (d.to === "listening") return `${what} is watching prices`;
     return `${what}: ${spaced(String(d.from ?? "?"))} → ${spaced(d.to)}`;
   }
-  if (entry.type === "chat" && typeof d.text === "string") return `${entry.by_kind === "user" ? "Your prompt" : entry.by ?? "Agent"}: ${d.text}`;
+  if (entry.type === "chat" && entry.by === "Offline summary" && typeof d.text === "string") return d.text;
+  if (entry.type === "chat" && typeof d.text === "string") return `${entry.isDirections ? "Strategy instructions" : entry.by_kind === "user" ? "You" : entry.by ?? "Agent"}: ${d.text}`;
   if (entry.type === "reconcile.baseline") return "Orb balances checked";
   if (entry.summary) return entry.summary;
   const words = entry.type.replace(/[._]/g, " ");

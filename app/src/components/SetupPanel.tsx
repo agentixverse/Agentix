@@ -13,8 +13,8 @@ import { SECTION_WORDS, inputType, readBy, removeItem, renameItem, setupItems, t
  * Every change is a new file, checked by the host.
  */
 
-const sel = "h-8 w-full rounded-[8px] bg-white/85 px-2 text-[12.5px] text-[var(--agx-ink)] outline-none ring-1 ring-[var(--agx-hairline-strong)] focus:ring-[var(--agx-ink)]";
-const inp = `${sel} min-w-0 font-mono-code text-[12px]`;
+const sel = "h-8 w-full rounded-[8px] bg-white/85 px-2.5 text-[12.5px] text-[var(--agx-ink)] outline-none ring-1 ring-[var(--agx-hairline-strong)] focus:ring-[var(--agx-ink)]";
+const inp = "h-8 w-full min-w-0 rounded-[8px] bg-white/85 px-2.5 font-mono-code text-[12px] text-[var(--agx-ink)] outline-none ring-1 ring-[var(--agx-hairline-strong)] focus:ring-[var(--agx-ink)]";
 const nameOk = (s: string) => /^[a-z][a-z0-9_]*$/.test(s) && !["sys", "scout", "user", "journal"].includes(s);
 
 export function SetupPill({ name, says, onClick }: { name: string; says: string; onClick?: () => void }) {
@@ -80,7 +80,7 @@ export function SetupSummary({
   const fileProblems = (check?.refusals ?? []).filter((r) => /^\/(uses|inputs|rooms)\b/.test(r.pointer ?? ""));
   return (
     <div className="space-y-4">
-      <p className="text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to. Click a step on the canvas to change it.</p>
+      <p className="text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to.</p>
       <section>
         <h3 className="mb-1.5 text-[12px] font-medium text-[var(--agx-ink)]">Description</h3>
         {editable ? (
@@ -123,7 +123,7 @@ export function SetupSummary({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-center gap-2 py-1">
+    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2 py-1">
       <dt className="text-[12px] text-[var(--agx-ink-3)]">{label}</dt>
       <dd className="min-w-0 text-[12.5px] text-[var(--agx-ink)]">{children}</dd>
     </div>
@@ -198,11 +198,13 @@ export function SetupItemPage({
 
   const back = (
     <div className="-mx-1 mb-3 flex items-center gap-1.5">
-      <button type="button" onClick={onBack} aria-label="Back to the summary" className="grid h-7 w-7 place-items-center rounded-[8px] text-[var(--agx-ink-3)] hover:bg-black/[0.05] hover:text-[var(--agx-ink)]">
+      <button type="button" onClick={onBack} aria-label="Back to Setup" title="Back to Setup" className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] text-[var(--agx-ink-3)] hover:bg-black/[0.05] hover:text-[var(--agx-ink)]">
         <ArrowLeft className="h-3.5 w-3.5" />
       </button>
-      <span className="text-[11.5px] text-[var(--agx-ink-3)]">{words.title} ·</span>
-      <span className="truncate font-mono-code text-[12.5px] text-[var(--agx-ink)]">{name}</span>
+      <span className="shrink-0 text-[11.5px] text-[var(--agx-ink-3)]">{words.title} ·</span>
+      <span className="min-w-0 flex-1 truncate font-mono-code text-[12.5px] text-[var(--agx-ink)]" title={name}>
+        {name}
+      </span>
     </div>
   );
   if (!exists)

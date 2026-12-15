@@ -438,9 +438,9 @@ function detectPair(prompt: string): { base?: string; quote?: string } {
 function detectArchetype(prompt: string): StrategyArchetype | null {
   const lower = prompt.toLowerCase();
 
-  // EMA trend pullback
+  // EMA trend pullback (match singular/plural "pullback(s)" and uptrend/EMA+RSI combos)
   if (
-    /\bpullback\b/.test(lower) ||
+    /\bpullbacks?\b/.test(lower) ||
     (/\bema\b/.test(lower) && /\b(uptrend|trend)\b/.test(lower)) ||
     (/\bema\b/.test(lower) && /\brsi\b/.test(lower))
   ) {
@@ -456,14 +456,14 @@ function detectArchetype(prompt: string): StrategyArchetype | null {
     return "cross";
   }
 
-  // Dip buyer
-  if (/\bdip\b|\bdrawdown\b|\bdrop(?:s|ped)?\b|\bbelow\s+(?:its\s+)?(?:\d+\s*-?\s*bar\s+)?high\b/.test(lower)) {
-    return "dip";
-  }
-
-  // RSI mean reversion
+  // RSI mean reversion (check BEFORE generic "drops"/"dip" so "when RSI drops below 30" stays RSI)
   if (/\brsi\b|\boversold\b|\boverbought\b|\bmean\s+reversion\b/.test(lower)) {
     return "rsi";
+  }
+
+  // Dip buyer
+  if (/\bdips?\b|\bdrawdown\b|\bdrop(?:s|ped)?\b|\bbelow\s+(?:its\s+)?(?:\d+\s*-?\s*bar\s+)?high\b/.test(lower)) {
+    return "dip";
   }
 
   return null;
@@ -480,6 +480,38 @@ function detectInterval(prompt: string): BarInterval | null {
   if (/\b(?:1\s*(?:hr|hour)|hourly)\b/.test(lower)) return "1h";
   if (/\b(?:1\s*day|daily)\b/.test(lower)) return "1d";
   return null;
+}
+
+export interface StrategyPromptAnalysis {
+  isDiscussion: boolean;
+  hasMarket: boolean;
+  hasRule: boolean;
+  canCompile: boolean;
+}
+
+const DISCUSSION_INTENT_RE =
+  /^\s*(?:discuss|let'?s\s+(?:discuss|talk|brainstorm|plan|design)|help\s+me\s+(?:build|design|create|plan|think|come\s+up)|i\s+want\s+to\s+(?:build|make|design|create|discuss)\s+(?:a\s+)?strategy|brainstorm|chat|hi|hello|hey)\b/i;
+
+const CONCRETE_RULE_RE =
+  /\b(?:rsi|ema|sma|macd|atr|bollinger|vwap|stop[\s-]?loss|take[\s-]?profit|above|below|under|over|cross(?:es|ing|over)?|breakout|drop(?:s|ped)?|fall(?:s|ing)?|dip(?:s|ped)?|pullbacks?|rebound|oversold|overbought|mean\s+reversion|buy\s+\$?\d+|when\s+.+\b(?:drops?|falls?|rises?|crosses?|breaks?|reaches?|hits?|above|below)\b)\b/i;
+
+/**
+ * Distinguishes an actionable trade idea (which can be compiled into rules)
+ * from an open-ended discussion / brainstorming message ("discuss I want to
+ * build a strategy") so the compiler never fabricates a random BONK strategy.
+ */
+export function analyzeStrategyPrompt(prompt: string): StrategyPromptAnalysis {
+  const trimmed = prompt.trim();
+  const hasMarket = Boolean(detectPair(trimmed).base);
+  const hasRule = Boolean(detectArchetype(trimmed)) || CONCRETE_RULE_RE.test(trimmed);
+  const explicitDiscussion = DISCUSSION_INTENT_RE.test(trimmed);
+  const isDiscussion = (!hasMarket && !hasRule) || (explicitDiscussion && !(hasMarket && hasRule));
+  return {
+    isDiscussion,
+    hasMarket,
+    hasRule,
+    canCompile: !isDiscussion && (hasMarket || hasRule),
+  };
 }
 
 /**

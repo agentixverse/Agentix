@@ -5,8 +5,8 @@ import { fillsOf } from "../activity/journal";
 import { getSector } from "../user/sectors";
 import { decMid } from "./dec-mid";
 import { killsOver, levelOf, missionTarget } from "./kills";
-import { orbsOf, tradesOf } from "./positions";
-import { NoValue, type Valuation } from "./valuation";
+import { actionsOf, orbsOf, tradesOf } from "./positions";
+import { convertAtQuote, NoValue, USD, type Valuation } from "./valuation";
 
 export type MissionWaitingOn = { id: string; title: string; status: string; rule?: string | null };
 export type MissionPipelineStep = { id: string; title: string; state: "done" | "watching" | "upcoming"; rule?: string | null };
@@ -26,6 +26,8 @@ export type MissionListRow = {
   orb_id: number | null;
   orb_ids: number[];
   created_at: number;
+  closed_at?: number | null;
+  has_fills: boolean;
   realized: MoneyWire[] | null;
   by: string | null;
   realized_usd: MoneyWire | null;
@@ -222,87 +224,358 @@ export function missionHeartbeat(
   };
 }
 
-export function realizedFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
-  const fills = rows(z.object({ content: z.string() }), db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC").all(sectorId, missionId));
-  if (fills.length === 0) return null;
-  const byPnl = new Map<string, { asset: string; decimals: number; amount: bigint }>();
-  const byMoved = new Map<string, { asset: string; decimals: number; amount: bigint }>();
-  for (const r of fills) {
-    let parsed: { pnl?: MoneyWire | null; moved?: MoneyWire[] | null };
+type WireSum = { asset: string; decimals: number; amount: bigint };
+type AssetPair = [string, string];
+type ParsedFill = {
+  orbId: number | undefined;
+  pair: AssetPair | null;
+  moved: MoneyWire[] | null;
+  pnl: MoneyWire | null;
+  fee: MoneyWire | null;
+};
+type ValueBucket = {
+  orbId: number | undefined;
+  wires: MoneyWire[];
+  pairs: AssetPair[];
+};
+
+const QUOTE_INTERNAL_DECIMALS = 18;
+
+function addWireSum(map: Map<string, WireSum>, wire: MoneyWire): void {
+  const delta = BigInt(wire.amount);
+  const prev = map.get(wire.asset);
+  if (!prev) {
+    map.set(wire.asset, { asset: wire.asset, decimals: wire.decimals, amount: delta });
+    return;
+  }
+  if (prev.decimals === wire.decimals) {
+    prev.amount += delta;
+    return;
+  }
+  const decimals = Math.max(prev.decimals, wire.decimals);
+  const a = prev.amount * 10n ** BigInt(decimals - prev.decimals);
+  const b = delta * 10n ** BigInt(decimals - wire.decimals);
+  map.set(wire.asset, { asset: wire.asset, decimals, amount: a + b });
+}
+
+function isMoneyWire(v: unknown): v is MoneyWire {
+  return (
+    !!v &&
+    typeof v === "object" &&
+    typeof (v as MoneyWire).amount === "string" &&
+    typeof (v as MoneyWire).asset === "string" &&
+    typeof (v as MoneyWire).decimals === "number"
+  );
+}
+
+function pairFromUnknown(assets: unknown): AssetPair | null {
+  if (!Array.isArray(assets) || assets.length < 2) return null;
+  const base = typeof assets[0] === "string" ? assets[0] : null;
+  const quote = typeof assets[1] === "string" ? assets[1] : null;
+  return base && quote ? [base, quote] : null;
+}
+
+function pairFromTradeObject(trade: unknown): AssetPair | null {
+  if (!trade || typeof trade !== "object") return null;
+  for (const val of Object.values(trade as Record<string, unknown>)) {
+    if (val && typeof val === "object" && "assets" in val) {
+      const pair = pairFromUnknown((val as { assets?: unknown }).assets);
+      if (pair) return pair;
+    }
+  }
+  return null;
+}
+
+function missionOrbIds(db: Database, missionId: number, deploymentId?: number | null): number[] {
+  const actionOrbs = orbsOf(db, missionId);
+  let depId = deploymentId;
+  if (depId === undefined) {
+    const m = row(z.object({ deployment_id: z.number().nullable() }), db.query("SELECT deployment_id FROM missions WHERE id = ?").get(missionId));
+    depId = m?.deployment_id ?? null;
+  }
+  const laneOrbs =
+    depId !== null
+      ? rows(
+          z.object({ orb_id: z.number() }),
+          db
+            .query(
+              `SELECT DISTINCT o.id AS orb_id FROM deployment_bindings b
+               JOIN orbs o ON o.instance_id = b.instance_id
+               WHERE b.deployment_id = ? ORDER BY o.id`,
+            )
+            .all(depId),
+        ).map((l) => l.orb_id)
+      : [];
+  return [...new Set([...actionOrbs, ...laneOrbs])].sort((a, b) => a - b);
+}
+
+function parseMissionFills(db: Database, sectorId: number, missionId: number, fallbackOrbId?: number): ParsedFill[] {
+  const fillRows = rows(
+    z.object({ content: z.string() }),
+    db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC").all(sectorId, missionId),
+  );
+  if (fillRows.length === 0) return [];
+  const actions = actionsOf(db, missionId);
+  const actionOrb = new Map<string, number>();
+  const actionPair = new Map<string, AssetPair>();
+  for (const a of actions) {
+    actionOrb.set(a.id, a.orb_id);
+    const pair = pairFromTradeObject(a.trade);
+    if (pair) actionPair.set(a.id, pair);
+  }
+  const resolvedFallback = fallbackOrbId ?? (actions.length > 0 && new Set(actions.map((a) => a.orb_id)).size === 1 ? actions[0]!.orb_id : undefined);
+  const out: ParsedFill[] = [];
+  for (const r of fillRows) {
+    let parsed: {
+      action_id?: unknown;
+      assets?: unknown;
+      trade?: unknown;
+      pnl?: unknown;
+      moved?: unknown;
+      fee?: unknown;
+    };
     try {
-      parsed = JSON.parse(r.content) as { pnl?: MoneyWire | null; moved?: MoneyWire[] | null };
+      parsed = JSON.parse(r.content) as typeof parsed;
     } catch {
       continue;
     }
-    if (parsed.pnl && typeof parsed.pnl.amount === "string" && typeof parsed.pnl.asset === "string") {
-      const key = `${parsed.pnl.asset}:${parsed.pnl.decimals}`;
-      const prev = byPnl.get(key) ?? { asset: parsed.pnl.asset, decimals: parsed.pnl.decimals, amount: 0n };
-      prev.amount += BigInt(parsed.pnl.amount);
-      byPnl.set(key, prev);
-    }
-    if (Array.isArray(parsed.moved)) {
-      for (const m of parsed.moved) {
-        if (!m || typeof m.amount !== "string" || typeof m.asset !== "string") continue;
-        const key = `${m.asset}:${m.decimals}`;
-        const prev = byMoved.get(key) ?? { asset: m.asset, decimals: m.decimals, amount: 0n };
-        prev.amount += BigInt(m.amount);
-        byMoved.set(key, prev);
-      }
-    }
-  }
-  const source = byPnl.size > 0 ? byPnl : byMoved;
-  const out: MoneyWire[] = [];
-  for (const entry of source.values()) {
-    if (entry.amount !== 0n) out.push({ asset: entry.asset, decimals: entry.decimals, amount: String(entry.amount) });
+    const actionId = typeof parsed.action_id === "string" ? parsed.action_id : null;
+    const orbId = (actionId ? actionOrb.get(actionId) : undefined) ?? resolvedFallback;
+    const pair = pairFromUnknown(parsed.assets) ?? pairFromTradeObject(parsed.trade) ?? (actionId ? (actionPair.get(actionId) ?? null) : null);
+    const movedRaw = Array.isArray(parsed.moved) ? parsed.moved.filter(isMoneyWire) : null;
+    const moved = movedRaw && movedRaw.length > 0 ? movedRaw : null;
+    const pnl = isMoneyWire(parsed.pnl) ? parsed.pnl : null;
+    const fee = isMoneyWire(parsed.fee) ? parsed.fee : null;
+    out.push({ orbId, pair, moved, pnl, fee });
   }
   return out;
 }
 
-function closedRealized(db: Database, sectorId: number, missionId: number): { realized: MoneyWire[] | null; by: string | null } {
-  const closedRows = rows(
-    z.object({ content: z.string() }),
-    db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, missionId),
-  );
-  const content = closedRows[0] ? (JSON.parse(closedRows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
-  return { realized: content?.realized ?? realizedFromFills(db, sectorId, missionId), by: content?.by ?? null };
+function mapToWires(sums: Map<string, WireSum>, preferredAsset?: string): MoneyWire[] {
+  const nonZero: MoneyWire[] = [];
+  for (const entry of sums.values()) {
+    if (entry.amount !== 0n) nonZero.push({ asset: entry.asset, decimals: entry.decimals, amount: String(entry.amount) });
+  }
+  if (nonZero.length > 0) return nonZero;
+  const preferred = (preferredAsset ? sums.get(preferredAsset) : undefined) ?? [...sums.values()].at(-1);
+  return preferred ? [{ asset: preferred.asset, decimals: preferred.decimals, amount: "0" }] : [];
 }
 
-async function usdTotal(wires: MoneyWire[], valuation: Valuation, mode: "paper" | "live" | "sector", sectorId: number): Promise<MoneyWire | null> {
+function bucketsFromFills(fills: ParsedFill[], pick: "moved" | "fee"): ValueBucket[] | null {
+  if (fills.length === 0) return null;
+  if (pick === "moved" && !fills.every((f) => f.moved !== null && f.moved.length > 0)) return null;
+  const grouped = new Map<number, { orbId: number | undefined; sums: Map<string, WireSum>; pairs: AssetPair[]; preferredQuote?: string }>();
+  for (const f of fills) {
+    const wires = pick === "moved" ? f.moved! : f.fee ? [f.fee] : [];
+    if (wires.length === 0) continue;
+    const key = f.orbId ?? -1;
+    let bucket = grouped.get(key);
+    if (!bucket) {
+      bucket = { orbId: f.orbId, sums: new Map(), pairs: [] };
+      grouped.set(key, bucket);
+    }
+    if (f.pair) {
+      bucket.pairs.push(f.pair);
+      bucket.preferredQuote ??= f.pair[1];
+    }
+    for (const w of wires) addWireSum(bucket.sums, w);
+  }
+  if (grouped.size === 0) return [];
+  return [...grouped.values()].map((b) => ({
+    orbId: b.orbId,
+    wires: mapToWires(b.sums, b.preferredQuote),
+    pairs: b.pairs,
+  }));
+}
+
+export function realizedFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
+  const fills = parseMissionFills(db, sectorId, missionId);
+  if (fills.length === 0) return null;
+  if (fills.every((f) => f.moved !== null && f.moved.length > 0)) {
+    const byMoved = new Map<string, WireSum>();
+    let preferredQuote: string | undefined;
+    for (const f of fills) {
+      if (!preferredQuote && f.pair) preferredQuote = f.pair[1];
+      for (const m of f.moved!) addWireSum(byMoved, m);
+    }
+    return mapToWires(byMoved, preferredQuote);
+  }
+  const hasAnyMoved = fills.some((f) => f.moved !== null && f.moved.length > 0);
+  if (fills.every((f) => f.pnl !== null) || (!hasAnyMoved && fills.some((f) => f.pnl !== null))) {
+    const byPnl = new Map<string, WireSum>();
+    for (const f of fills) {
+      if (f.pnl) addWireSum(byPnl, f.pnl);
+    }
+    return mapToWires(byPnl);
+  }
+  return null;
+}
+
+function closedRealized(
+  db: Database,
+  sectorId: number,
+  missionId: number,
+): { realized: MoneyWire[] | null; by: string | null; closed_at: number | null; fromJournal: boolean } {
+  const closedRows = rows(
+    z.object({ at: z.number(), content: z.string() }),
+    db.query("SELECT at, content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, missionId),
+  );
+  const content = closedRows[0] ? (JSON.parse(closedRows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
+  const fromJournal = content?.realized !== undefined && content?.realized !== null;
+  return {
+    realized: fromJournal ? content.realized! : realizedFromFills(db, sectorId, missionId),
+    by: content?.by ?? null,
+    closed_at: closedRows[0]?.at ?? null,
+    fromJournal,
+  };
+}
+
+function scaleSigned(amount: bigint, fromDecimals: number, toDecimals: number): bigint {
+  if (fromDecimals === toDecimals) return amount;
+  if (fromDecimals < toDecimals) return amount * 10n ** BigInt(toDecimals - fromDecimals);
+  const div = 10n ** BigInt(fromDecimals - toDecimals);
+  const mag = amount < 0n ? -amount : amount;
+  const rounded = (mag + div / 2n) / div;
+  return amount < 0n ? -rounded : rounded;
+}
+
+function sameWireTotals(a: readonly MoneyWire[], b: readonly MoneyWire[]): boolean {
+  const mapA = new Map<string, WireSum>();
+  const mapB = new Map<string, WireSum>();
+  for (const w of a) addWireSum(mapA, w);
+  for (const w of b) addWireSum(mapB, w);
+  const keys = new Set([...mapA.keys(), ...mapB.keys()]);
+  for (const k of keys) {
+    const sa = mapA.get(k);
+    const sb = mapB.get(k);
+    const dec = Math.max(sa?.decimals ?? 0, sb?.decimals ?? 0);
+    const va = sa ? scaleSigned(sa.amount, sa.decimals, dec) : 0n;
+    const vb = sb ? scaleSigned(sb.amount, sb.decimals, dec) : 0n;
+    if (va !== vb) return false;
+  }
+  return true;
+}
+
+async function valueBucketUsd(
+  bucket: ValueBucket,
+  valuation: Valuation,
+  mode: "paper" | "live" | "sector",
+  sectorId: number,
+): Promise<bigint> {
+  const nonZero = bucket.wires.filter((w) => BigInt(w.amount) !== 0n);
+  if (nonZero.length === 0) return 0n;
+  const at = typeof valuation.now === "function" ? valuation.now() : Date.now();
+  const maxAgeMs = typeof valuation.maxAgeMs === "number" ? valuation.maxAgeMs : 60_000;
+  const baseOpts = { mode, sectorId, ...(bucket.orbId !== undefined ? { orbId: bucket.orbId } : {}) };
+
+  const quoteSet = new Set(bucket.pairs.map(([, q]) => q));
+  const commonQuote = quoteSet.size === 1 ? [...quoteSet][0]! : null;
+  const baseSet = commonQuote ? new Set(bucket.pairs.filter(([b, q]) => q === commonQuote && b !== q).map(([b]) => b)) : new Set<string>();
+  const hasSameQuoteBase = commonQuote !== null && nonZero.some((w) => baseSet.has(w.asset));
+
+  if (commonQuote !== null && hasSameQuoteBase) {
+    let quoteTotalE18 = 0n;
+    let totalUsd = 0n;
+    for (const w of nonZero) {
+      if (w.asset === commonQuote) {
+        quoteTotalE18 += scaleSigned(BigInt(w.amount), w.decimals, QUOTE_INTERNAL_DECIMALS);
+      } else if (baseSet.has(w.asset)) {
+        const { quote, source } = await valuation.quoteOf(w.asset, { ...baseOpts, quoteAsset: commonQuote });
+        const converted = convertAtQuote(Money.from(w), quote, {
+          at,
+          maxAgeMs,
+          source,
+          toAsset: commonQuote,
+          toDecimals: QUOTE_INTERNAL_DECIMALS,
+        });
+        quoteTotalE18 += converted.money.amount;
+      } else {
+        const { quote, source } = await valuation.quoteOf(w.asset, baseOpts);
+        const converted = convertAtQuote(Money.from(w), quote, {
+          at,
+          maxAgeMs,
+          source,
+          toAsset: USD.asset,
+          toDecimals: USD.decimals,
+        });
+        totalUsd += converted.money.amount;
+      }
+    }
+    if (quoteTotalE18 !== 0n) {
+      const { quote, source } = await valuation.quoteOf(commonQuote, baseOpts);
+      const converted = convertAtQuote(Money.of(quoteTotalE18, commonQuote, QUOTE_INTERNAL_DECIMALS), quote, {
+        at,
+        maxAgeMs,
+        source,
+        toAsset: USD.asset,
+        toDecimals: USD.decimals,
+      });
+      totalUsd += converted.money.amount;
+    }
+    return totalUsd;
+  }
+
+  let totalUsd = 0n;
+  for (const w of nonZero) {
+    const { quote, source } = await valuation.quoteOf(w.asset, baseOpts);
+    const converted = convertAtQuote(Money.from(w), quote, {
+      at,
+      maxAgeMs,
+      source,
+      toAsset: USD.asset,
+      toDecimals: USD.decimals,
+    });
+    totalUsd += converted.money.amount;
+  }
+  return totalUsd;
+}
+
+async function usdTotalBuckets(
+  buckets: readonly ValueBucket[],
+  valuation: Valuation,
+  mode: "paper" | "live" | "sector",
+  sectorId: number,
+): Promise<MoneyWire | null> {
   try {
     let total = 0n;
-    for (const wire of wires) {
-      const v = await valuation.value(Money.from(wire), { mode, sectorId });
-      total += v.usd.amount;
+    for (const bucket of buckets) {
+      total += await valueBucketUsd(bucket, valuation, mode, sectorId);
     }
-    return { amount: String(total), asset: "fiat:usd", decimals: 8 };
+    return { amount: String(total), asset: USD.asset, decimals: USD.decimals };
   } catch (error) {
     if (!(error instanceof NoValue)) throw error;
     return null;
   }
 }
 
-function feesFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
-  const fills = rows(z.object({ content: z.string() }), db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC").all(sectorId, missionId));
-  if (fills.length === 0) return null;
-  const byFee = new Map<string, { asset: string; decimals: number; amount: bigint }>();
-  for (const r of fills) {
-    try {
-      const fee = (JSON.parse(r.content) as { fee?: MoneyWire | null }).fee;
-      if (fee && typeof fee.amount === "string" && typeof fee.asset === "string") {
-        const key = `${fee.asset}:${fee.decimals}`;
-        const prev = byFee.get(key) ?? { asset: fee.asset, decimals: fee.decimals, amount: 0n };
-        prev.amount += BigInt(fee.amount);
-        byFee.set(key, prev);
-      }
-    } catch {
-      continue;
-    }
+async function valueRealized(
+  realized: MoneyWire[] | null,
+  fills: ParsedFill[],
+  orbIds: readonly number[],
+  valuation: Valuation | null,
+  mode: "paper" | "live" | "sector",
+  sectorId: number,
+): Promise<MoneyWire | null> {
+  if (!realized || realized.length === 0 || !valuation) return null;
+  const fillBuckets = bucketsFromFills(fills, "moved");
+  if (fillBuckets && fillBuckets.length > 0 && sameWireTotals(realized, fillBuckets.flatMap((b) => b.wires))) {
+    return usdTotalBuckets(fillBuckets, valuation, mode, sectorId);
   }
-  const out: MoneyWire[] = [];
-  for (const entry of byFee.values()) {
-    if (entry.amount !== 0n) out.push({ asset: entry.asset, decimals: entry.decimals, amount: String(entry.amount) });
-  }
-  return out;
+  const fallbackOrbId = orbIds.length === 1 ? orbIds[0] : undefined;
+  const pairs = fills.map((f) => f.pair).filter((p): p is AssetPair => p !== null);
+  return usdTotalBuckets([{ orbId: fallbackOrbId, wires: realized, pairs }], valuation, mode, sectorId);
+}
+
+async function valueOpenMission(
+  fills: ParsedFill[],
+  valuation: Valuation | null,
+  mode: "paper" | "live" | "sector",
+  sectorId: number,
+): Promise<MoneyWire | null> {
+  if (!valuation) return null;
+  const buckets = bucketsFromFills(fills, "moved");
+  if (!buckets || buckets.length === 0) return null;
+  return usdTotalBuckets(buckets, valuation, mode, sectorId);
 }
 
 function avgEntryOf(db: Database, missionId: number): string | null {
@@ -329,30 +602,38 @@ function avgEntryOf(db: Database, missionId: number): string | null {
 export async function missionFigures(db: Database, mission: { id: number; sector_id: number; state: string }, valuation: Valuation | null): Promise<MissionFigures> {
   const sector = getSector(db, mission.sector_id);
   const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
+  const orbIds = missionOrbIds(db, mission.id);
+  const fallbackOrbId = orbIds.length === 1 ? orbIds[0] : undefined;
+  const fills = parseMissionFills(db, mission.sector_id, mission.id, fallbackOrbId);
   let realized: MoneyWire[] | null = null;
   if (mission.state === "closed") realized = closedRealized(db, mission.sector_id, mission.id).realized;
-  const realized_usd = realized !== null && realized.length > 0 && valuation ? await usdTotal(realized, valuation, mode, mission.sector_id) : null;
+  const realized_usd = await valueRealized(realized, fills, orbIds, valuation, mode, mission.sector_id);
   let unrealized_usd: MoneyWire | null = null;
   if (isOneOf(MISSION_HOLDING, mission.state) && valuation) {
-    const netMoved = realizedFromFills(db, mission.sector_id, mission.id);
-    if (netMoved && netMoved.length > 0) unrealized_usd = await usdTotal(netMoved, valuation, mode, mission.sector_id);
+    unrealized_usd = await valueOpenMission(fills, valuation, mode, mission.sector_id);
   }
   let fees_usd: MoneyWire | null = null;
   if (valuation) {
-    const fees = feesFromFills(db, mission.sector_id, mission.id);
-    if (fees && fees.length > 0) fees_usd = await usdTotal(fees, valuation, mode, mission.sector_id);
+    const feeBuckets = bucketsFromFills(fills, "fee");
+    if (feeBuckets && feeBuckets.length > 0 && feeBuckets.some((b) => b.wires.some((w) => BigInt(w.amount) !== 0n))) {
+      fees_usd = await usdTotalBuckets(feeBuckets, valuation, mode, mission.sector_id);
+    }
   }
   return { avg_entry: avgEntryOf(db, mission.id), unrealized_usd, realized_usd, fees_usd };
 }
 
 export async function missionLastPrices(
   db: Database,
-  mission: { sector_id: number },
+  mission: { sector_id: number; id?: number; orb_id?: number | null },
   assets: readonly unknown[],
   valuation: Valuation | null,
 ): Promise<Record<string, string | null>> {
   const sector = getSector(db, mission.sector_id);
   const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
+  const orbIds = mission.orb_id != null ? [mission.orb_id] : mission.id !== undefined ? missionOrbIds(db, mission.id) : [];
+  const orbId = orbIds.length === 1 ? orbIds[0] : undefined;
+  const at = valuation && typeof valuation.now === "function" ? valuation.now() : Date.now();
+  const maxAgeMs = valuation && typeof valuation.maxAgeMs === "number" ? valuation.maxAgeMs : 60_000;
   const out: Record<string, string | null> = {};
   for (const asset of assets) {
     if (typeof asset !== "string") continue;
@@ -361,7 +642,8 @@ export async function missionLastPrices(
       continue;
     }
     try {
-      const { quote } = await valuation.quoteOf(asset, { mode, sectorId: mission.sector_id });
+      const { quote, source } = await valuation.quoteOf(asset, { mode, sectorId: mission.sector_id, ...(orbId !== undefined ? { orbId } : {}) });
+      convertAtQuote(Money.of(1n, asset, 0), quote, { at, maxAgeMs, source, toAsset: USD.asset, toDecimals: USD.decimals });
       out[asset] = quote.bid !== null && quote.ask !== null ? decMid(quote.bid, quote.ask) : null;
     } catch (error) {
       if (!(error instanceof NoValue)) throw error;
@@ -379,35 +661,24 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
   );
   return Promise.all(
     missionRows.map(async (m) => {
-      const actionOrbs = orbsOf(db, m.id);
-      const laneOrbs =
-        m.deployment_id !== null
-          ? rows(
-              z.object({ orb_id: z.number() }),
-              db
-                .query(
-                  `SELECT DISTINCT o.id AS orb_id FROM deployment_bindings b
-                   JOIN orbs o ON o.instance_id = b.instance_id
-                   WHERE b.deployment_id = ? ORDER BY o.id`,
-                )
-                .all(m.deployment_id),
-            ).map((l) => l.orb_id)
-          : [];
-      const orb_ids = [...new Set([...actionOrbs, ...laneOrbs])].sort((a, b) => a - b);
+      const orb_ids = missionOrbIds(db, m.id, m.deployment_id);
       const orb_id = orb_ids[0] ?? null;
+      const fallbackOrbId = orb_ids.length === 1 ? orb_ids[0] : undefined;
+      const fills = parseMissionFills(db, sectorId, m.id, fallbackOrbId);
       let realized: MoneyWire[] | null = null;
       let by: string | null = null;
+      let closed_at: number | null = null;
       if (m.state === "closed") {
         const closed = closedRealized(db, sectorId, m.id);
         realized = closed.realized;
         by = closed.by;
+        closed_at = closed.closed_at;
       }
       const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
-      const realized_usd = realized !== null && realized.length > 0 && valuation ? await usdTotal(realized, valuation, mode, sectorId) : null;
+      const realized_usd = await valueRealized(realized, fills, orb_ids, valuation, mode, sectorId);
       let unrealized_usd: MoneyWire | null = null;
       if (isOneOf(MISSION_HOLDING, m.state) && valuation) {
-        const netMoved = realizedFromFills(db, sectorId, m.id);
-        if (netMoved && netMoved.length > 0) unrealized_usd = await usdTotal(netMoved, valuation, mode, sectorId);
+        unrealized_usd = await valueOpenMission(fills, valuation, mode, sectorId);
       }
       const over = killsOver(db, missionTarget(db, m));
       const frozen = over.find((k) => k.level === "freeze");
@@ -431,6 +702,8 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         orb_id,
         orb_ids,
         created_at: m.created_at,
+        has_fills: fills.length > 0,
+        ...(closed_at !== null ? { closed_at } : {}),
         realized,
         by,
         realized_usd,

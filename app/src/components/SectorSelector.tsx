@@ -64,8 +64,10 @@ export function SectorSelector({
         aria-expanded={open}
         className="inline-flex h-8 items-center gap-2 rounded-[9px] px-2 text-[13px] text-[var(--agx-ink)] transition-colors hover:bg-white/70"
       >
-        <span className="max-w-[180px] truncate">{current?.name ?? "Sector"}</span>
-        {current && current.name.toLowerCase() !== current.mode.toLowerCase() && <span className="rounded-[6px] bg-black/[0.06] px-1.5 py-px text-[11px] text-[var(--agx-ink-2)]">{current.mode}</span>}
+        <span className="max-w-[180px] truncate" title={current?.name ?? "Sector"}>
+          {current?.name ?? "Sector"}
+        </span>
+        {current && <span className="rounded-[6px] bg-black/[0.06] px-1.5 py-px text-[11px] text-[var(--agx-ink-2)]">{current.mode}</span>}
         <ChevronsUpDown className="h-3.5 w-3.5 text-[var(--agx-ink-3)]" />
       </button>
 
@@ -85,7 +87,9 @@ export function SectorSelector({
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-[var(--agx-ink)] text-[11px] font-medium text-white">
                 {s.name.slice(0, 1).toUpperCase()}
               </span>
-              <span className="min-w-0 flex-1 truncate">{s.name}</span>
+              <span className="min-w-0 flex-1 truncate" title={s.name}>
+                {s.name}
+              </span>
               <span className="text-[11px] text-[var(--agx-ink-3)]">{s.mode}</span>
               {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : s.current ? <Check className="h-3.5 w-3.5" /> : <span className="w-3.5" />}
             </button>

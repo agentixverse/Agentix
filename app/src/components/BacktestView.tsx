@@ -32,7 +32,17 @@ export function BacktestView(props: {
   return (
     <div className="absolute inset-0 flex flex-col pt-[52px]">
       <div className="absolute right-0 top-0 flex items-center gap-2">
-        <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">{!props.loading && props.at ? `Replayed ${timeAgo(props.at, now)}${newer > 0 ? ` · ${newer} newer ${newer === 1 ? "candle" : "candles"} since` : ""}` : ""}</span>
+        {(() => {
+          const replayNote =
+            !props.stepless && !props.loading && backtest && props.at
+              ? `Replayed ${timeAgo(props.at, now)}${newer > 0 ? ` · ${newer} newer ${newer === 1 ? "candle" : "candles"} since` : ""}`
+              : "";
+          return (
+            <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]" title={replayNote || undefined}>
+              {replayNote}
+            </span>
+          );
+        })()}
         <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
         <button
           type="button"
@@ -47,6 +57,13 @@ export function BacktestView(props: {
       </div>
       {props.stepless ? (
         <div className="agx-tile flex flex-1 items-center justify-center rounded-[20px] p-6 text-[13.5px] text-[var(--agx-ink-3)]">Add a first step on the Full tree, then replay it on past prices.</div>
+      ) : !backtest && !props.loading && !props.error ? (
+        <div className="agx-tile flex flex-1 flex-col items-center justify-center gap-3 rounded-[20px] p-6 text-center">
+          <p className="text-[13.5px] text-[var(--agx-ink-2)]">Test these rules on the last {props.days} days of real prices.</p>
+          <button type="button" onClick={props.onReplay} className="agx-pill-dark inline-flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13px] font-medium">
+            <RefreshCw className="h-3.5 w-3.5" /> Run {props.days}d backtest
+          </button>
+        </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

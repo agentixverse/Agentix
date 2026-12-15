@@ -269,6 +269,9 @@ export function serveHost(opts: {
         if (method === "POST" && orbReconcileMatch) {
           const orbId = Number(decodeURIComponent(orbReconcileMatch[1]!));
           if (!Number.isInteger(orbId)) throw new Refusal(400, "invalid orb id");
+          if (!host.bootstrap().orbs.some((o) => o.id === String(orbId))) {
+            throw new Refusal(404, `no orb ${orbId} in this sector`);
+          }
           await host.refreshOrbStatement(orbId);
           return json({ ok: true, orb: host.bootstrap().orbs.find((o) => o.id === String(orbId)) });
         }
@@ -311,6 +314,23 @@ export function serveHost(opts: {
         const runsMatch = /^\/api\/strategies\/(\d+)\/runs$/.exec(path);
         if (method === "GET" && runsMatch) {
           return json(await host.strategyRuns(Number(runsMatch[1])));
+        }
+
+        if (method === "POST" && path === "/api/assistant/ask") {
+          return json(await host.askAssistant(await readJson<Parameters<typeof host.askAssistant>[0]>(req)));
+        }
+
+        if (method === "GET" && path === "/api/missions/results") return json(await host.boardResults());
+
+        const missionMatch = /^\/api\/missions\/(\d+)$/.exec(path);
+        if (method === "GET" && missionMatch) {
+          return json(await host.missionDetail(Number(missionMatch[1])));
+        }
+
+        const missionChatMatch = /^\/api\/missions\/(\d+)\/chat$/.exec(path);
+        if (method === "POST" && missionChatMatch) {
+          const body = await readJson<{ text?: string }>(req);
+          return json(await host.chatMission(Number(missionChatMatch[1]), body.text ?? ""));
         }
 
         const orbMissionsMatch = /^\/api\/orbs\/([^/]+)\/missions$/.exec(path);

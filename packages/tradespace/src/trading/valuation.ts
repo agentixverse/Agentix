@@ -9,26 +9,57 @@ export type Value = { usd: Money; as_of: number; source: string; closed: boolean
 export class NoValue extends Error {}
 
 const SKEW_MS = 5_000;
+const QUOTE_PLACES = 18;
 
-export function valueInUsd(m: Money, quote: Quote | null, o: { at: number; maxAgeMs: number; source: string }): Value {
-  const whose = `${o.source}'s price for ${m.asset}`;
-  if (!quote) throw new NoValue(`${o.source} has no price for ${m.asset}`);
+export function isPaperUsdAsset(asset: string): boolean {
+  const lower = asset.trim().toLowerCase();
+  return lower === USD.asset || /:usdc?$/i.test(lower);
+}
+
+function parseQuoteSides(quote: Quote | null, whose: string): [bigint, bigint] {
+  if (!quote) throw new NoValue(`${whose} has no price`);
   if (quote.bid === null || quote.ask === null) throw new NoValue(`${whose} has only one side`);
   for (const side of [quote.bid, quote.ask]) if (!DECIMAL_RE.test(side)) throw new NoValue(`${whose} isn't a price: ${side}`);
-  const places = 18;
   const whole = (d: string) => {
     const [w, f = ""] = d.split(".");
-    return BigInt(w + f.padEnd(places, "0"));
+    return BigInt(w + f.slice(0, QUOTE_PLACES).padEnd(QUOTE_PLACES, "0"));
   };
   const [bid, ask] = [whole(quote.bid), whole(quote.ask)];
   if (bid === 0n || ask === 0n) throw new NoValue(`${whose} is zero`);
   if (bid > ask) throw new NoValue(`${whose} is crossed: ${quote.bid} over ${quote.ask}`);
+  return [bid, ask];
+}
+
+function isCacheableQuote(quote: Quote): boolean {
+  if (!Number.isFinite(quote.as_of)) return false;
+  try {
+    parseQuoteSides(quote, "quote");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function convertAtQuote(
+  m: Money,
+  quote: Quote | null,
+  o: { at: number; maxAgeMs: number; source: string; toAsset: string; toDecimals: number; roundUp?: boolean },
+): { money: Money; as_of: number; source: string; closed: boolean } {
+  const whose = `${o.source}'s price for ${m.asset}`;
+  if (!quote) throw new NoValue(`${o.source} has no price for ${m.asset}`);
+  const [bid, ask] = parseQuoteSides(quote, whose);
+  if (!Number.isFinite(quote.as_of)) throw new NoValue(`${whose} has no timestamp`);
   if (quote.as_of > o.at + SKEW_MS) throw new NoValue(`${whose} is from after the time asked about`);
   if (!quote.closed && o.at - quote.as_of > o.maxAgeMs) throw new NoValue(`${whose} is ${o.at - quote.as_of} ms old, and at most ${o.maxAgeMs} will do`);
-  const top = (m.amount < 0n ? -m.amount : m.amount) * (bid + ask) * 10n ** BigInt(USD.decimals);
-  const bottom = 2n * 10n ** BigInt(m.decimals + places);
-  const size = (top + bottom - 1n) / bottom;
-  return { usd: Money.of(m.amount < 0n ? -size : size, USD.asset, USD.decimals), as_of: quote.as_of, source: o.source, closed: quote.closed === true };
+  const top = (m.amount < 0n ? -m.amount : m.amount) * (bid + ask) * 10n ** BigInt(o.toDecimals);
+  const bottom = 2n * 10n ** BigInt(m.decimals + QUOTE_PLACES);
+  const size = o.roundUp ? (top + bottom - 1n) / bottom : (top + bottom / 2n) / bottom;
+  return { money: Money.of(m.amount < 0n ? -size : size, o.toAsset, o.toDecimals), as_of: quote.as_of, source: o.source, closed: quote.closed === true };
+}
+
+export function valueInUsd(m: Money, quote: Quote | null, o: { at: number; maxAgeMs: number; source: string }): Value {
+  const res = convertAtQuote(m, quote, { ...o, toAsset: USD.asset, toDecimals: USD.decimals, roundUp: true });
+  return { usd: res.money, as_of: res.as_of, source: res.source, closed: res.closed };
 }
 
 export function setPriceSource(db: Database, thread: string): void {
@@ -53,18 +84,24 @@ function chosenSource(db: Database): Release {
 
 function paperVenue(db: Database, on: { orbId?: number | undefined; sectorId?: number | undefined } = {}): Release {
   const quoting = (r: Release | null): r is Release => !!r && isSimulated(r.manifest) && servesQuotes(r.manifest);
+  if (on.orbId !== undefined) {
+    const orbInst = rows(
+      z.object({ release_hash: z.string(), state: z.string() }),
+      db.query("SELECT i.release_hash, i.state FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ?").all(on.orbId),
+    );
+    const attached = orbInst.filter((t) => t.state === "attached");
+    const near = [...new Set(attached.map((t) => t.release_hash))].map((hash) => byHash(db, hash)).filter(quoting);
+    if (near.length === 1) return near[0]!;
+    if (near.length > 1) throw new NoValue(`more than one paper venue serves quotes here: ${near.map((v) => v.manifest.name).join(", ")}`);
+    if (orbInst.length > 0) throw new NoValue(`orb ${on.orbId} has no attached paper venue that serves quotes`);
+  }
   const on_ =
-    on.orbId !== undefined
+    on.sectorId !== undefined
       ? rows(
           z.object({ release_hash: z.string() }),
-          db.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.state = 'attached'").all(on.orbId),
+          db.query("SELECT i.release_hash FROM instances i WHERE i.sector_id = ? AND i.state = 'attached'").all(on.sectorId),
         )
-      : on.sectorId !== undefined
-        ? rows(
-            z.object({ release_hash: z.string() }),
-            db.query("SELECT i.release_hash FROM instances i WHERE i.sector_id = ? AND i.state = 'attached'").all(on.sectorId),
-          )
-        : [];
+      : [];
   const near = [...new Set(on_.map((t) => t.release_hash))].map((hash) => byHash(db, hash)).filter(quoting);
   if (near.length === 1) return near[0]!;
   if (near.length > 1) throw new NoValue(`more than one paper venue serves quotes here: ${near.map((v) => v.manifest.name).join(", ")}`);
@@ -103,39 +140,76 @@ export function createValuation(deps: {
   const clock = deps.now ?? (() => Date.now());
   const lastPrices = new Map<string, CachedQuote>();
 
-  function cacheKey(asset: string, orbId?: number) {
-    return orbId === undefined ? `:${asset}` : `${orbId}:${asset}`;
+  function cacheKey(asset: string, orbId?: number, quoteAsset = USD.asset) {
+    const suffix = quoteAsset === USD.asset ? "" : `/${quoteAsset}`;
+    return orbId === undefined ? `:${asset}${suffix}` : `${orbId}:${asset}${suffix}`;
   }
 
-  function recordLastPrice(asset: string, quote: Quote, source: string, o?: { orbId?: number; seenAt?: number }) {
-    if (quote.bid === null || quote.ask === null) return;
+  function recordLastPrice(asset: string, quote: Quote, source: string, o?: { orbId?: number; quoteAsset?: string; seenAt?: number }) {
+    if (!isCacheableQuote(quote)) return;
     const entry: CachedQuote = { quote, source, seenAt: o?.seenAt ?? clock() };
-    lastPrices.set(cacheKey(asset, o?.orbId), entry);
-    if (o?.orbId !== undefined) lastPrices.set(cacheKey(asset, undefined), entry);
+    const quoteAsset = o?.quoteAsset ?? USD.asset;
+    lastPrices.set(cacheKey(asset, o?.orbId, quoteAsset), entry);
+    if (quoteAsset !== USD.asset && isPaperUsdAsset(quoteAsset)) {
+      lastPrices.set(cacheKey(asset, o?.orbId, USD.asset), entry);
+    }
   }
 
   function resolveRelease(o: { mode: "paper" | "live" | "sector"; orbId?: number; sectorId?: number }) {
     const d = deps.db();
     if (!d) throw new NoValue("the database is closed");
     const on = { orbId: o.orbId, sectorId: o.sectorId };
-    return o.mode === "paper" ? paperVenue(d, on) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d, on)) : chosenSource(d);
+    if (o.mode === "paper") return paperVenue(d, on);
+    if (o.mode === "sector") {
+      if (o.orbId !== undefined) {
+        try {
+          return paperVenue(d, { orbId: o.orbId });
+        } catch (err) {
+          if (!(err instanceof NoValue)) throw err;
+        }
+      }
+      return priceSource(d) ? chosenSource(d) : paperVenue(d, on);
+    }
+    return chosenSource(d);
+  }
+
+  function freshEntry(entry: CachedQuote | undefined, at: number, limit: number): CachedQuote | null {
+    if (!entry) return null;
+    if (entry.quote.as_of > at + SKEW_MS) return null;
+    if (at - entry.seenAt > limit) return null;
+    if (!entry.quote.closed && at - entry.quote.as_of > limit) return null;
+    return entry;
+  }
+
+  function parQuote(at: number): Quote {
+    return { bid: "1", ask: "1", as_of: at, closed: false };
   }
 
   return {
+    maxAgeMs,
+    now: clock,
     recordLastPrice,
 
-    lastKnownPriceOf(asset: string, o?: { orbId?: number; maxAgeMs?: number; now?: number }): CachedQuote | null {
+    lastKnownPriceOf(asset: string, o?: { orbId?: number; quoteAsset?: string; maxAgeMs?: number; now?: number }): CachedQuote | null {
       const limit = o?.maxAgeMs ?? CLOSE_PRICE_FALLBACK_MAX_AGE_MS;
       const at = o?.now ?? clock();
-      const entry = (o?.orbId !== undefined ? lastPrices.get(cacheKey(asset, o.orbId)) : undefined) ?? lastPrices.get(cacheKey(asset, undefined));
-      if (!entry) return null;
-      if (at - entry.seenAt > limit || at - entry.quote.as_of > limit) return null;
-      return entry;
+      const quoteAsset = o?.quoteAsset ?? USD.asset;
+      const direct = freshEntry(lastPrices.get(cacheKey(asset, o?.orbId, quoteAsset)), at, limit);
+      if (quoteAsset !== USD.asset && isPaperUsdAsset(quoteAsset)) {
+        const usd = freshEntry(lastPrices.get(cacheKey(asset, o?.orbId, USD.asset)), at, limit);
+        if (direct && usd) return usd.seenAt >= direct.seenAt ? usd : direct;
+        return direct ?? usd;
+      }
+      return direct;
     },
 
     async value(m: Money, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }): Promise<Value> {
+      const at = o.at ?? clock();
+      if (m.asset === USD.asset) {
+        return valueInUsd(m, parQuote(at), { at, maxAgeMs, source: USD.asset });
+      }
       const { quote, source } = await this.quoteOf(m.asset, o);
-      return valueInUsd(m, quote, { at: o.at ?? clock(), maxAgeMs, source });
+      return valueInUsd(m, quote, { at, maxAgeMs, source });
     },
 
     async priced(asset: string, o: { mode: "paper" | "live"; orbId?: number }) {
@@ -143,15 +217,23 @@ export function createValuation(deps: {
       return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: clock(), maxAgeMs, source }).usd.amount };
     },
 
-    async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }) {
+    async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number; quoteAsset?: string }) {
+      const targetQuote = o.quoteAsset ?? USD.asset;
+      const at = o.at ?? clock();
+      if (asset === targetQuote) {
+        return { quote: parQuote(at), source: targetQuote };
+      }
       const release = resolveRelease(o);
       const source = release.manifest.name;
+      if (targetQuote === USD.asset && isSimulated(release.manifest) && isPaperUsdAsset(asset)) {
+        return { quote: parQuote(at), source };
+      }
       let reply: unknown;
       try {
         reply = await deps.sandboxes.ask(
           { kind: "public", release_hash: release.hash, thread: source },
           "quote",
-          { assets: [asset, USD.asset], ...(o.at === undefined ? {} : { at: o.at }) },
+          { assets: [asset, targetQuote], ...(o.at === undefined ? {} : { at: o.at }) },
           { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) },
         );
       } catch (error) {
@@ -159,25 +241,42 @@ export function createValuation(deps: {
       }
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new NoValue(`${source} answered in the wrong shape`);
-      recordLastPrice(asset, quote.data, source, { orbId: o.orbId });
+      recordLastPrice(asset, quote.data, source, { orbId: o.orbId, quoteAsset: targetQuote });
       return { quote: quote.data, source };
     },
 
     async quotesOf(
       assets: readonly string[],
-      o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number },
+      o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number; quoteAsset?: string },
     ): Promise<Map<string, { quote: Quote; source: string } | { error: string; source: string }>> {
       const unique = [...new Set(assets)];
       const out = new Map<string, { quote: Quote; source: string } | { error: string; source: string }>();
       if (unique.length === 0) return out;
-      const release = resolveRelease(o);
-      const source = release.manifest.name;
+      const targetQuote = o.quoteAsset ?? USD.asset;
+      const at = o.at ?? clock();
+      const toAsk: string[] = [];
+      let release: Release | null = null;
+      for (const asset of unique) {
+        if (asset === targetQuote) {
+          out.set(asset, { quote: parQuote(at), source: targetQuote });
+          continue;
+        }
+        release ??= resolveRelease(o);
+        if (targetQuote === USD.asset && isSimulated(release.manifest) && isPaperUsdAsset(asset)) {
+          out.set(asset, { quote: parQuote(at), source: release.manifest.name });
+          continue;
+        }
+        toAsk.push(asset);
+      }
+      if (toAsk.length === 0) return out;
+      const resolved = release ?? resolveRelease(o);
+      const source = resolved.manifest.name;
       let reply: unknown;
       try {
         reply = await deps.sandboxes.ask(
-          { kind: "public", release_hash: release.hash, thread: source },
+          { kind: "public", release_hash: resolved.hash, thread: source },
           "quotes",
-          { lists: unique.map((a) => [a, USD.asset]), ...(o.at === undefined ? {} : { at: o.at }) },
+          { lists: toAsk.map((a) => [a, targetQuote]), ...(o.at === undefined ? {} : { at: o.at }) },
           { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) },
         );
       } catch (error) {
@@ -187,16 +286,16 @@ export function createValuation(deps: {
       if (!parsed.success) throw new NoValue(`${source} answered in the wrong shape`);
       for (let i = 0; i < parsed.data.items.length; i++) {
         const item = parsed.data.items[i]!;
-        const asset = item.assets[0] ?? unique[i];
+        const asset = item.assets[0] ?? toAsk[i];
         if (!asset) continue;
         if (item.quote) {
-          recordLastPrice(asset, item.quote, source, { orbId: o.orbId });
+          recordLastPrice(asset, item.quote, source, { orbId: o.orbId, quoteAsset: targetQuote });
           out.set(asset, { quote: item.quote, source });
         } else {
           out.set(asset, { error: item.error ?? `${source} has no price for ${asset}`, source });
         }
       }
-      for (const asset of unique) {
+      for (const asset of toAsk) {
         if (!out.has(asset)) out.set(asset, { error: `${source} has no price for ${asset}`, source });
       }
       return out;

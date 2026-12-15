@@ -44,6 +44,7 @@ export interface ActionNodeData {
   side: "buy" | "sell";
   baseSymbol: string;
   orderUsd?: number;
+  orderQty?: number;
   stopLossPct?: number;
   takeProfitPct?: number;
   maxHoldHours?: number;
@@ -325,6 +326,7 @@ export interface BacktestResponse {
 }
 
 export interface AuthorResponse {
+  edit?: { changed: boolean; question: boolean; changes: { input: string; from: number; to: number; label: string }[] };
   strategy: AgentixStrategyFile;
   spec: StrategySpec;
   visualGraph: VisualGraph;
@@ -464,6 +466,8 @@ export interface KillSwitch {
 }
 
 export interface JournalEntry {
+  isDirections?: boolean;
+  deploymentId?: number;
   seq: number;
   id?: string;
   type: string;
@@ -532,3 +536,55 @@ export interface StreamEvent {
 export type Panel = "new" | "edit" | "history" | "wallet" | "threads" | "runtime" | "guards" | "journal" | "code" | "deploy" | "fill" | "settings" | "report" | "rules";
 export type Draft = Pick<AuthorResponse, "strategy" | "visualGraph"> & { label: string; at: number; days: TimeHorizonDays; poolAddress?: string; assistant?: boolean };
 export type TimeHorizonDays = 7 | 30 | 90;
+
+export interface MissionDetailData {
+  id: number;
+  state: string;
+  sectorId: string;
+  strategyId?: number;
+  deploymentId?: number;
+  deploymentStatus?: string;
+  strategyName?: string;
+  orbName?: string;
+  pair?: string;
+  interval?: string;
+  createdAt: number;
+  closedAt?: number;
+  closedBy?: string;
+  lastCheckedAt?: number;
+  nextCheckAt?: number;
+  waitingOn?: { id: string; title: string; rule?: string | null };
+  steps: { id: string; title: string; state: "done" | "watching" | "upcoming"; rule?: string | null }[];
+  realizedUsd?: number;
+  unrealizedUsd?: number;
+  feesUsd?: number;
+  entryPrice?: number;
+  markPrice?: number;
+  qty?: number;
+  stopPrice?: number;
+  hasFills: boolean;
+  entries: JournalEntry[];
+  assistantConfigured: boolean;
+}
+
+export type AssistantView = "home" | "board" | "composer" | "orbs" | "journal" | "threads" | "guards";
+export interface AssistantSelection {
+  sectorId: string;
+  view: AssistantView;
+  tab?: string;
+  panel?: string;
+  selectedStep?: string;
+  orbId?: string;
+  strategyId?: number;
+  draft?: AgentixStrategyFile;
+  backtest?: BacktestSummary & { days: number };
+}
+
+export interface MissionResult {
+  id: string;
+  deploymentId: string;
+  state: string;
+  realizedUsd?: number;
+  unrealizedUsd?: number;
+  hasFills: boolean;
+}

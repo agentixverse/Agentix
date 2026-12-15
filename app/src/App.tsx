@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NeedsYou } from "./components/NeedsYou";
-import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert } from "lucide-react";
 import { api } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
 import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
-import type { ChatMessage } from "./components/ChatPanel";
+import { Toaster } from "./components/Toaster";
+import { toast } from "sonner";
+import { chatHistory, type ChatMessage } from "./components/ChatPanel";
+import type { AssistantSelection, AssistantView } from "./types";
 import { GuardrailsPage, ThreadsPage } from "./components/Pages";
 import { JournalPage } from "./components/JournalPage";
 import { OrbsPage } from "./components/OrbsPage";
@@ -32,10 +35,10 @@ import type {
   VisualGraph,
 } from "./types";
 
-type View = "home" | "composer" | "board" | "orbs" | "journal" | "threads" | "guards";
+type View = AssistantView;
 
 /** Every page has a real URL, so back, forward, reload and shared links all work. */
-const PATH: Record<Exclude<View, "composer">, string> = {
+const PATH: Record<Exclude<AssistantView, "composer">, string> = {
   home: "/",
   board: "/strategies",
   orbs: "/orbs",
@@ -70,10 +73,15 @@ function resumeRoute(sectorId: string, now = Date.now()): string {
 type Route = { view: View; strategyId?: number; orbId?: string; draft?: boolean };
 
 function parseRoute(path: string): Route {
-  const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
+  const clean = path.split(/[?#]/)[0] ?? "";
+  const parts = clean.replace(/\/+$/, "").split("/").filter(Boolean);
   const [a, b] = parts;
   if (!a) return { view: "home" };
-  if (a === "strategies") return b && /^\d+$/.test(b) ? { view: "composer", strategyId: Number(b) } : { view: "board" };
+  if (a === "strategies") {
+    if (b === "new") return { view: "composer" };
+    if (b === "draft") return { view: "composer", draft: true };
+    return b && /^\d+$/.test(b) ? { view: "composer", strategyId: Number(b) } : { view: "board" };
+  }
   if (a === "new") return { view: "composer" };
   if (a === "draft") return { view: "composer", draft: true };
   if (a === "orbs") return b ? { view: "orbs", orbId: decodeURIComponent(b) } : { view: "orbs" };
@@ -82,7 +90,7 @@ function parseRoute(path: string): Route {
   if (a === "guardrails") return { view: "guards" };
   return { view: "home" };
 }
-type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph };
+type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph; pool?: string; check?: CheckStrategyResult | null };
 
 const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
 
@@ -97,11 +105,12 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const navigate = useCallback((to: string, replace = false) => {
-    if (to !== window.location.pathname) {
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (to !== currentFull) {
       if (replace) window.history.replaceState(null, "", to);
       else window.history.pushState(null, "", to);
     }
-    setPath(to);
+    setPath(window.location.pathname);
     window.scrollTo({ top: 0 });
   }, []);
   const route = useMemo(() => parseRoute(path), [path]);
@@ -114,7 +123,6 @@ export function App() {
     const id = requestAnimationFrame(returnFocus);
     return () => cancelAnimationFrame(id);
   }, [path]);
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [connected, setConnected] = useState(false);
 
   // The strategy on the Composer
@@ -126,8 +134,9 @@ export function App() {
   const [savedId, setSavedId] = useState<number | null>(null);
   const [versionId, setVersionId] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("unsaved");
+  const [sessionKey, setSessionKey] = useState(0);
 
-  // Replay
+  // Replay (scoped to the active strategy session via testSeq + reset on open/new)
   const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
   const [backtestAt, setBacktestAt] = useState<number | null>(null);
   const [backtesting, setBacktesting] = useState(false);
@@ -143,6 +152,7 @@ export function App() {
   const undoStack = useRef<Snapshot[]>([]);
   const opening = useRef(false);
   const msgId = useRef(0);
+  const agentRequest = useRef(0);
 
   // Runtime state from the host
   const [orbs, setOrbs] = useState<PaperOrb[]>([]);
@@ -188,7 +198,7 @@ export function App() {
       col.deployment = col.runs.find((r) => ACTIVE.includes(r.deployment.status))?.deployment;
     }
     for (const e of journal) {
-      const dep = e.missionId ? missionDep[e.missionId] : undefined;
+      const dep = e.deploymentId != null ? String(e.deploymentId) : e.missionId ? missionDep[e.missionId] : undefined;
       if (dep) runOf.get(dep)?.feed.push(e);
     }
     for (const r of runOf.values()) r.feed.sort((x, y) => y.seq - x.seq);
@@ -231,15 +241,26 @@ export function App() {
     setDeployments((prev) => [dep, ...prev.filter((d) => d.id !== dep.id)]);
   }, []);
 
-  const say = (text: string, bad = false) => setNotice({ text, bad });
+  /** Every app message goes to the one toaster; errors stay longer. */
+  const say = (text: string, bad = false, action?: { label: string; onClick: () => void }) => {
+    if (bad) toast.error(text, { duration: 8000 });
+    else toast.success(text, { duration: 4500, action });
+  };
 
   /**
    * Show the replay of these rules on this window: the one the host kept, if there is one (no waiting), else a new
-   * one. `fresh` (the refresh button) always replays again, on the newest candles.
+   * one. `fresh` (the refresh button) always replays again, on the newest candles. `cachedOnly` only reads a kept
+   * replay (~5 ms) and never spawns a fresh backtest worker until the user asks for Backtest.
    */
-  const replay = useCallback(async (s: AgentixStrategyFile, horizon: TimeHorizonDays, pool?: string, fresh = false) => {
+  const replay = useCallback(async (s: AgentixStrategyFile, horizon: TimeHorizonDays, pool?: string, fresh = false, cachedOnly = false) => {
     const seq = ++testSeq.current;
     setBacktestError(null);
+    if ("children" in s.tree && s.tree.children.length === 0) {
+      setBacktest(null);
+      setBacktestAt(null);
+      setBacktesting(false);
+      return;
+    }
     const body = { strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) };
     const withSweep = (res: BacktestResponse) => {
       if (res.sweep) return;
@@ -258,6 +279,7 @@ export function App() {
         withSweep(kept.report);
         return;
       }
+      if (cachedOnly) return;
     }
     setBacktesting(true);
     try {
@@ -267,7 +289,7 @@ export function App() {
         setBacktestAt(res.replayedAt ?? Date.now());
         withSweep(res);
       }
-      if (horizon === 30) {
+      if (seq === testSeq.current && horizon === 30) {
         const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
         setReplays((r) => ({ ...r, [s.name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
       }
@@ -281,13 +303,12 @@ export function App() {
   const loadJournal = useCallback(async () => {
     try {
       const res = await api.journal(200);
+      if (sectorIdRef.current && res.sectorId !== sectorIdRef.current) return;
       setJournal(res.entries ?? []);
       setJournalMore(res.hasMore ? res.nextBefore : undefined);
-      setMissionDep((m) => {
-        const next = { ...m };
-        for (const x of res.missions ?? []) next[String(x.id)] = String(x.deployment_id);
-        return next;
-      });
+      const next: Record<string, string> = {};
+      for (const x of res.missions ?? []) next[String(x.id)] = String(x.deployment_id);
+      setMissionDep(next);
     } catch {
       /* the journal page says when it is empty */
     }
@@ -298,6 +319,7 @@ export function App() {
     setJournalLoadingMore(true);
     try {
       const res = await api.journal(200, journalMore);
+      if (res.sectorId !== sectorIdRef.current) return;
       setJournal((prev) => [...prev, ...(res.entries ?? []).filter((e) => !prev.some((x) => x.seq === e.seq))]);
       setMissionDep((m) => {
         const next = { ...m };
@@ -312,12 +334,34 @@ export function App() {
     }
   };
 
+  const sectorIdRef = useRef<string | undefined>(undefined);
   const applyBoot = useCallback((data: BootstrapResponse) => {
+    const prevSector = sectorIdRef.current;
+    const nextSector = data.sector?.id;
+    sectorIdRef.current = nextSector;
     setBoot(data);
     setOrbs(data.orbs ?? []);
     setDeployments(data.deployments ?? []);
     setKills(data.kills ?? []);
     setSaved(data.strategies ?? []);
+    if (prevSector && nextSector && prevSector !== nextSector) {
+      agentRequest.current++;
+      setChatBusy(false);
+      setChat([]);
+      setBuildError(null);
+      setShowStart(false);
+      testSeq.current++;
+      setBacktesting(false);
+      setJournal([]);
+      setJournalMore(undefined);
+      setMissionDep({});
+      setReplays({});
+      setReplayAsk([]);
+      setBacktest(null);
+      setBacktestAt(null);
+      setBacktestError(null);
+      setDismissed([]);
+    }
   }, []);
 
   const refreshBoot = useCallback(async () => {
@@ -338,7 +382,13 @@ export function App() {
     es.onerror = () => setConnected(false);
     es.onmessage = (ev) => {
       try {
-        const msg = JSON.parse(ev.data) as { type: string; data: any };
+        const msg = JSON.parse(ev.data) as { type: string; sectorId?: string; data: any };
+        if (msg.type === "sector") {
+          if (msg.data?.id && String(msg.data.id) === sectorIdRef.current) return;
+          void refreshBoot().then(() => loadJournal());
+          return;
+        }
+        if (msg.sectorId && sectorIdRef.current && msg.sectorId !== sectorIdRef.current) return;
         if (msg.type === "orb" && msg.data?.id) {
           setOrbs((prev) => [msg.data as PaperOrb, ...prev.filter((o) => o.id !== msg.data.id)]);
         } else if (msg.type === "deployment" && msg.data?.id) {
@@ -348,9 +398,6 @@ export function App() {
           if (Array.isArray(p.kills)) setKills(p.kills);
           else if (p.action === "raised" && p.kill) setKills((prev) => [p.kill!, ...prev.filter((k) => k.id !== p.kill!.id)]);
           else if (p.action === "lifted" && p.id) setKills((prev) => prev.filter((k) => k.id !== p.id));
-        } else if (msg.type === "sector") {
-          void refreshBoot();
-          void loadJournal();
         } else if (msg.type === "journal" && msg.data?.seq !== undefined) {
           const entry = msg.data as JournalEntry;
           setJournal((prev) => (prev.some((e) => e.seq === entry.seq) ? prev : [entry, ...prev]));
@@ -376,6 +423,10 @@ export function App() {
       g: VisualGraph,
       opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse; noReplay?: boolean } = {},
     ) => {
+      testSeq.current++;
+      agentRequest.current++;
+      setChatBusy(false);
+      setSessionKey((k) => k + 1);
       setStrategy(s);
       setGraph(g);
       setCheck(opts.check ?? null);
@@ -385,16 +436,19 @@ export function App() {
       setSaveState(opts.saved ? "saved" : "unsaved");
       setChat([]);
       undoStack.current = [];
-      navigate(opts.saved ? `/strategies/${opts.saved.id}` : "/draft");
+      navigate(opts.saved ? `/strategies/${opts.saved.id}` : "/strategies/draft");
       if (opts.tested) {
-        testSeq.current++;
         setBacktest(opts.tested);
-        setBacktestAt(Date.now());
+        setBacktestAt(opts.tested.replayedAt ?? Date.now());
         setBacktesting(false);
         setBacktestError(null);
       } else {
         setBacktest(null);
-        if (!opts.noReplay) void replay(s, days, opts.pool);
+        setBacktestAt(null);
+        setBacktesting(false);
+        setBacktestError(null);
+        // Check for an instant kept replay on saved strategies without forcing a slow fresh run until Backtest is requested.
+        if (!opts.noReplay) void replay(s, days, opts.pool, false, true);
       }
     },
     [days, replay, navigate],
@@ -408,7 +462,7 @@ export function App() {
       if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
       else navigate(PATH.board, true);
     } else if (route.draft && !strategy) {
-      navigate("/new", true);
+      navigate("/strategies/new", true);
     } else if (route.view === "composer" && route.strategyId === undefined && !route.draft && !strategy && !opening.current) {
       // "+" opens a real, blank, unsaved strategy (lib/blank.ts), checked by the host like any other
       opening.current = true;
@@ -427,7 +481,13 @@ export function App() {
   const applyEdit = useCallback(
     async (next: AgentixStrategyFile) => {
       if (!strategy || !graph) return;
-      undoStack.current.push({ strategy, graph });
+      agentRequest.current++;
+      setChatBusy(false);
+      undoStack.current.push({ strategy, graph, pool: poolAddress, check });
+      testSeq.current++;
+      setBacktest(null);
+      setBacktestAt(null);
+      setBacktesting(false);
       setStrategy(next);
       setSaveState("unsaved");
       try {
@@ -438,38 +498,122 @@ export function App() {
         say(err instanceof Error ? err.message : "Could not check that change", true);
       }
     },
-    [strategy, graph],
+    [strategy, graph, poolAddress, check],
   );
 
   const newStrategy = () => {
+    agentRequest.current++;
+    setChatBusy(false);
+    testSeq.current++;
     setStrategy(null);
     setGraph(null);
+    setCheck(null);
+    setPoolAddress(undefined);
     setBacktest(null);
+    setBacktestAt(null);
+    setBacktesting(false);
+    setBacktestError(null);
     setSavedId(null);
     setVersionId(null);
-    navigate("/new");
+    setSaveState("unsaved");
+    setChat([]);
+    undoStack.current = [];
+    navigate("/strategies/new");
+  };
+
+  const createDraft = async (prompt: string) => {
+    const request = ++agentRequest.current;
+    const startPath = location.pathname;
+    const res = await api.author({ prompt, days });
+    if (request !== agentRequest.current || location.pathname !== startPath) return;
+    if (res.check && !res.check.passed) throw new Error(res.check.refusals?.[0]?.reason ?? "The generated rules did not pass validation.");
+    const pool = res.pool?.poolAddress ?? res.pool?.address;
+    open(res.strategy, res.visualGraph, { pool, check: res.check ?? null, noReplay: true });
+    setChat([
+      { id: ++msgId.current, role: "you", text: prompt },
+      { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps, source: res.assistant ? "AI draft" : "Local planner" },
+    ]);
+    say(res.assistant ? "AI draft ready. Review the rules before deploying." : "Built with the local planner. Review the rules before deploying.");
+  };
+
+  const isDiscussionPrompt = (text: string): boolean => {
+    const t = text.trim();
+    const hasMarket =
+      /\b(?:SOL|BONK|WIF|JUP|RAY|ETH|BTC|USDC|USDT|PYTH|ORCA|JTO|POPCAT|PENGU)\b/i.test(t) ||
+      /\b[A-Za-z][A-Za-z0-9]{1,9}\s*\/\s*(?:USDC|USDT|USD|SOL)\b/i.test(t);
+    const hasRule =
+      /\b(?:rsi|ema|sma|macd|atr|bollinger|vwap|stop[\s-]?loss|take[\s-]?profit|above|below|under|over|cross(?:es|ing|over)?|breakout|drop(?:s|ped)?|fall(?:s|ing)?|dip(?:s|ped)?|pullbacks?|rebound|oversold|overbought|mean\s+reversion)\b/i.test(
+        t,
+      ) || /\b(?:buy|sell|long)\s+\$?\d+/i.test(t);
+    const explicitDiscuss =
+      /^\s*(?:discuss|let'?s\s+(?:discuss|talk|brainstorm|plan|design)|help\s+me\s+(?:build|design|create|plan|think|come\s+up)|i\s+want\s+to\s+(?:build|make|design|create|discuss)\s+(?:a\s+)?strategy|brainstorm|chat|hi|hello|hey)\b/i.test(
+        t,
+      );
+    return (!hasMarket && !hasRule) || (explicitDiscuss && !(hasMarket && hasRule));
   };
 
   const handleBuild = async (prompt: string) => {
+    if (isDiscussionPrompt(prompt)) {
+      const blank = blankStrategy();
+      const request = ++agentRequest.current;
+      testSeq.current++;
+      setBuildPhase("writing");
+      setBuildError(null);
+      try {
+        const checked = await api.checkStrategy(blank);
+        if (request !== agentRequest.current) return;
+        const blankGraph: VisualGraph = checked.visualGraph ?? {
+          strategyName: blank.name,
+          directions: "",
+          nodes: [],
+          edges: [],
+          blockToNodeId: {},
+        };
+        setStrategy(blank);
+        setGraph(blankGraph);
+        setCheck(checked.check ?? null);
+        setPoolAddress(undefined);
+        setBacktest(null);
+        setBacktestAt(null);
+        setBacktesting(false);
+        setBacktestError(null);
+        setSavedId(null);
+        setVersionId(null);
+        setSaveState("unsaved");
+        setSessionKey((k) => k + 1);
+        undoStack.current = [];
+        setChat([{ id: ++msgId.current, role: "you", text: prompt }]);
+        setChatBusy(true);
+        navigate("/strategies/new?panel=ai");
+        setBuildPhase("idle");
+        const result = await api.ask({
+          prompt,
+          view: "composer",
+          sectorId: sectorId ?? "1",
+          tab: "rules",
+          panel: "ai",
+          draft: blank,
+          history: [],
+        });
+        if (request === agentRequest.current) {
+          setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: result.text, source: result.assistant ? "Agentix" : "Local summary" }]);
+        }
+      } catch (err) {
+        if (request === agentRequest.current) {
+          setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: err instanceof Error ? err.message : "Could not reach the assistant.", error: true }]);
+        }
+      } finally {
+        if (request === agentRequest.current) {
+          setChatBusy(false);
+          setBuildPhase("idle");
+        }
+      }
+      return;
+    }
     setBuildPhase("writing");
     setBuildError(null);
     try {
-      const res = await api.author({ prompt, days });
-      setBuildPhase("testing");
-      const pool = res.pool?.poolAddress ?? res.pool?.address;
-      const tested = await api
-        .backtest({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: false, ...(pool ? { poolAddress: pool } : {}) })
-        .catch(() => undefined);
-      open(res.strategy, res.visualGraph, { pool, check: res.check ?? null, tested });
-      if (tested)
-        void api
-          .sweep({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) })
-          .then((r) => setBacktest((b) => (b ? { ...b, sweep: r.sweep } : b)))
-          .catch(() => {});
-      setChat([
-        { id: ++msgId.current, role: "you", text: prompt },
-        { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps },
-      ]);
+      await createDraft(prompt);
     } catch (err) {
       setBuildError(err instanceof Error ? err.message : "Could not build that idea");
     } finally {
@@ -477,37 +621,70 @@ export function App() {
     }
   };
 
-  const handleAsk = async (text: string, base?: Snapshot & { pool?: string }) => {
-    const from = base ?? (strategy && graph ? { strategy, graph, pool: poolAddress } : null);
-    if (!from) return;
-    setChat((c) => [...c, { id: ++msgId.current, role: "you", text }]);
+  const handleAsk = async (text: string, selection: Pick<AssistantSelection, "tab" | "panel" | "selectedStep">) => {
+    if (!strategy || !graph || !sectorId || chatBusy) return;
+    const request = ++agentRequest.current;
+    const current = () => request === agentRequest.current;
+    const add = (message: Omit<ChatMessage, "id">) => {
+      if (!current()) return;
+      const id = ++msgId.current;
+      setChat(c => [...c, { ...message, id }]);
+    };
+    const ask = async () => {
+      const result = await api.ask({
+        prompt: text, view: "composer", sectorId, ...selection,
+        strategyId: savedId ?? undefined, draft: strategy,
+        backtest: backtest ? { ...backtest.summary, days } : undefined, history: chatHistory(chat),
+      });
+      add({ role: "agentix", text: result.text, source: result.assistant ? "Agentix" : "Local summary" });
+    };
+    add({ role: "you", text });
     setChatBusy(true);
     try {
-      const res = await api.author({ prompt: text, previousStrategy: from.strategy, days });
-      undoStack.current.push({ strategy: from.strategy, graph: from.graph });
-      const pool = res.pool?.poolAddress ?? res.pool?.address ?? from.pool;
+      // Questions and open-ended strategy discussions use the conversational path, never fabricating a random BONK draft.
+      const blank = "children" in strategy.tree && !strategy.tree.children.length && !Object.keys(strategy.inputs ?? {}).length && !strategy.directions;
+      const question = /^(?:what|why|how|when|where|which|who|does|do|is|are|was|were|should|explain|describe|tell me|show me|summari[sz]e|have|has|did|could you explain)\b/i.test(text);
+      const instruction = /\b(?:set|change|switch|adjust|update|build|create|make|use|buy|sell|raise|lower|increase|reduce|decrease|move|add|remove|replace|extend|shorten|tighten|loosen|edit|trade)\b/i.test(text);
+      if (question || (blank && isDiscussionPrompt(text)) || (!instruction && (!/\d/.test(text) || text.endsWith("?")))) return await ask();
+      const res = await api.author({ prompt: text, previousStrategy: blank ? undefined : strategy, days });
+      if (!current()) return;
+      if (res.edit?.question) return await ask();
+      if (res.check && !res.check.passed) throw new Error(res.check.refusals?.[0]?.reason ?? "These rules did not pass validation.");
+      if (res.edit && !res.edit.changed) {
+        add({ role: "agentix", text: res.summary });
+        return;
+      }
+      undoStack.current.push({ strategy, graph, pool: poolAddress, check });
+      const pool = res.pool?.poolAddress ?? res.pool?.address ?? poolAddress;
       setStrategy(res.strategy);
       setGraph(res.visualGraph);
       setCheck(res.check ?? null);
       setPoolAddress(pool);
       setSaveState("unsaved");
-      setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps, canUndo: true }]);
-      await replay(res.strategy, days, pool);
+      setBacktest(null);
+      setBacktestAt(null);
+      add({ role: "agentix", text: res.summary, steps: res.edit ? undefined : res.steps, canUndo: true, source: res.assistant ? "AI draft" : "Local planner" });
+      void replay(res.strategy, days, pool);
     } catch (err) {
-      setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: err instanceof Error ? err.message : "That change did not work", error: true }]);
+      add({ role: "agentix", text: err instanceof Error ? err.message : "Could not complete the request", error: true });
     } finally {
-      setChatBusy(false);
+      if (current()) setChatBusy(false);
     }
   };
 
   const handleUndo = () => {
     const prev = undoStack.current.pop();
     if (!prev) return;
+    agentRequest.current++;
+    setChatBusy(false);
+    setCheck(prev.check ?? null);
+    setPoolAddress(prev.pool);
+    setBacktest(null);
     setStrategy(prev.strategy);
     setGraph(prev.graph);
     setSaveState("unsaved");
     setChat((c) => [...c.map((m) => ({ ...m, canUndo: false })), { id: ++msgId.current, role: "agentix", text: "Undone. Back to the previous rules." }]);
-    void replay(prev.strategy, days, poolAddress);
+    void replay(prev.strategy, days, prev.pool);
   };
 
   const handlePatch = useCallback(
@@ -516,7 +693,9 @@ export function App() {
       setPatching(true);
       try {
         const res = await api.patch({ strategy, inputKey, value, meta: { latestPrice: backtest?.pool?.latestPrice, priceChangePct: backtest?.pool?.priceChangePct } });
-        undoStack.current.push({ strategy, graph });
+        agentRequest.current++;
+        setChatBusy(false);
+        undoStack.current.push({ strategy, graph, pool: poolAddress, check });
         setStrategy(res.strategy);
         setGraph(res.visualGraph);
         setCheck(res.check ?? null);
@@ -528,7 +707,7 @@ export function App() {
         setPatching(false);
       }
     },
-    [strategy, graph, backtest, days, poolAddress, replay],
+    [strategy, graph, backtest, days, poolAddress, replay, check],
   );
 
   const handleSave = async () => {
@@ -540,7 +719,9 @@ export function App() {
       setVersionId(res.strategy.versionId);
       setSaved((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
       setSaveState("saved");
-      if (window.location.pathname === "/draft") navigate(`/strategies/${res.strategy.id}`, true);
+      if (["/draft", "/new", "/strategies/draft", "/strategies/new"].includes(window.location.pathname)) {
+        navigate(`/strategies/${res.strategy.id}`, true);
+      }
     } catch (err) {
       setSaveState("unsaved");
       say(err instanceof Error ? err.message : "Could not save", true);
@@ -551,12 +732,13 @@ export function App() {
     upsertDeployment((await api.undeploy(d.id, true)).deployment);
   };
 
-  const handleDeploy = async () => {
-    if (!strategy || !orb) throw new Error("No paper orb is ready yet");
+  const handleDeploy = async (chosenOrbId?: string) => {
+    const targetOrb = (chosenOrbId ? orbs.find((o) => o.id === chosenOrbId) : null) ?? orb;
+    if (!strategy || !targetOrb) throw new Error("No paper orb is ready yet");
     // Many strategies can run side by side, but one strategy never has two runs at once:
     // deploying it again replaces its current run.
     if (thisDeployment) await stopDeployment(thisDeployment);
-    const staged = await api.deploy({ strategy, ...(savedId ? { strategyId: savedId } : {}), orbId: orb.id, name: strategy.name, review: true });
+    const staged = await api.deploy({ strategy, ...(savedId ? { strategyId: savedId } : {}), orbId: targetOrb.id, name: strategy.name, review: true });
     upsertDeployment(staged.deployment);
     let dep = staged.deployment;
     if (dep.status === "awaiting_approval" && dep.valuesHash) {
@@ -567,12 +749,14 @@ export function App() {
     // A first deploy makes the container; from now on edits and runs land in it.
     if (dep.strategyId !== undefined) {
       setSavedId(dep.strategyId);
-      if (window.location.pathname === "/draft") navigate(`/strategies/${dep.strategyId}`, true);
+      if (["/draft", "/new", "/strategies/draft", "/strategies/new"].includes(window.location.pathname)) {
+        navigate(`/strategies/${dep.strategyId}`, true);
+      }
     }
     if (dep.versionId !== undefined) setVersionId(dep.versionId);
     setSaveState("saved");
     api.strategies().then((r) => setSaved(r.strategies)).catch(() => undefined);
-    say(`${strategyTitle(strategy)} is running on paper. Follow it in Strategies.`);
+    say(`${strategyTitle(strategy)} is running on paper.`, false, { label: "Strategies", onClick: () => navigate(PATH.board) });
   };
 
   const confirmStop = async (d: Deployment) => {
@@ -697,15 +881,15 @@ export function App() {
         style={{ border: "1px solid rgba(255,255,255,0.75)" }}
       >
         {dock.map(({ id, label, Icon, count, alert }) => {
-          const on = view === id;
+          const on = view === id || (id === "board" && view === "composer");
           return (
             <a
               key={id}
-              href={PATH[id as Exclude<View, "composer">]}
+              href={PATH[id as Exclude<AssistantView, "composer">]}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                 e.preventDefault();
-                navigate(PATH[id as Exclude<View, "composer">]);
+                navigate(PATH[id as Exclude<AssistantView, "composer">]);
               }}
               aria-label={label}
               aria-current={on ? "page" : undefined}
@@ -731,7 +915,7 @@ export function App() {
           type="button"
           onClick={newStrategy}
           aria-label="New strategy"
-          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.96]"
+          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,color,transform] duration-150 hover:bg-white active:scale-[0.96]"
         >
           <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
           <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
@@ -742,7 +926,7 @@ export function App() {
 
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
         {/* Top bar: the Agentix mark and the sector */}
-        <header data-focus-skip className="relative z-[2] mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
+        <header data-focus-skip className="relative z-30 mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
           <SectorSelector
             sectors={boot?.sectors ?? []}
             current={boot?.sectors?.find((x) => x.current)}
@@ -782,18 +966,6 @@ export function App() {
           </div>
         )}
 
-        {notice && (
-          <div
-            className="mb-4 flex items-center justify-between gap-3 rounded-[12px] px-3.5 py-2 text-[13px] agx-enter"
-            style={{ background: notice.bad ? "var(--agx-negative-soft)" : "rgba(255,255,255,0.72)", color: notice.bad ? "var(--agx-negative)" : "var(--agx-ink)" }}
-          >
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="rounded p-1 opacity-70 hover:opacity-100">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
         <div
           key={view === "composer" ? `composer:${strategy && graph ? "ready" : "empty"}` : view}
           className={`agx-page ${view === "home" ? "" : "px-1 sm:px-3 lg:px-6"}`}
@@ -810,7 +982,7 @@ export function App() {
             replays={replays}
             loading={!boot}
             onReplay={(name) => setReplayAsk((a) => (a.includes(name) ? a : [...a, name]))}
-            orb={orb}
+            orbs={orbs}
             threads={boot?.threads ?? []}
             journal={journal}
             onBuild={handleBuild}
@@ -822,6 +994,7 @@ export function App() {
 
         {view === "composer" && strategy && graph && (
           <StrategyView
+            key={`${sectorId}:${sessionKey}`}
             strategy={strategy}
             graph={graph}
             backtest={backtest}
@@ -852,6 +1025,7 @@ export function App() {
               setDays(d);
               void replay(strategy, d, poolAddress);
             }}
+            onEnsureReplay={() => void replay(strategy, days, poolAddress, false, false)}
             onReplay={() => void replay(strategy, days, poolAddress, true)}
             onPatch={handlePatch}
             onEdit={applyEdit}
@@ -875,17 +1049,26 @@ export function App() {
 
         {view === "board" && (
           <StrategiesBoard
+            sectorId={sectorId ?? ""}
+            key={sectorId}
             columns={boardColumns}
             loading={!boot}
             replays={replays}
             asking={askingName}
             onOpen={openHome}
-            onAsk={async (c, text) => {
-              if (!c.graph) return say("This strategy can't be opened in the Composer.", true);
-              setAskingName(c.strategy.name);
-              open(c.strategy, c.graph, { ...(c.saved ? { saved: c.saved } : {}), noReplay: true });
-              await handleAsk(text, { strategy: c.strategy, graph: c.graph });
-              setAskingName(null);
+            onChatMission={async (missionId, text) => {
+              try {
+                const res = await api.chatMission(missionId, text);
+                if (sectorIdRef.current !== sectorId) return;
+                setJournal(prev => {
+                  const next = new Map(prev.map(e => [e.seq, e]));
+                  for (const e of [res.entry, res.reply]) next.set(e.seq, e);
+                  return [...next.values()].sort((a, b) => b.seq - a.seq);
+                });
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not send message to mission", true);
+                throw err;
+              }
             }}
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
@@ -948,7 +1131,7 @@ export function App() {
           <JournalPage
             entries={journal}
             strategyOf={(e) => {
-              const dep = e.missionId ? missionDep[e.missionId] : undefined;
+              const dep = e.deploymentId != null ? String(e.deploymentId) : e.missionId ? missionDep[e.missionId] : undefined;
               const d = dep ? deployments.find((x) => String(x.id) === dep) : undefined;
               return d ? strategyTitle(d.strategy ?? d) : undefined;
             }}
@@ -993,19 +1176,30 @@ export function App() {
         </div>
       </main>
 
+      <Toaster />
       <InsightsToast insights={insights} onDismiss={(k) => setDismissed((d) => [...d, k])} />
 
-      {showStart && strategy && graph && (
-        <StartDialog
-          title={strategyTitle(strategy)}
-          graph={graph}
-          venue={venueThread ? `${venueThread.name}${venueThread.simulated ? " · paper trades" : ""}` : orb?.thread ?? "paper"}
-          checkEvery={checkEveryWords(strategy.explore)}
-          running={thisDeployment}
-          onConfirm={handleDeploy}
-          onClose={() => setShowStart(false)}
-        />
-      )}
+      {showStart && strategy && graph && (() => {
+        const neededThread = Object.values(strategy.uses ?? {}).find(
+          (u): u is { orb: string } => Boolean(u && typeof u === "object" && "orb" in u && typeof (u as { orb?: unknown }).orb === "string"),
+        )?.orb;
+        const compatibleOrbs = orbs.filter((o) => o.status === "connected" && (!neededThread || o.thread === neededThread));
+        const activeVenue = boot?.threads.find((t) => t.name === (neededThread ?? orb?.thread)) ?? venueThread;
+        return (
+          <StartDialog
+            title={strategyTitle(strategy)}
+            graph={graph}
+            venue={activeVenue ? `${activeVenue.name}${activeVenue.simulated ? " · paper trades" : ""}` : neededThread ?? orb?.thread ?? "paper"}
+            orbs={compatibleOrbs}
+            defaultOrbId={boot?.defaultOrbId}
+            neededThread={neededThread}
+            checkEvery={checkEveryWords(strategy.explore)}
+            running={thisDeployment}
+            onConfirm={handleDeploy}
+            onClose={() => setShowStart(false)}
+          />
+        );
+      })()}
 
     </div>
   );

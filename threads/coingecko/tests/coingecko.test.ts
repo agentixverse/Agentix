@@ -264,6 +264,8 @@ describe("coingecko core unit tests (mocked fetch)", () => {
     expect(bars.every((b) => b.time + hourMs <= nowMs)).toBe(true);
     expect(bars[0].time).toBe(closedEnd - 4 * hourMs);
     expect(bars[3].time).toBe(closedEnd - hourMs);
+    // GeckoTerminal row[5] is USD volume (400 USD at close 102 -> ~3.92 base units)
+    expect(bars[3].volume).toBeCloseTo(400 / 102, 6);
 
     const toolOutput = {
       items: bars

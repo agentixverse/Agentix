@@ -315,10 +315,10 @@ function seedPaperNetRelease(db: ReturnType<typeof openDatabase>): string {
 }
 
 describe("@agentix/tradespace", () => {
-  test("1. ensureDefaultPaperSector, ensureDefaultOrb, and resetOrb against real 4-file migrations", () => {
+  test("1. ensureDefaultPaperSector, ensureDefaultOrb, and resetOrb against real migrations", () => {
     const db = openDatabase(":memory:");
     const applied = migrate(db);
-    expect(applied.length).toBe(4);
+    expect(applied.length).toBe(5);
     assertChecksMatch(db);
 
     seedPaperNetRelease(db);

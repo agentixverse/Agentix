@@ -180,6 +180,23 @@ describe("@agentix/harness", () => {
           expect(s.rsiEntry).toBe(45);
         },
       },
+      {
+        prompt: "Buy SOL when RSI drops below 30, sell above 70",
+        archetype: "rsi",
+        baseSymbol: "SOL",
+        checkSpec: (s) => {
+          expect(s.rsiEntry).toBe(30);
+          expect(s.rsiExit).toBe(70);
+        },
+      },
+      {
+        prompt: "Buy JUP on pullbacks in an uptrend",
+        archetype: "ema_pullback",
+        baseSymbol: "JUP",
+        checkSpec: (s) => {
+          expect(s.emaPeriod).toBe(50);
+        },
+      },
     ];
 
     for (const tc of cases) {

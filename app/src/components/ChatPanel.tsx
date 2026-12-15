@@ -8,18 +8,26 @@ export type ChatMessage = {
   steps?: string[];
   canUndo?: boolean;
   error?: boolean;
+  source?: string;
 };
 
-const SUGGESTIONS = ["Make it safer", "Trade more often", "Use $500 per trade", "Sell sooner"];
+export function chatHistory(messages: ChatMessage[]) {
+  return messages.filter(m => !m.error).slice(-8).map(m => ({
+    role: m.role === "you" ? "user" as const : "assistant" as const,
+    content: m.text.slice(0, 1500),
+  }));
+}
 
 interface ChatPanelProps {
   messages: ChatMessage[];
   busy: boolean;
   onSend: (text: string) => void;
-  onUndo: () => void;
+  onUndo?: () => void;
+  create?: boolean;
+  suggestions: string[];
 }
 
-export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
+export function ChatPanel({ messages, busy, onSend, onUndo, create, suggestions }: ChatPanelProps) {
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -38,14 +46,14 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="agx-fade-y min-h-0 flex-1 space-y-3 overflow-y-auto py-2 pr-1">
+      <div aria-live="polite" className="agx-fade-y min-h-0 flex-1 space-y-3 overflow-y-auto py-2 pr-1 [overflow-wrap:anywhere]">
         {messages.length === 0 && (
           <div className="pt-1">
             <p className="text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
-              Ask for a change in plain words. Agentix rewrites the rules and replays them.
+              {create ? "Describe the strategy you want to build." : "Ask about these rules or describe a change."}
             </p>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {SUGGESTIONS.map((s) => (
+              {(create ? ["Buy SOL when RSI falls below 30 and sell above 70", "Buy WIF after a 10% dip, $100 per trade"] : suggestions).map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -65,7 +73,8 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
             </div>
           ) : (
             <div key={m.id} className="text-[13px] leading-relaxed" style={{ color: m.error ? "var(--agx-negative)" : "var(--agx-ink)" }}>
-              <p>{m.text}</p>
+              {m.source && <p className="mb-1 text-[11px] font-medium text-[var(--agx-ink-3)]">{m.source}</p>}
+              <p className="whitespace-pre-wrap">{m.text}</p>
               {m.steps && m.steps.length > 0 && (
                 <ul className="mt-1.5 space-y-1">
                   {m.steps.map((s) => (
@@ -90,7 +99,7 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
         )}
         {busy && (
           <div className="flex items-center gap-2 text-[12.5px] text-[var(--agx-ink-2)]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Rewriting the rules and replaying…
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
           </div>
         )}
         <div ref={endRef} />
@@ -107,12 +116,14 @@ export function ChatPanel({ messages, busy, onSend, onUndo }: ChatPanelProps) {
           rows={1}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send(text);
             }
           }}
-          placeholder="Ask for a change…"
+          maxLength={1500}
+          aria-label="Message agent"
+          placeholder={create ? "Describe a strategy…" : "Ask a question or request a change…"}
           className="max-h-28 min-h-[30px] flex-1 resize-none bg-transparent py-1.5 text-[13px] text-[var(--agx-ink)] outline-none placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
         />
         <button

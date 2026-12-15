@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square, X } from "lucide-react";
 import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
@@ -7,6 +7,7 @@ import { PageTitle, Pill, timeAgo, useNow } from "./ui";
 import { LimitsEditor, ORB_LIMITS } from "./Limits";
 import { OrbPerformance } from "./OrbPerformance";
 import { ThreadPanel } from "./ThreadPanel";
+import { oneOf, useUrlState } from "../lib/urlState";
 import type { OrbMissionLike } from "../lib/orbAnalytics";
 import { api } from "../api";
 
@@ -88,8 +89,10 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
       <div className="flex flex-1 flex-col justify-between gap-6 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="truncate text-[17px] tracking-[-0.01em] text-[var(--agx-ink)]">{o.name}</h3>
-            <p className="mt-0.5 truncate text-[12px] text-[var(--agx-ink-3)]">
+            <h3 className="truncate text-[17px] tracking-[-0.01em] text-[var(--agx-ink)]" title={o.name}>
+              {o.name}
+            </h3>
+            <p className="mt-0.5 truncate text-[12px] text-[var(--agx-ink-3)]" title={`${o.thread}${thread ? ` · ${threadWords(thread)}` : ""}`}>
               {o.thread}
               {thread ? ` · ${threadWords(thread)}` : ""}
             </p>
@@ -120,7 +123,9 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
       {first ? (
         <div className="flex items-center gap-2 border-t border-[var(--agx-hairline)] bg-black/[0.025] px-5 py-2.5 text-[12px]">
           <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--agx-ink-3)]" />
-          <span className="truncate text-[var(--agx-ink)]">{strategyTitle(first.strategy ?? first)}</span>
+          <span className="truncate text-[var(--agx-ink)]" title={strategyTitle(first.strategy ?? first)}>
+            {strategyTitle(first.strategy ?? first)}
+          </span>
           {lanes.length > 1 && <span className="shrink-0 text-[var(--agx-ink-3)]">+{lanes.length - 1}</span>}
         </div>
       ) : (
@@ -132,9 +137,9 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
 
 type Tab = "account" | "strategies" | "settings";
 
-function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, onPause, onResume, onStop, onSaveLimits }: Props & { o: PaperOrb; index: number }) {
+function OrbView({ o, index, threads, deployments, kills, onOpenOrb, onReconcile, onOpen, onPause, onResume, onStop, onSaveLimits }: Props & { o: PaperOrb; index: number }) {
   const now = useNow(10_000);
-  const [tab, setTab] = useState<Tab>("account");
+  const [tab, setTab] = useUrlState<Tab>("tab", "account", oneOf(["account", "strategies", "settings"] as const));
   const [checking, setChecking] = useState(false);
   const thread = threads.find((t) => t.name === o.thread);
   const lanes = deployments.filter((d) => d.orbId === o.id);
@@ -178,7 +183,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
             id: m.id,
             mission_state: m.state,
             realized: m.realized_usd ? Number(m.realized_usd.amount) / 1e8 : null,
-            created_at: m.created_at,
+            created_at: m.closed_at ?? m.created_at,
             trading_pair: m.pair ?? null,
             strategy_name: m.strategy_name ?? null,
           })),
@@ -192,11 +197,20 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
 
   return (
     <div className="space-y-5">
-      <PageTitle
-        title={o.name}
-        sub={`Run by the ${o.thread} thread${thread ? ` · ${threadWords(thread)}` : ""}`}
-        right={<span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>}
-      />
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => onOpenOrb(null)}
+          className="-ml-1.5 inline-flex items-center gap-1 rounded-[8px] px-1.5 py-1 text-[12.5px] text-[var(--agx-ink-3)] transition-colors hover:bg-black/[0.045] hover:text-[var(--agx-ink)]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> All orbs
+        </button>
+        <PageTitle
+          title={o.name}
+          sub={`Run by the ${o.thread} thread${thread ? ` · ${threadWords(thread)}` : ""}`}
+          right={<span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>}
+        />
+      </div>
       <header className="agx-tile rounded-[20px]">
         <div className="px-6 py-5">
           <div className="flex flex-wrap items-end justify-between gap-6">
@@ -294,8 +308,14 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
                       </div>
                       <div className="mt-0.5 flex justify-between text-[11.5px] text-[var(--agx-ink-3)]">
                         <span>Bought at {formatPrice(p.entryPrice)}</span>
-                        <span>Now {formatPrice(p.markPrice ?? p.entryPrice)}</span>
+                        <span>Mark {formatPrice(p.markPrice)}</span>
                       </div>
+                      <p className="mt-1.5 flex justify-between text-[12px] text-[var(--agx-ink-3)]">
+                        Open P&L
+                        <span className={p.unrealizedPnlUsd == null ? "" : p.unrealizedPnlUsd < 0 ? "text-[var(--agx-negative)]" : "text-[var(--agx-positive)]"}>
+                          {p.unrealizedPnlUsd == null ? "Unpriced" : formatUsd(p.unrealizedPnlUsd)}
+                        </span>
+                      </p>
                     </li>
                   ))}
                 </ul>
@@ -336,9 +356,11 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
                 return (
                   <li key={d.id} className="agx-tile flex flex-wrap items-center justify-between gap-3 rounded-[14px] px-4 py-3">
                     <button type="button" onClick={() => onOpen(d)} className="min-w-0 text-left">
-                      <span className="block truncate text-[14px] text-[var(--agx-ink)] hover:underline">{strategyTitle(d.strategy ?? d)}</span>
+                      <span className="block truncate text-[14px] text-[var(--agx-ink)] hover:underline" title={strategyTitle(d.strategy ?? d)}>
+                        {strategyTitle(d.strategy ?? d)}
+                      </span>
                       <span className="text-[12px] text-[var(--agx-ink-3)]">
-                        Run #{d.id} · {live ? "running" : d.status.replace(/_/g, " ")} · started {timeAgo(d.createdAt, now)} · {d.fillsCount ?? 0} orders
+                        Deployment #{d.id} · {live ? "running" : d.status.replace(/_/g, " ")} · started {timeAgo(d.createdAt, now)} · {d.fillsCount ?? 0} orders
                       </span>
                     </button>
                     <div className="flex gap-1">

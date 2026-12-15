@@ -20,6 +20,8 @@ import {
   type Rooms,
 } from "@agentix/kernel";
 import {
+  analyzeStrategyPrompt,
+  answerQuestion,
   authorStrategy,
   buildAgentixStrategy,
   explainTrade,
@@ -100,6 +102,9 @@ import {
   listTemplates,
   listTemplateVersions,
   missionsOfSector,
+  missionFigures,
+  missionHeartbeat,
+  queryJournal,
   onAppended,
   pauseDeployment,
   positionOf,
@@ -132,6 +137,7 @@ import {
   type ToolsPort,
   type Trading,
 } from "@agentix/tradespace";
+import { Question, strategyContext, type QuestionInput } from "./assistant";
 import type { Config } from "./infrastructure/config";
 import { assertChecksMatch, migrate, openDatabase } from "./infrastructure/database/connection";
 import { acquireLock } from "./infrastructure/lock";
@@ -140,6 +146,7 @@ import { serveReleasePanel } from "./threads-ui";
 
 export type SseEvent = {
   type: "journal" | "orb" | "deployment" | "kill" | "ping" | "sector";
+  sectorId?: string;
   data: unknown;
 };
 
@@ -357,7 +364,6 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   let sandboxPort: SandboxPort | null = null;
   const orbStatements = new Map<number, Statement>();
   const orbReconciliations = new Map<number, OrbReconciliation>();
-  const orbMarkPrices = new Map<string, number>();
   const lastMismatchSig = new Map<number, string>();
   const sseListeners = new Set<(event: SseEvent) => void>();
 
@@ -414,6 +420,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         // ignore listener failure
       }
     }
+  }
+
+  function emitOrbSse(d: Database, orb: Orb) {
+    if (orb.sector_id !== sectorId) return;
+    emitSse({ type: "orb", sectorId: String(orb.sector_id), data: formatOrb(d, orb) });
+  }
+
+  function emitDeploymentSse(d: Database, depId: number, preformatted?: ReturnType<typeof formatDeployment>) {
+    const row = d.query<{ sector_id: number }, [number]>("SELECT sector_id FROM deployments WHERE id = ?").get(depId);
+    if (!row || row.sector_id !== sectorId) return;
+    emitSse({ type: "deployment", sectorId: String(row.sector_id), data: preformatted ?? formatDeployment(d, depId) });
   }
 
   function requireDb(): Database {
@@ -573,8 +590,45 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return result;
   }
 
+  const ORB_MARK_MAX_AGE_MS = 60_000;
+  const ORB_MARK_SKEW_MS = 5_000;
+
+  function isUsdQuoteAsset(asset: string): boolean {
+    const lower = asset.trim().toLowerCase();
+    return lower === "fiat:usd" || /:usdc?$/i.test(lower);
+  }
+
+  function validQuoteMid(
+    q: { bid?: string | null; ask?: string | null; as_of?: number; closed?: boolean } | null | undefined,
+    now: number,
+    maxAgeMs = ORB_MARK_MAX_AGE_MS,
+  ): number | undefined {
+    if (!q || typeof q.bid !== "string" || typeof q.ask !== "string") return undefined;
+    const bid = Number(q.bid);
+    const ask = Number(q.ask);
+    if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0 || bid > ask) return undefined;
+    if (typeof q.as_of !== "number" || !Number.isFinite(q.as_of)) return undefined;
+    if (q.as_of > now + ORB_MARK_SKEW_MS) return undefined;
+    if (q.closed !== true && now - q.as_of > maxAgeMs) return undefined;
+    return (bid + ask) / 2;
+  }
+
+  function orbFreshMark(orbId: number, baseAsset: string, quoteAsset: string | undefined, now: number): number | undefined {
+    if (!baseAsset) return undefined;
+    if (quoteAsset && baseAsset === quoteAsset) return 1;
+    if ((!quoteAsset || quoteAsset === "fiat:usd") && isUsdQuoteAsset(baseAsset)) return 1;
+    const cached = valuationRef?.lastKnownPriceOf(baseAsset, {
+      orbId,
+      ...(quoteAsset ? { quoteAsset } : {}),
+      maxAgeMs: ORB_MARK_MAX_AGE_MS,
+      now,
+    });
+    return validQuoteMid(cached?.quote, now, ORB_MARK_MAX_AGE_MS);
+  }
+
   function formatOrb(d: Database, orb: Orb) {
     const stmt = orbStatements.get(orb.id);
+    const now = typeof valuationRef?.now === "function" ? valuationRef.now() : Date.now();
     const orbMeta = d
       .query<{ paper: string | null; created_at: number }, [number]>("SELECT paper, created_at FROM orbs WHERE id = ?")
       .get(orb.id);
@@ -588,57 +642,66 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       } catch {}
     }
 
-    const positions = (stmt?.positions ?? []).map((p, idx) => {
+    const positionEntries = (stmt?.positions ?? []).map((p, idx) => {
       const assets = p.assets as [string, string];
       const baseAsset = String(assets[0] ?? "");
+      const quoteAsset = typeof assets[1] === "string" && assets[1] ? assets[1] : undefined;
       const qty = moneyToNumber(p.qty);
       const entryPrice = p.entry_price ? Number(p.entry_price) : undefined;
-      const markKey = `${orb.id}:${JSON.stringify(assets)}`;
-      const cachedMark = orbMarkPrices.get(markKey);
-      const valKnown = valuationRef?.lastKnownPriceOf(baseAsset, { orbId: orb.id });
-      const markPrice = cachedMark ?? (valKnown !== undefined && valKnown !== null ? Number(valKnown) : undefined);
+      const markPrice = orbFreshMark(orb.id, baseAsset, quoteAsset, now);
+      const quoteUsd = !quoteAsset || isUsdQuoteAsset(quoteAsset) ? 1 : orbFreshMark(orb.id, quoteAsset, "fiat:usd", now);
+      const isPerp = p.margin !== undefined || p.leverage !== undefined;
+      const sign = p.side === "short" ? -1 : 1;
       const unrealizedPnlUsd =
         p.unrealized_pnl
-          ? moneyToNumber(p.unrealized_pnl)
-          : markPrice !== undefined && entryPrice !== undefined
-            ? (markPrice - entryPrice) * qty
+          ? quoteUsd !== undefined
+            ? moneyToNumber(p.unrealized_pnl) * quoteUsd
+            : undefined
+          : markPrice !== undefined && entryPrice !== undefined && quoteUsd !== undefined
+            ? (markPrice - entryPrice) * qty * sign * quoteUsd
             : undefined;
       const unrealizedPnlPct =
         markPrice !== undefined && entryPrice !== undefined && entryPrice > 0
-          ? ((markPrice - entryPrice) / entryPrice) * 100
+          ? (((markPrice - entryPrice) * sign) / entryPrice) * 100
           : undefined;
       return {
-        id: p.position_id ?? `pos-${orb.id}-${idx}`,
-        assets,
-        symbol: assetSymbol(baseAsset),
-        side: p.side,
-        qty,
-        entryPrice,
-        markPrice,
-        unrealizedPnlUsd,
-        unrealizedPnlPct,
+        isPerp,
+        unitUsd: markPrice !== undefined && quoteUsd !== undefined ? markPrice * quoteUsd : undefined,
+        position: {
+          id: p.position_id ?? `pos-${orb.id}-${idx}`,
+          assets,
+          symbol: assetSymbol(baseAsset),
+          side: p.side,
+          qty,
+          entryPrice,
+          markPrice,
+          unrealizedPnlUsd,
+          unrealizedPnlPct,
+        },
       };
     });
+    const positions = positionEntries.map((entry) => entry.position);
 
     const priceByAsset = new Map<string, number>();
-    for (const p of positions) {
-      const unit = p.markPrice ?? p.entryPrice;
-      if (unit !== undefined && Number.isFinite(unit)) priceByAsset.set(p.assets[0], unit);
+    for (const entry of positionEntries) {
+      if (entry.unitUsd !== undefined && Number.isFinite(entry.unitUsd)) {
+        priceByAsset.set(entry.position.assets[0], entry.unitUsd);
+      }
     }
 
     const balances = stmt
       ? stmt.balances.map((b) => {
           const total = moneyToNumber({ amount: b.amount, decimals: b.decimals });
           const sym = assetSymbol(b.asset);
-          const isUsd = sym === "USDC" || sym === "USD";
-          const unitPrice = priceByAsset.get(b.asset);
+          const isUsd = isUsdQuoteAsset(b.asset) || sym === "USDC" || sym === "USD";
+          const unitPrice = isUsd ? 1 : (priceByAsset.get(b.asset) ?? orbFreshMark(orb.id, b.asset, undefined, now));
           return {
             asset: b.asset,
             symbol: sym,
             free: total,
             locked: 0,
             total,
-            usdValue: isUsd ? total : unitPrice !== undefined ? total * unitPrice : undefined,
+            usdValue: isUsd ? total : total === 0 ? 0 : unitPrice !== undefined ? total * unitPrice : undefined,
           };
         })
       : [
@@ -653,7 +716,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         ];
 
     const cashUsdc = balances
-      .filter((b) => b.symbol === "USDC" || b.symbol === "USD")
+      .filter((b) => isUsdQuoteAsset(b.asset) || b.symbol === "USDC" || b.symbol === "USD")
       .reduce((acc, b) => acc + b.total, 0);
 
     const openOrders = (stmt?.open_orders ?? []).map((o) => {
@@ -675,9 +738,41 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       (o) => o.type === "stop_loss" || o.type === "stop" || o.type === "stop_loss_limit" || o.triggerPrice !== undefined,
     );
 
-    const equityUsd =
-      cashUsdc +
-      positions.reduce((acc, p) => acc + p.qty * (p.markPrice ?? p.entryPrice ?? 0), 0);
+    let equityUsd: number | undefined;
+    if (!stmt) {
+      equityUsd = startingUsdc;
+    } else {
+      let sum = 0;
+      let missingPrice = false;
+      const balanceAssets = new Set<string>();
+      for (const b of balances) {
+        balanceAssets.add(b.asset);
+        if (b.total === 0) continue;
+        if (b.usdValue === undefined || !Number.isFinite(b.usdValue)) {
+          missingPrice = true;
+          break;
+        }
+        sum += b.usdValue;
+      }
+      if (!missingPrice) {
+        for (const entry of positionEntries) {
+          if (entry.isPerp) {
+            if (entry.position.unrealizedPnlUsd === undefined || !Number.isFinite(entry.position.unrealizedPnlUsd)) {
+              missingPrice = true;
+              break;
+            }
+            sum += entry.position.unrealizedPnlUsd;
+          } else if (entry.position.qty !== 0 && !balanceAssets.has(entry.position.assets[0])) {
+            if (entry.unitUsd === undefined || !Number.isFinite(entry.unitUsd)) {
+              missingPrice = true;
+              break;
+            }
+            sum += entry.position.qty * entry.unitUsd;
+          }
+        }
+      }
+      equityUsd = missingPrice ? undefined : sum;
+    }
 
     // Open manual missions held on this orb (for exact orb+mission sell selection in UI)
     const manualPositions: { missionId: number; assets: string[]; qty: number; entryPrice?: number }[] = [];
@@ -733,42 +828,68 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       const stmt = await sb.statementOf(orbId, null);
       orbStatements.set(orbId, stmt);
       const orb = getOrb(d, orbId);
-      // Opportunistically refresh mark prices for open spot positions
-      if (stmt.positions?.length && orb.instance_id) {
-        const instRow = d
-          .query<{ id: number; release_hash: string; thread: string }, [number]>(
-            "SELECT id, release_hash, thread FROM instances WHERE id = ?",
-          )
-          .get(orb.instance_id);
-        if (instRow) {
-          const scope = {
-            kind: "instance" as const,
-            instance_id: instRow.id,
-            release_hash: instRow.release_hash,
-            thread: instRow.thread,
-            orb_id: orb.id,
-            sector_id: orb.sector_id,
-          };
-          await Promise.allSettled(
-            stmt.positions.map(async (p) => {
-              try {
-                const q = (await sb.ask(scope, "quote", { assets: p.assets }, { timeoutMs: 8_000 })) as {
-                  bid?: string;
-                  ask?: string;
-                };
-                const bid = q?.bid ? Number(q.bid) : NaN;
-                const ask = q?.ask ? Number(q.ask) : NaN;
-                const mid = Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : Number.isFinite(bid) ? bid : ask;
-                if (Number.isFinite(mid) && mid > 0) {
-                  orbMarkPrices.set(`${orbId}:${JSON.stringify(p.assets)}`, mid);
-                }
-              } catch {}
-            }),
-          );
+      // Opportunistically refresh mark prices for open positions and non-zero non-USD balances
+      if (orb.instance_id) {
+        const pairsToQuote = new Map<string, [string, string]>();
+        const defaultQuote =
+          stmt.balances.find((b) => isUsdQuoteAsset(b.asset))?.asset ??
+          (orb.network === "paper-net" ? "paper:usdc" : "spl:usdc");
+        for (const p of stmt.positions ?? []) {
+          const base = typeof p.assets?.[0] === "string" ? p.assets[0] : "";
+          const quote = typeof p.assets?.[1] === "string" ? p.assets[1] : defaultQuote;
+          if (base && quote && !isUsdQuoteAsset(base)) {
+            pairsToQuote.set(`${base}\0${quote}`, [base, quote]);
+          }
+          if (quote && !isUsdQuoteAsset(quote)) {
+            pairsToQuote.set(`${quote}\0fiat:usd`, [quote, "fiat:usd"]);
+          }
+        }
+        for (const b of stmt.balances ?? []) {
+          if (BigInt(b.amount) === 0n || isUsdQuoteAsset(b.asset)) continue;
+          const alreadyCovered = [...pairsToQuote.values()].some(([base]) => base === b.asset);
+          if (!alreadyCovered) pairsToQuote.set(`${b.asset}\0${defaultQuote}`, [b.asset, defaultQuote]);
+        }
+        if (pairsToQuote.size > 0) {
+          const instRow = d
+            .query<{ id: number; release_hash: string; thread: string }, [number]>(
+              "SELECT id, release_hash, thread FROM instances WHERE id = ?",
+            )
+            .get(orb.instance_id);
+          if (instRow) {
+            const scope = {
+              kind: "instance" as const,
+              instance_id: instRow.id,
+              release_hash: instRow.release_hash,
+              thread: instRow.thread,
+              orb_id: orb.id,
+              sector_id: orb.sector_id,
+            };
+            await Promise.allSettled(
+              [...pairsToQuote.values()].map(async ([baseAsset, quoteAsset]) => {
+                try {
+                  const q = (await sb.ask(scope, "quote", { assets: [baseAsset, quoteAsset] }, { timeoutMs: 8_000 })) as {
+                    bid?: string | null;
+                    ask?: string | null;
+                    as_of?: number;
+                    closed?: boolean;
+                  };
+                  const now = typeof valuationRef?.now === "function" ? valuationRef.now() : Date.now();
+                  if (validQuoteMid(q, now, ORB_MARK_MAX_AGE_MS) !== undefined && typeof q.bid === "string" && typeof q.ask === "string" && typeof q.as_of === "number") {
+                    valuationRef?.recordLastPrice(
+                      baseAsset,
+                      { bid: q.bid, ask: q.ask, as_of: q.as_of, ...(q.closed === true ? { closed: true } : {}) },
+                      instRow.thread,
+                      { orbId, quoteAsset, seenAt: now },
+                    );
+                  }
+                } catch {}
+              }),
+            );
+          }
         }
       }
       reconcileOrbStatement(d, orbId, stmt);
-      emitSse({ type: "orb", data: formatOrb(d, orb) });
+      emitOrbSse(d, orb);
       return stmt;
     } catch (err) {
       orbReconciliations.set(orbId, {
@@ -777,7 +898,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         differences: [err instanceof Error ? err.message : String(err)],
       });
       try {
-        emitSse({ type: "orb", data: formatOrb(d, getOrb(d, orbId)) });
+        emitOrbSse(d, getOrb(d, orbId));
       } catch {}
       return null;
     }
@@ -865,21 +986,45 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       const price = content.price ? `@ $${content.price}` : "";
       summary = `${side || "ORDER"} filled ${price}`.trim();
     } else if (e.type === "order.refused" || e.type === "blocked") {
-      summary = `Door refused: ${String(content.reason ?? content.step ?? "policy")}`;
+      summary = `Order blocked: ${String(content.reason ?? content.step ?? "policy")}`;
     } else if (e.type === "kill") {
       summary = `Kill switch (${String(content.level ?? "reduce")}): ${String(content.why ?? content.reason ?? "")}`;
     } else if (e.type === "kill.lifted") {
       summary = `Kill switch lifted`;
+    } else if (e.type === "policy.changed") {
+      summary = `Trading limits updated`;
     } else if (e.type === "reconcile.baseline") {
-      summary = `Ledger opening baseline anchored for Orb #${String(content.orb_id ?? "?")}`;
+      summary = `Opening balance recorded for Orb #${String(content.orb_id ?? "?")}`;
     } else if (e.type === "reconcile.unexplained") {
-      summary = `Ledger mismatch on ${String(content.asset ?? "asset")} (Orb #${String(content.orb_id ?? "?")})`;
+      summary = `Balance mismatch on ${String(content.asset ?? "asset")} (Orb #${String(content.orb_id ?? "?")})`;
     } else if (e.type === "mission.started") {
       summary = `Mission #${e.mission_id ?? "?"} started`;
+    } else if (e.type === "mission.live") {
+      summary = `Mission #${e.mission_id ?? "?"} entered a position`;
+    } else if (e.type === "mission.closing") {
+      summary = `Mission #${e.mission_id ?? "?"} closing position`;
     } else if (e.type === "mission.closed") {
-      summary = `Mission #${e.mission_id ?? "?"} closed`;
+      const by = String(content.by ?? "");
+      summary =
+        by === "host"
+          ? `Mission #${e.mission_id ?? "?"} closed on host restart`
+          : by === "user" || by === "kill"
+            ? `Mission #${e.mission_id ?? "?"} stopped`
+            : `Mission #${e.mission_id ?? "?"} closed`;
+    } else if (e.type === "chat") {
+      const text = typeof content.text === "string" ? content.text.trim() : "";
+      summary = text ? (text.length > 140 ? `${text.slice(0, 139)}…` : text) : "Strategy directions";
+    } else if (e.type === "tool.answered") {
+      const tool = String(content.tool ?? "tool");
+      summary = `Tool ${tool} answered`;
     } else if (e.type === "block.moved") {
-      summary = `Composer block ${String(content.id ?? content.block ?? "")}: ${String(content.from ?? "")} → ${String(content.to ?? "")}`;
+      const block = String(content.id ?? content.block ?? "step").replace(/[_-]+/g, " ");
+      const to = String(content.to ?? "");
+      if (to === "listening") summary = `Watching ${block}`;
+      else if (to === "done") summary = `Finished ${block}`;
+      else if (to === "failed") summary = `Step ${block} failed`;
+      else if (to === "waiting") summary = `Waiting on ${block}`;
+      else summary = `Step ${block}: ${String(content.from ?? "")} → ${to}`;
     }
     return {
       seq: e.seq,
@@ -889,6 +1034,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       by: e.by.id ?? e.by.kind,
       at: e.at,
       ...(e.mission_id !== null ? { missionId: String(e.mission_id) } : {}),
+      deploymentId: e.deployment_id ?? undefined,
+      isDirections: e.cause?.endsWith(":directions") || undefined,
       summary,
       detail: content,
     };
@@ -1241,7 +1388,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       log,
       onStatusChange: (depId) => {
         try {
-          if (db) emitSse({ type: "deployment", data: formatDeployment(db, depId) });
+          if (db) emitDeploymentSse(db, depId);
         } catch {}
       },
     });
@@ -1255,6 +1402,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         if (entry.type === "agent.read") continue;
         emitSse({
           type: "journal",
+          sectorId: String(sectorId),
           data: formatJournalEntry(entry),
         });
         if (entry.type === "kill" || entry.type === "kill.lifted") {
@@ -1265,11 +1413,13 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
             const kill = currentKills.find((k) => k.id === id);
             emitSse({
               type: "kill",
+              sectorId: String(sectorId),
               data: { action: "raised", id, ...(kill ? { kill } : {}), kills: currentKills },
             });
           } else {
             emitSse({
               type: "kill",
+              sectorId: String(sectorId),
               data: { action: "lifted", id, kills: currentKills },
             });
           }
@@ -1300,12 +1450,28 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       if (stmt && Array.isArray(stmt.balances)) {
         orbStatements.set(orbRow.id, stmt);
         reconcileOrbStatement(d, orbRow.id, stmt);
-        emitSse({ type: "orb", data: formatOrb(d, getOrb(d, orbRow.id)) });
+        emitOrbSse(d, getOrb(d, orbRow.id));
       }
     });
 
     // 4-5. Install threads into the sector, make sure it has a paper orb, and connect its orbs
     await enterSector(sectorId, sbPort);
+
+    // Keep connected orbs in other sectors with active deployments running across restarts
+    const otherActiveOrbs = d
+      .query<{ id: number }, [number]>(
+        `SELECT DISTINCT o.id
+           FROM orbs o
+           JOIN deployment_bindings b ON b.instance_id = o.instance_id
+           JOIN deployments dep ON dep.id = b.deployment_id
+          WHERE o.sector_id != ?
+            AND o.state = 'connected'
+            AND dep.state IN ('fitting', 'deployed', 'paused', 'winding_down')`,
+      )
+      .all(sectorId);
+    for (const row of otherActiveOrbs) {
+      await refreshOrbStatement(row.id);
+    }
 
     await tr.recover();
     tr.startSweep(5_000);
@@ -1378,11 +1544,13 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     }
 
     // Ensure a default Paper Orb (coingecko, $10,000 paper USDC) and connect its workerd paper venue
+    const secRow = d.query<{ name: string }, [number]>("SELECT name FROM sectors WHERE id = ?").get(sectorId);
+    const defaultOrbName = sectorId === 1 ? "Solana Paper Orb" : `${secRow?.name?.trim() || `Sector ${sectorId}`} Paper Orb`;
     const defaultThread = sandboxInstalledRelease(d, "coingecko") ? "coingecko" : "paper-net";
     const usdcAsset = defaultThread === "coingecko" ? "spl:usdc" : "paper:usdc";
     const startingAmount = String(scaled(config.defaultStartingUsdc, 6));
     const { orb: defOrb } = ensureDefaultOrb(d, sectorId, {
-      name: "Solana Paper Orb",
+      name: defaultOrbName,
       thread: defaultThread,
       startingUsdc: Number(config.defaultStartingUsdc),
       starting: [{ asset: usdcAsset, amount: startingAmount, decimals: 6 }],
@@ -1476,13 +1644,16 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     const list = listSavedStrategies();
     const entry = list.find((s) => s.id === id);
     if (!entry) throw new Refusal(404, `no strategy ${id}`);
-    const versions = listTemplateVersions(d, id).flatMap((v) => {
+    const rawVersions = listTemplateVersions(d, id);
+    const total = rawVersions.length;
+    const versions = rawVersions.flatMap((v, idx) => {
       if (!v.file) return [];
       try {
         const strategy = JSON.parse(v.file) as AgentixStrategyFile;
         return [
           {
             versionId: v.id,
+            versionNumber: total - idx,
             hash: v.hash,
             createdAt: v.created_at,
             strategy,
@@ -1624,14 +1795,20 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     poolQuery?: string;
   }) {
     const d = requireDb();
+    if (!input.previousStrategy && !input.poolQuery?.trim() && !analyzeStrategyPrompt(input.prompt).canCompile) {
+      throw new Refusal(
+        400,
+        "Describe the market and entry rule you want (for example, 'Buy SOL on 1h when RSI falls below 30 with an 8% stop'), or open a blank draft to discuss it with the Agent.",
+      );
+    }
     const days = ([7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30) as 7 | 30 | 90;
     const explicitQuery = input.poolQuery?.trim() || extractQueryFromPrompt(input.prompt);
     const prevBase = input.previousStrategy ? parseStrategyPairAndInterval(input.previousStrategy).baseSymbol : null;
-    const queryToResolve = explicitQuery || prevBase || "BONK";
+    const queryToResolve = explicitQuery || prevBase || "SOL";
 
     let pool: PoolResolution | null = null;
     let resolvedHint: ResolvedPoolHint | undefined;
-    try {
+    if (!input.previousStrategy || (explicitQuery && explicitQuery !== prevBase)) try {
       pool = await resolvePoolViaWorkerd(queryToResolve, days);
       resolvedHint = {
         baseSymbol: pool.symbol,
@@ -1680,6 +1857,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       summary: result.summary,
       steps: result.steps,
       assistant: result.assistant,
+      edit: result.edit,
     };
   }
 
@@ -1728,6 +1906,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   /** Which saved replay an ask matches: the rules and every setting that changes the answer, normalized as the replay does. */
   function replayKey(input: StudioReplayInput): string {
     return canonicalHash({
+      sectorId,
       strategy: input.strategy,
       days: [7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30,
       capitalUsdc: Math.max(100, Number(input.capitalUsdc ?? 10_000)),
@@ -2066,8 +2245,18 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     review?: boolean;
   }) {
     const d = requireDb();
-    const targetOrbId = input.orbId ? Number(input.orbId) : defaultOrbId;
+    const orbThreadReq = Object.values(input.strategy.uses ?? {}).find(
+      (u): u is { orb: string } => Boolean(u && typeof u === "object" && "orb" in u && typeof (u as { orb?: unknown }).orb === "string"),
+    )?.orb;
+    let targetOrbId = input.orbId ? Number(input.orbId) : defaultOrbId;
+    if (!input.orbId && orbThreadReq) {
+      const connected = listOrbs(d, sectorId).filter((o) => o.state === "connected");
+      const currentDefault = connected.find((o) => o.id === defaultOrbId && o.threads[0]?.name === orbThreadReq);
+      const matching = currentDefault ?? connected.find((o) => o.threads[0]?.name === orbThreadReq);
+      if (matching) targetOrbId = matching.id;
+    }
     const orb = getOrb(d, targetOrbId);
+    if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orb.id} in this sector`);
     if (orb.state !== "connected") throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
 
     const check = checkStrategyFile(d, input.strategy);
@@ -2114,7 +2303,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     if (input.review === true) {
       const stagedDep = formatDeployment(d, awaiting.id);
       const formattedOrb = formatOrb(d, getOrb(d, orb.id));
-      emitSse({ type: "deployment", data: stagedDep });
+      emitDeploymentSse(d, awaiting.id, stagedDep);
       return { deployment: stagedDep, orb: formattedOrb };
     }
 
@@ -2127,13 +2316,13 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         pauseDeployment(d, approved.id);
       } catch {}
       const failedDep = formatDeployment(d, approved.id);
-      emitSse({ type: "deployment", data: failedDep });
+      emitDeploymentSse(d, approved.id, failedDep);
       throw new Refusal(503, `Composer worker failed to start: ${rt.error ?? "unknown error"}`);
     }
 
     const formattedDep = formatDeployment(d, approved.id);
     const formattedOrb = formatOrb(d, getOrb(d, orb.id));
-    emitSse({ type: "deployment", data: formattedDep });
+    emitDeploymentSse(d, approved.id, formattedDep);
     return { deployment: formattedDep, orb: formattedOrb };
   }
 
@@ -2150,11 +2339,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         pauseDeployment(d, id);
       } catch {}
       const failedDep = formatDeployment(d, id);
-      emitSse({ type: "deployment", data: failedDep });
+      emitDeploymentSse(d, id, failedDep);
       throw new Refusal(503, `Composer worker failed to start: ${rt.error ?? "unknown error"}`);
     }
     const dep = formatDeployment(d, id);
-    emitSse({ type: "deployment", data: dep });
+    emitDeploymentSse(d, id, dep);
     return { deployment: dep };
   }
 
@@ -2163,7 +2352,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     pauseDeployment(d, id);
     await runComposerTick();
     const dep = formatDeployment(d, id);
-    emitSse({ type: "deployment", data: dep });
+    emitDeploymentSse(d, id, dep);
     return { deployment: dep };
   }
 
@@ -2177,11 +2366,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         pauseDeployment(d, id);
       } catch {}
       const failedDep = formatDeployment(d, id);
-      emitSse({ type: "deployment", data: failedDep });
+      emitDeploymentSse(d, id, failedDep);
       throw new Refusal(503, `Composer worker failed to resume: ${rt.error ?? "unknown error"}`);
     }
     const dep = formatDeployment(d, id);
-    emitSse({ type: "deployment", data: dep });
+    emitDeploymentSse(d, id, dep);
     return { deployment: dep };
   }
 
@@ -2190,7 +2379,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     undeployDeployment(d, id, close);
     await runComposerTick();
     const dep = formatDeployment(d, id);
-    emitSse({ type: "deployment", data: dep });
+    emitDeploymentSse(d, id, dep);
     return { deployment: dep };
   }
 
@@ -2236,9 +2425,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
     await connectOrb(d, newOrb.id, sandboxPort);
     await refreshOrbStatement(newOrb.id);
-    defaultOrbId = newOrb.id;
+    if (!input.fresh || !current) {
+      defaultOrbId = newOrb.id;
+    }
     const formatted = formatOrb(d, getOrb(d, newOrb.id));
-    emitSse({ type: "orb", data: formatted });
+    emitOrbSse(d, getOrb(d, newOrb.id));
     return { orb: formatted };
   }
 
@@ -2311,6 +2502,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     }
 
     const orb = getOrb(d, orbId);
+    if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orb.id} in this sector`);
     if (orb.state !== "connected") throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
     const threadName = orb.threads[0]?.name ?? orb.network;
 
@@ -2591,7 +2783,25 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   }
 
   /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
+  async function boardResults() {
+    const d = requireDb();
+    const scope = String(sectorId);
+    const byMission = new Map(d.query<{ id: number; deployment_id: number }, [number]>(
+      "SELECT id, deployment_id FROM missions WHERE sector_id = ? AND deployment_id IS NOT NULL"
+    ).all(sectorId).map(m => [m.id, m.deployment_id]));
+    const rows = await valuedMissions();
+    assertSector(scope);
+    return { sectorId: scope, missions: rows.filter(m => byMission.has(m.id)).map(m => ({
+      id: String(m.id), deploymentId: String(byMission.get(m.id)), state: m.state,
+      realizedUsd: m.realized_usd ? moneyToNumber(m.realized_usd) : undefined,
+      unrealizedUsd: m.unrealized_usd ? moneyToNumber(m.unrealized_usd) : undefined,
+      hasFills: m.has_fills,
+    })) };
+  }
+
   async function orbMissions(orbId: number) {
+    const orb = getOrb(requireDb(), orbId);
+    if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orbId} in this sector`);
     return { missions: (await valuedMissions()).filter((m) => m.orb_ids.includes(orbId)) };
   }
 
@@ -2605,6 +2815,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       .filter((dep) => templateOfVersion(d, dep.version_id) === strategyId)
       .sort((a, b) => b.id - a.id);
     if (!deps.length) return { runs: [] };
+    const versionRows = d
+      .query<{ id: number }, [number]>("SELECT id FROM template_versions WHERE template_id = ? ORDER BY id ASC")
+      .all(strategyId);
+    const versionNoOf = new Map(versionRows.map((r, i) => [r.id, i + 1] as const));
+    const latestVersionNumber = versionRows.length || undefined;
     const ofDep = new Map(
       d
         .query<{ id: number; deployment_id: number | null }, [number]>("SELECT id, deployment_id FROM missions WHERE sector_id = ?")
@@ -2615,11 +2830,22 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return {
       runs: deps.map((dep) => {
         const f = formatDeployment(d, dep.id);
+        const versionNumber = dep.version_id !== null ? versionNoOf.get(dep.version_id) : undefined;
         return {
-          deployment: { id: f.id, status: f.status, createdAt: f.createdAt, versionId: f.versionId, fillsCount: f.fillsCount, orbId: f.orbId },
+          deployment: {
+            id: f.id,
+            status: f.status,
+            createdAt: f.createdAt,
+            versionId: f.versionId,
+            ...(versionNumber !== undefined ? { versionNumber } : {}),
+            ...(latestVersionNumber !== undefined ? { latestVersionNumber } : {}),
+            ...(f.lastEvalAt !== undefined ? { lastEvalAt: f.lastEvalAt } : {}),
+            fillsCount: f.fillsCount,
+            orbId: f.orbId,
+          },
           missions: missions
             .filter((m) => ofDep.get(m.id) === dep.id)
-            .map((m) => ({ id: m.id, state: m.state, created_at: m.created_at, realized_usd: m.realized_usd, unrealized_usd: m.unrealized_usd, by: m.by })),
+            .map((m) => ({ id: m.id, state: m.state, created_at: m.created_at, hasFills: m.has_fills, realized_usd: m.realized_usd, unrealized_usd: m.unrealized_usd, by: m.by })),
         };
       }),
     };
@@ -2650,6 +2876,139 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { lifted: true };
   }
 
+  function assertSector(expected: string) {
+    if (String(sectorId) !== expected) throw new Refusal(409, "The sector changed. Reopen the page and try again.");
+  }
+
+  async function missionDetail(missionId: number) {
+    const d = requireDb();
+    const m = getMission(d, missionId);
+    if (!m || m.sector_id !== sectorId) throw new Refusal(404, "Mission not found in this sector.");
+    const scope = String(m.sector_id);
+    const row = d.query<{ created_at: number }, [number]>("SELECT created_at FROM missions WHERE id = ?").get(m.id)!;
+    const dep = m.deployment_id === null ? undefined : formatDeployment(d, m.deployment_id);
+    const entry = tradesOf(d, m.id)[0];
+    const assets = entry ? tradeOf(entry).ticket.assets.map(String) : undefined;
+    const heartbeat = missionHeartbeat(d, { ...m, assets });
+    const orbId = entry?.orb_id ?? (dep ? Number(dep.orbId) : undefined);
+    const orb = orbId ? getOrb(d, orbId) : undefined;
+    if (orb && orb.sector_id !== m.sector_id) throw new Refusal(404, "Mission account not found.");
+    const base = assets?.[0];
+    const fill = entry && fillsOf(d, entry.id)[0];
+    const stop = m.state !== "closed" && base ? activeStop(d, m, base, orbId) : undefined;
+    const stopTrigger = stop && stopTriggerOf(tradeOf(stop).ticket);
+    const figures = await missionFigures(d, m, valuationRef);
+    assertSector(scope);
+    const entries = queryJournal(d, { sector_id: m.sector_id, mission_id: m.id, limit: 200 }).entries.reverse();
+    const closed = m.state === "closed" ? d.query<{ at: number; by: string }, [number]>(
+      "SELECT at, json_extract(content, '$.by') AS 'by' FROM journal WHERE mission_id = ? AND type = 'mission.closed' LIMIT 1"
+    ).get(m.id) : undefined;
+    const mark = orb && base && !closed ? formatOrb(d, orb).statement.positions.find(p => p.assets[0] === base)?.markPrice : undefined;
+    const lastExit = closed ? entries.findLast(e => e.type === "fill")?.content as { price?: string } | undefined : undefined;
+    const entryFills = entry ? fillsOf(d, entry.id) : [];
+    const qty = fill && base ? (closed
+      ? entryFills.reduce((sum, f) => sum + moneyToNumber(f.qty), 0)
+      : moneyToNumber({amount: String(positionOf(d, m.id, base, orbId)), decimals: fill.qty.decimals})) : undefined;
+    return {
+      id: m.id, state: m.state, sectorId: scope, createdAt: row.created_at,
+      deploymentId: m.deployment_id ?? undefined, strategyId: dep?.strategyId, deploymentStatus: dep?.status,
+      strategyName: dep?.strategy?.tree.title ?? heartbeat.strategy_name ?? dep?.strategyName,
+      orbName: orb?.name, pair: heartbeat.pair ?? undefined, interval: heartbeat.interval ?? undefined,
+      closedAt: closed?.at, closedBy: closed?.by,
+      lastCheckedAt: closed ? undefined : heartbeat.last_checked_at ?? undefined,
+      nextCheckAt: dep?.status === "live" ? heartbeat.next_check_at ?? undefined : undefined,
+      waitingOn: heartbeat.waiting_on ?? undefined, steps: heartbeat.steps, hasFills: Boolean(fill),
+      realizedUsd: figures.realized_usd ? moneyToNumber(figures.realized_usd) : undefined,
+      unrealizedUsd: figures.unrealized_usd ? moneyToNumber(figures.unrealized_usd) : undefined,
+      feesUsd: figures.fees_usd ? moneyToNumber(figures.fees_usd) : undefined,
+      entryPrice: figures.avg_entry ? Number(figures.avg_entry) : undefined,
+      markPrice: lastExit?.price ? Number(lastExit.price) : mark, qty, stopPrice: stopTrigger ? Number(stopTrigger) : undefined,
+      entries: entries.map(formatJournalEntry), assistantConfigured: Boolean(harnessModelConfig),
+    };
+  }
+
+  // A question has no write tools. The only persistent records are the two
+  // conversation turns, saved together after the answer is ready.
+  const pendingQuestions = new Set<number>();
+  async function chatMission(missionId: number, text: string) {
+    const clean = typeof text === "string" ? text.trim() : "";
+    if (!clean || clean.length > 1500) throw new Refusal(400, "Enter a question of up to 1,500 characters.");
+    if (pendingQuestions.has(missionId)) throw new Refusal(409, "A reply is already on its way.");
+    pendingQuestions.add(missionId);
+    try {
+      const d = requireDb();
+      const { entries, ...mission } = await missionDetail(missionId);
+      assertSector(mission.sectorId);
+      const dep = mission.deploymentId ? formatDeployment(d, mission.deploymentId) : undefined;
+      const { sector, kills } = bootstrap();
+      const history = entries.filter(e => e.type === "chat" && !e.isDirections).slice(-8).map(e => ({
+        role: e.by_kind === "user" ? "user" as const : "assistant" as const,
+        content: String(e.detail.text ?? ""),
+      }));
+      const result = await answerQuestion({
+        prompt: clean, history, modelConfig: harnessModelConfig,
+        context: {
+          view: "Mission", sector, mission, kills,
+          strategy: dep?.strategy ? strategyContext(dep.strategy, mission.waitingOn?.id) : undefined,
+          recentActivity: entries.filter(e => e.type !== "chat").slice(-12).map(e => ({ at: e.at, event: e.summary })),
+        },
+      });
+      assertSector(mission.sectorId);
+      const common = { sector_id: Number(mission.sectorId), mission_id: mission.id, deployment_id: mission.deploymentId, type: "chat" as const };
+      return d.transaction(() => {
+        const seq = append(d, { ...common, by: { kind: "user" }, content: { text: clean } });
+        append(d, { ...common, by: { kind: "scout", id: result.assistant ? "Scout" : "Offline summary" }, cause: String(seq), content: { text: result.text } });
+        const [entry, reply] = readJournal(d, common.sector_id, seq - 1, 2).map(formatJournalEntry);
+        return { ok: true, entry, reply, assistant: result.assistant };
+      }).immediate();
+    } finally {
+      pendingQuestions.delete(missionId);
+    }
+  }
+
+  async function askAssistant(input: QuestionInput) {
+    const q = Question.safeParse(input);
+    if (!q.success) throw new Refusal(400, "Check the current view and enter a question of up to 1,500 characters.");
+    const { sectorId: expected, prompt, view, tab, panel, selectedStep, orbId, strategyId, history, draft, backtest } = q.data;
+    assertSector(expected);
+    const boot = bootstrap();
+    const orbs = boot.orbs.filter(o => !orbId || o.id === orbId);
+    if (orbId && !orbs.length) throw new Refusal(404, "Account not found in this sector.");
+    const saved = strategyId ? boot.strategies.find(s => s.id === strategyId) : undefined;
+    if (strategyId && !saved) throw new Refusal(404, "Strategy no longer exists.");
+    const file = draft ?? saved?.strategy;
+    const deployments = boot.deployments.filter(d => (!orbId || d.orbId === orbId) && (!strategyId || d.strategyId === strategyId));
+    const context = {
+      view: ({ home: "Home", board: "Strategies", composer: "Strategy editor", orbs: "Orbs", journal: "Journal", guards: "Guardrails", threads: "Threads" })[view],
+      tab, panel, sector: boot.sector, kills: boot.kills,
+      strategy: file ? strategyContext(file, selectedStep) : undefined,
+      backtest: view === "composer" ? backtest : undefined,
+      orbs: orbs.map(o => ({
+        name: o.name, thread: o.thread, status: o.status, startingUsdc: o.startingUsdc, equityUsd: o.statement.equityUsd,
+        cashUsdc: o.statement.cashUsdc, positions: o.statement.positions, limits: o.policy, reconciliation: o.reconciliation.status,
+      })),
+      deployments: deployments.slice(0, 12).map(d => ({
+        id: d.id, strategy: d.strategyName, status: d.status, fills: d.fillsCount, lastCheck: d.lastEvalAt,
+      })),
+      threads: boot.threads.map(t => ({
+        name: t.name, kind: t.kind, network: t.network, simulated: t.simulated, offline: t.offline,
+      })),
+      capabilities: {
+        mode: "Paper-only (simulated fills against real Solana DEX prices via coingecko, or offline simulated prices via paper-net).",
+        markets: "coingecko trades Solana SPL pools (SOL, BONK, WIF, JUP, RAY vs USDC, plus other liquid Solana SPL pools like wrapped ETH if resolved; no Ethereum mainnet venue). Spot orders: market, limit, stop_loss. Bars: 5m, 15m, 1h, 4h, 1d (up to 90d replay).",
+        schedule: "Recurring passes work natively via explore: { every: '<N><s|m|h|d|w>' } (e.g. { every: '2d' } for every other day) or 'once', plus wait steps on bars/clock rooms.",
+        authoring: "One-shot prompt builder drafts RSI, EMA pullback, MA crossover, or dip strategies. Custom recurring schedules (like DCA every 2 days) are set up in the Strategy editor tree/JSON.",
+        setup: "1) Use your sector's connected paper Orb (or create one in Orbs). 2) Setup -> Uses: bind main to your orb (add indicators only for TA). 3) Setup -> Inputs: pair, order_usd, stop/exit inputs. 4) Setup -> Rooms: bars or clock room if waiting on time/candles. 5) Add steps (main.trade buy + stop_loss/exit) and set explore.every in JSON. 6) Optional limits in Guardrails or Orbs -> Settings, then Backtest and Deploy to paper.",
+      },
+      ...(view === "board" || view === "home" ? { savedStrategies: boot.strategies.map(s => s.name) } : {}),
+      recentActivity: formatJournalEntries(requireDb(), 40).filter(e => e.type !== "chat" && (!strategyId || deployments.some(d => d.id === String(e.deploymentId))))
+        .slice(0, 10).map(e => ({ at: e.at, event: e.summary, missionId: e.missionId })),
+    };
+    const answer = await answerQuestion({ prompt, history, context, modelConfig: harnessModelConfig });
+    assertSector(expected);
+    return answer;
+  }
+
   function readRecentJournal(limit = 60, beforeSeq?: number) {
     const d = requireDb();
     const page = Math.max(1, Math.min(200, Math.floor(limit)));
@@ -2662,7 +3021,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         "SELECT id, state, deployment_id, created_at FROM missions WHERE sector_id = ? ORDER BY id DESC LIMIT 30",
       )
       .all(sectorId);
-    return { entries, missions, hasMore, ...(nextBefore !== undefined ? { nextBefore } : {}) };
+    return { sectorId: String(sectorId), entries, missions, hasMore, ...(nextBefore !== undefined ? { nextBefore } : {}) };
   }
 
   return {
@@ -2699,6 +3058,10 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     setOrbLimits,
     orbMissions,
     strategyRuns,
+    chatMission,
+    boardResults,
+    missionDetail,
+    askAssistant,
     threadPanel,
     threadTool,
     trustThreadRelease,

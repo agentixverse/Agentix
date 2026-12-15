@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
 import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
 import { RangeCalendar, type DateRange } from "./RangeCalendar";
-import type { Deployment, JournalEntry } from "../types";
+import { api } from "../api";
+import type { Deployment, JournalEntry, MissionResult } from "../types";
 import { journalSentence, strategyTitle } from "../lib/plain";
 import type { HomeStrategy, ReplayState } from "./BuildHome";
 import { EmptyState, PageTitle, Pill, Segmented, clockTime, timeAgo, useNow } from "./ui";
@@ -32,11 +33,12 @@ const ms = (at: string | number | undefined) => Number(new Date(at ?? 0));
 /** One column per strategy, showing its latest run. Earlier runs are on the strategy's Missions page. */
 export function StrategiesBoard(props: {
   columns: BoardColumn[];
+  sectorId: string;
   loading: boolean;
   replays: Record<string, ReplayState>;
   asking: string | null;
   onOpen: (c: BoardColumn) => void;
-  onAsk: (c: BoardColumn, text: string) => void;
+  onChatMission: (missionId: string, text: string) => Promise<void>;
   onPause: (d: Deployment) => void;
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
@@ -47,6 +49,29 @@ export function StrategiesBoard(props: {
   const [sort, setSort] = useState<Sort>("recent");
   const spotRef = useRef<HTMLDivElement>(null);
   const frame = useSpotFrame(spotRef, [props.loading, props.columns.length]);
+
+  // Use the same valued results as the inspector, including missions older
+  // than the journal page and trades with more than one currency.
+  const [results, setResults] = useState<MissionResult[]>([]);
+  const event = Math.max(0, ...props.columns.map(c => c.runs[0]?.feed[0]?.seq ?? 0));
+  const holding = results.some(m => m.state === "live" || m.state === "closing");
+  useEffect(() => {
+    if (props.loading || !props.sectorId) return;
+    let live = true;
+    let timer: number | undefined;
+    const refresh = async () => {
+      try {
+        const r = await api.boardResults();
+        if (live && r.sectorId === props.sectorId) setResults(r.missions);
+      } catch {
+        if (live) setResults([]);
+      } finally {
+        if (live && holding) timer = window.setTimeout(refresh, 30_000);
+      }
+    };
+    void refresh();
+    return () => { live = false; clearTimeout(timer); };
+  }, [props.sectorId, props.loading, event, holding]);
 
   const columns = useMemo(() => {
     const last = (c: BoardColumn) =>
@@ -87,7 +112,7 @@ export function StrategiesBoard(props: {
           <div ref={spotRef} className="mt-5" />
           <div className="agx-fade-x agx-board flex gap-8 overflow-x-auto" style={boardBleed(frame, spotRef.current)}>
             {columns.map((c) => (
-              <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
+              <Column key={c.key} {...props} results={results.filter(m => m.deploymentId === c.runs[0]?.deployment.id)} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
             ))}
           </div>
         </>
@@ -113,28 +138,31 @@ function boardBleed(frame: ReturnType<typeof useSpotFrame>, spot: HTMLElement | 
 
 function Column({
   c,
+  results,
   now,
   replay,
   asking,
   onOpen,
-  onAsk,
+  onChatMission,
   onPause,
   onResume,
   onStop,
   onDelete,
 }: {
   c: BoardColumn;
+  results: MissionResult[];
   now: number;
   replay: ReplayState | undefined;
   asking: boolean;
   onOpen: (c: BoardColumn) => void;
-  onAsk: (c: BoardColumn, text: string) => void;
+  onChatMission: (missionId: string, text: string) => Promise<void>;
   onPause: (d: Deployment) => void;
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
   onDelete: (c: BoardColumn) => void;
 }) {
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -177,8 +205,14 @@ function Column({
   const paused = d?.status === "paused";
 
   const state = !d ? "Undeployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
-  const missions = run ? new Set(run.feed.map((e) => e.missionId).filter(Boolean)).size : 0;
-  const latestMission = run?.feed[0]?.missionId;
+  const missions = results.length || (run ? new Set(run.feed.map(e => e.missionId).filter(Boolean)).size : 0);
+  const latestResult = results.find(m => m.state !== "closed") ?? results[0];
+  const latestMission = latestResult?.id ?? run?.feed[0]?.missionId;
+  const activeMissionId = latestMission;
+  const traded = results.filter(m => m.hasFills);
+  const open = traded.some(m => m.state !== "closed");
+  const totals = traded.map(m => m.state === "closed" ? m.realizedUsd : m.unrealizedUsd);
+  const realized = totals.length && totals.every(x => x !== undefined) ? totals.reduce<number>((n, x) => n + (x ?? 0), 0) : undefined;
   const day0 = startOfDay;
   const shown = !run
     ? []
@@ -198,12 +232,23 @@ function Column({
       : shortDay(range.from)
     : "Latest mission";
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t || asking) return;
-    onAsk(c, t);
-    setText("");
+    if (!t || !activeMissionId || sending || asking) return;
+    setSending(true);
+    try {
+      await onChatMission(activeMissionId, t);
+      setText("");
+      requestAnimationFrame(() => {
+        const el = scrollRef.current;
+        if (el) el.scrollTop += left(el);
+      });
+    } catch {
+      // The parent shows the error. Keep the question available for retry.
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -215,7 +260,9 @@ function Column({
       <div ref={barRef} className={`agx-col-bar relative z-[2] shrink-0 ${stuck ? "agx-col-bar-stuck" : ""}`}>
         <div className="relative px-4 pt-4">
           <button type="button" onClick={() => onOpen(c)} className={`block min-w-0 max-w-full text-left transition-[padding] duration-200 ${stuck ? "pr-28" : ""}`}>
-            <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
+            <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline" title={strategyTitle(c.strategy)}>
+              {strategyTitle(c.strategy)}
+            </h2>
           </button>
           <div className={`agx-swap absolute right-4 top-2.5 flex items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
             {live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
@@ -254,7 +301,12 @@ function Column({
 
           <dl className="grid grid-cols-3 gap-1.5">
             <Stat label="Orders" value={d ? String(d.fillsCount ?? 0) : "—"} />
-            <Stat label="Missions" value={d ? String(missions) : "—"} />
+            <Stat
+              label={open ? "P&L · incl. open" : "Realized P&L"}
+              value={realized === undefined ? "—" : signedUsd(realized)}
+              tone={realized}
+              title={realized === undefined ? "No priced result yet" : "P&L across this deployment’s missions"}
+            />
             <Stat
               label="Replay 30d"
               value={!replay ? "—" : replay.state === "loading" ? "…" : replay.state === "error" ? "Failed" : `${replay.ret >= 0 ? "+" : ""}${replay.ret.toFixed(2)}%`}
@@ -302,7 +354,7 @@ function Column({
               {shown.length === 0 ? (
                 <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
               ) : (
-                <MissionFeed scroller={scrollRef} entries={shown} now={now} open={(live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
+                <MissionFeed results={results} scroller={scrollRef} entries={shown} now={now} open={(live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
               )}
             </>
           )}
@@ -336,21 +388,30 @@ function Column({
         />
       )}
 
-      <form onSubmit={submit} className="border-t border-[var(--agx-hairline)] p-2.5">
-        <div className="flex items-center gap-1.5 rounded-[12px] bg-white/70 px-2.5 py-1.5">
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Ask the agent to change its rules…"
-            title="Opens in the Composer with this change as a draft. Save or deploy to keep it."
-            aria-label={`Ask to change ${strategyTitle(c.strategy)}`}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
-          />
-          <button type="submit" disabled={!text.trim() || asking} aria-label="Send" className="agx-pill-dark flex h-7 w-7 items-center justify-center rounded-[8px] disabled:opacity-40">
-            {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </form>
+      {activeMissionId && !range?.from && (
+        <form onSubmit={submit} className="border-t border-[var(--agx-hairline)] p-2.5">
+          <div className="flex items-center gap-1.5 rounded-[12px] bg-white/70 px-2.5 py-1.5">
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              disabled={sending}
+              maxLength={1500}
+              placeholder={`Ask about Mission #${activeMissionId}…`}
+              title={`Ask the scout about Mission #${activeMissionId}`}
+              aria-label={`Message Mission #${activeMissionId}`}
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!text.trim() || sending || asking}
+              aria-label={`Send message to Mission #${activeMissionId}`}
+              className="agx-pill-dark flex h-7 w-7 items-center justify-center rounded-[8px] disabled:opacity-40"
+            >
+              {sending || asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }
@@ -460,7 +521,19 @@ function MissionLine({ height, on, seen, pulse }: { height: number; on: boolean;
   );
 }
 
-function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string }; scroller: React.RefObject<HTMLDivElement | null> }) {
+function MissionFeed({
+  entries,
+  results,
+  now,
+  open,
+  scroller,
+}: {
+  entries: JournalEntry[];
+  results: MissionResult[];
+  now: number;
+  open?: { id: string; word: string };
+  scroller: React.RefObject<HTMLDivElement | null>;
+}) {
   const sections = useRef(new Map<string, HTMLElement>());
   // the mission your scroll is on, how much of its line you can see, each mission's height, and the empty tail
   // after the last mission that lets even the last one's name reach the top
@@ -543,13 +616,14 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
     <div className="space-y-10">
       {missions.map(({ id, items }) => {
         const steps = [...items].sort((x, y) => x.seq - y.seq);
+        const result = results.find(m => m.id === id);
         const started = steps.find((e) => e.type === "mission.started");
         const closed = steps.find((e) => e.type === "mission.closed");
         const body = steps.filter((e) => e !== started && e !== closed);
         const start = ms((started ?? steps[0])?.at);
         const end = closed ? ms(closed.at) : undefined;
         const sameDay = end !== undefined && new Date(end).toDateString() === new Date(start).toDateString();
-        const isRunning = end === undefined && id === open?.id;
+        const isRunning = result?.state !== "closed" && end === undefined && id === open?.id;
         const status = end === undefined && !isRunning ? "Did not finish" : "";
         return (
           // With several missions, each gets its own line in the left margin, from its name to its last entry;
@@ -566,12 +640,14 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
             {missions.length > 1 && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} />}
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
-                <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
+                <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">
+                  Mission #{id}
+                </h3>
                 <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
                   {isRunning ? open!.word : `${dayLabel(start, now)}${end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}`}
                 </p>
               </div>
-              {status && <span className="shrink-0 pt-px text-[11.5px] text-[var(--agx-ink-3)]">{status}</span>}
+              {closed || result?.state === "closed" ? <ClosedResult value={result?.realizedUsd} /> : result?.unrealizedUsd !== undefined ? <span className={toneOf(result.unrealizedUsd)}>{signedUsd(result.unrealizedUsd)} open</span> : status && <span className="shrink-0 pt-px text-[11.5px] text-[var(--agx-ink-3)]">{status}</span>}
             </header>
             <ol className="mt-2 space-y-3">
               {body.map((e) => (
@@ -687,11 +763,24 @@ function MiniButton({ label, icon, onClick, danger, tab }: { label: string; icon
   );
 }
 
-function Stat({ label, value, title }: { label: string; value: string; title?: string }) {
+const signedUsd = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const toneOf = (n: number | undefined) =>
+  n === undefined || Math.abs(n) < 0.005 ? "text-[var(--agx-ink)]" : n > 0 ? "text-[var(--agx-positive)]" : "text-[var(--agx-negative)]";
+
+/** A closed mission's result, kept on its header: what it made, or that it closed without one. */
+function ClosedResult({ value: n }: { value?: number }) {
+  return (
+    <span className={`shrink-0 pt-px text-[11.5px] tabular-nums ${n === undefined ? "text-[var(--agx-ink-3)]" : toneOf(n)}`} title="Realized when the mission closed">
+      {n === undefined ? "Closed" : signedUsd(n)}
+    </span>
+  );
+}
+
+function Stat({ label, value, title, tone }: { label: string; value: string; title?: string; tone?: number }) {
   return (
     <div className="rounded-[10px] bg-black/[0.035] px-2.5 py-1.5" title={title}>
       <dt className="text-[10.5px] text-[var(--agx-ink-3)]">{label}</dt>
-      <dd className="text-[14px] tabular-nums text-[var(--agx-ink)]">{value}</dd>
+      <dd className={`text-[14px] tabular-nums ${toneOf(tone)}`}>{value}</dd>
     </div>
   );
 }
@@ -708,10 +797,10 @@ function FeedItem({ e }: { e: JournalEntry }) {
     return (
       <li className="rounded-[12px] bg-white/80 px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.by_kind === "user" ? "Your prompt" : e.by ?? "Agent"}</span>
+          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.isDirections ? "Strategy instructions" : e.by_kind === "user" ? "You" : e.by ?? "Scout"}</span>
           {time}
         </div>
-        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--agx-ink)]">{chat}</p>
+        <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--agx-ink)] [overflow-wrap:anywhere]">{chat}</p>
       </li>
     );
   }

@@ -42,14 +42,14 @@ export function Segmented<T extends string | number>({
   labels?: Record<string, string>;
 }) {
   return (
-    <div className="agx-pill inline-flex h-9 items-center gap-0.5 rounded-[10px] p-1">
+    <div className="agx-segmented inline-flex h-9 items-center gap-0.5 rounded-[10px] p-1">
       {options.map((o) => (
         <button
           key={String(o)}
           type="button"
           onClick={() => onChange(o)}
-          className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-            value === o ? "bg-[var(--agx-ink)] text-white" : "text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]"
+          className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors duration-150 ${
+            value === o ? "bg-[var(--agx-ink)] text-white shadow-[0_1px_2px_rgba(25,23,24,0.16)]" : "text-[var(--agx-ink-2)] hover:bg-black/[0.04] hover:text-[var(--agx-ink)]"
           }`}
         >
           {labels?.[String(o)] ?? `${o}${suffix}`}
