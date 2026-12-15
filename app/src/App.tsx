@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NeedsYou } from "./components/NeedsYou";
 import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert, X } from "lucide-react";
 import { api } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
@@ -738,12 +739,12 @@ export function App() {
             }}
           />
           <div className="flex shrink-0 items-center gap-1 text-[12.5px]">
-            <button type="button" onClick={() => navigate(PATH.board)} className="h-8 rounded-[9px] px-2.5 tabular-nums text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
-              {active.length} running
-            </button>
-            <span className="px-2 text-[var(--agx-ink-3)]" title={connected ? "Receiving live updates" : "Connection lost. Reconnecting…"}>
-              {connected ? "Live" : "Reconnecting…"}
-            </span>
+            <NeedsYou deployments={deployments} threads={boot?.threads ?? []} journal={journal} onGo={(to) => navigate(to)} />
+            {!connected && (
+              <span className="px-2 text-[var(--agx-ink-3)]" title="Connection lost. Reconnecting…">
+                Reconnecting…
+              </span>
+            )}
             <button
               type="button"
               onClick={() => navigate(PATH.guards)}
