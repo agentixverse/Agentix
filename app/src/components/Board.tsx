@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
 import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
 import { RangeCalendar, type DateRange } from "./RangeCalendar";
@@ -422,36 +422,104 @@ const hm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-d
  * A run's journal, one block per mission, newest mission first. The header says which mission it is
  * and whether it is still running or done (and how long it ran); inside, what happened reads top to bottom.
  */
-/** A fine zigzag down the margin, from y0 to y1, centred on the line; it grows out of the straight part over its first 12px. */
-function zigzag(y0: number, y1: number): string {
-  let d = `M4.5 ${y0}`;
-  let left = true;
-  for (let y = y0 + 2.5; y < y1; y += 2.5) {
-    const a = 1.5 * Math.min(1, (y - y0) / 12);
-    d += ` L${(4.5 + (left ? -a : a)).toFixed(2)} ${y}`;
-    left = !left;
+/**
+ * One stroke down the margin, from 0 to `to`: straight beside the stuck header (until `head`), then a fine
+ * zigzag. While the pulse passes, the line bows out in a smooth sag at its front, and the zigs settle in behind it.
+ */
+const WAVE = 18;
+function marginPath(to: number, head: number, front: number): string {
+  const moving = Number.isFinite(front);
+  const step = moving ? 1.5 : 3;
+  const at = (y: number) => {
+    const bow = moving ? 2.4 * Math.exp(-(((y - front) / 9) ** 2)) : 0; // the sag travelling through
+    if (y <= head) return 4.5 + bow;
+    const settle = Math.min(1, (y - head) / 12); // eases out of the straight part
+    const passed = moving ? Math.max(0, Math.min(1, (front - y) / WAVE)) : 1; // 0 ahead of the pulse, 1 behind it
+    const phase = ((y - head) / 3) % 2; // a triangle wave, a zig every 3px
+    const tri = phase < 1 ? phase * 2 - 1 : 3 - phase * 2;
+    return 4.5 + bow + 1.3 * settle * passed * tri;
+  };
+  let d = `M${at(0).toFixed(2)} 0`;
+  if (!moving && head > 0) d += ` L4.5 ${Math.min(head, to)}`;
+  for (let y = moving ? step : head + step; y < to; y += step) d += ` L${at(y).toFixed(2)} ${y.toFixed(1)}`;
+  return `${d} L${at(to).toFixed(2)} ${to}`;
+}
+
+/** cubic-bezier(0.2, 0, 0, 1), the "emphasized" ease: gets going at once, lands softly. */
+function ease(t: number): number {
+  const [x1, y1, x2, y2] = [0.2, 0, 0, 1];
+  const bx = (u: number) => 3 * (1 - u) ** 2 * u * x1 + 3 * (1 - u) * u * u * x2 + u ** 3;
+  const by = (u: number) => 3 * (1 - u) ** 2 * u * y1 + 3 * (1 - u) * u * u * y2 + u ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (bx(mid) < t) lo = mid;
+    else hi = mid;
   }
-  return `${d} L4.5 ${y1}`;
+  return by((lo + hi) / 2);
 }
 
 /**
  * The margin line of one mission. The one your scroll is on (its name stuck to the top) turns dark, all of it:
- * straight beside its stuck header (name and when), then a fine zigzag from there to the mission's end.
- * The zigzag rips down the line once, when the mission becomes the one you're on.
+ * straight beside its stuck header (name and when), then a fine zigzag to the mission's end. It changes as a
+ * pulse: when the mission becomes the one you're on, a front travels down the plain grey line, and the zigs and
+ * the dark colour grow in together just behind it.
  */
-function MissionLine({ height, on, read, rip }: { height: number; on: boolean; read: number; rip: number }) {
+function MissionLine({ id, height, on, read, seen, pulse, played }: { id: string; height: number; on: boolean; read: number; seen: number; pulse: number; played: Map<string, number> }) {
+  const [front, setFront] = useState(Infinity);
+  const gid = useId().replace(/:/g, "");
+  useEffect(() => {
+    if (!on || height <= 0 || pulse === 0 || played.get(id) === pulse) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      played.set(id, pulse);
+      setFront(Infinity);
+      return;
+    }
+    // it travels the stretch you can see (the rest, off screen, is simply done), starting at once and easing out
+    const reach = Math.min(height, Math.max(120, seen)) + WAVE * 2;
+    const duration = 900;
+    const start = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - start) / duration);
+      setFront(t >= 1 ? Infinity : ease(t) * reach);
+      if (t < 1) frame = requestAnimationFrame(step);
+      else played.set(id, pulse); // marked only once it has fully played, so an interrupted run can start again
+    });
+    return () => cancelAnimationFrame(frame);
+    // once per arrival (pulse), not on every resize, so height is read but not listed
+  }, [on, pulse]);
   if (height <= 0) return null;
-  const y = Math.max(0, Math.min(height, read));
+  const grey = "var(--agx-hairline-strong)";
+  if (!on)
+    return (
+      <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5" width="9" height={height}>
+        <line x1="4.5" x2="4.5" y1="0" y2={height} stroke={grey} strokeWidth="1" />
+      </svg>
+    );
+  const head = Math.max(0, Math.min(height, read)); // the bottom of the stuck header
+  // a pulse that is due but hasn't drawn its first frame yet starts from the plain line, never from the finished one
+  const due = pulse > 0 && played.get(id) !== pulse && !Number.isFinite(front);
+  const at = due ? 0 : front;
+  const moving = Number.isFinite(at);
   return (
-    <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5 overflow-visible" width="9" height={height} viewBox={`0 0 9 ${height}`}>
-      {!on ? (
-        <line x1="4.5" x2="4.5" y1="0" y2={height} stroke="var(--agx-hairline-strong)" strokeWidth="1" />
-      ) : (
-        <>
-          <line x1="4.5" x2="4.5" y1="0" y2={y} stroke="var(--agx-ink)" strokeWidth="1" />
-          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink)" strokeWidth="1" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
-        </>
+    <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5 overflow-visible" width="9" height={height}>
+      {moving && (
+        <defs>
+          {/* dark behind the pulse, fading to the grey line over the same stretch the zigs grow in */}
+          <linearGradient id={`pulse-${gid}`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={at - WAVE} y2={at}>
+            <stop offset="0" stopColor="var(--agx-ink)" />
+            <stop offset="1" stopColor={grey} />
+          </linearGradient>
+        </defs>
       )}
+      <path
+        d={marginPath(height, head, at)}
+        fill="none"
+        stroke={moving ? `url(#pulse-${gid})` : "var(--agx-ink)"}
+        strokeWidth="1"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -459,7 +527,12 @@ function MissionLine({ height, on, read, rip }: { height: number; on: boolean; r
 function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string }; scroller: React.RefObject<HTMLDivElement | null> }) {
   // which mission your scroll is on, how far down it you can see, and each mission's height
   const sections = useRef(new Map<string, HTMLElement>());
-  const [view, setView] = useState<{ on?: string; read: number; heights: Record<string, number>; rip: number }>({ read: 0, heights: {}, rip: 0 });
+  const [view, setView] = useState<{ on?: string; read: number; seen: number; heights: Record<string, number> }>({ read: 0, seen: 0, heights: {} });
+  // the pulse plays once per arrival: `pulse` is bumped only when you land on a different mission than last time,
+  // and `played` remembers which pulse each line has already shown (so a remount or a flicker never replays it)
+  const [pulse, setPulse] = useState<{ id?: string; n: number }>({ n: 0 });
+  const played = useRef(new Map<string, number>());
+  const onRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -470,19 +543,27 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
       const heights: Record<string, number> = {};
       let on: string | undefined;
       let read = 0;
+      let seen = 0;
       for (const [id, sec] of sections.current) {
         const r = sec.getBoundingClientRect();
         heights[id] = Math.max(0, r.height - 12);
-        if (r.top <= box.top + 1 && r.bottom > box.top + 1) {
+        // a mission is yours once its header reaches the top; it stays yours until it has moved 24px back down
+        // (the bar above shrinking while you scroll nudges the feed, and that must not flip it off and on)
+        const holding = id === onRef.current && r.top <= box.top + 24;
+        if ((r.top <= box.top + 1 || holding) && r.bottom > box.top + 1) {
           on = id;
           // the straight part ends level with the bottom of the mission's stuck header (its name and when)
           const head = sec.querySelector("header")?.getBoundingClientRect();
           read = (head ? head.bottom : box.top + 44) - (r.top + 10);
+          seen = box.bottom - (r.top + 10); // how much of its line you can see, from its top
+
         }
       }
+      onRef.current = on;
+      if (on) setPulse((p) => (p.id === on ? p : { id: on, n: p.n + 1 }));
       setView((v) => {
-        const same = v.on === on && Math.round(v.read) === Math.round(read) && JSON.stringify(v.heights) === JSON.stringify(heights);
-        return same ? v : { on, read, heights, rip: on !== v.on ? v.rip + 1 : v.rip };
+        const same = v.on === on && Math.round(v.read) === Math.round(read) && Math.round(v.seen) === Math.round(seen) && JSON.stringify(v.heights) === JSON.stringify(heights);
+        return same ? v : { on, read, seen, heights };
       });
     };
     const ask = () => {
@@ -531,7 +612,7 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
             }}
             className="relative"
           >
-            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} read={view.read} rip={view.rip} />}
+            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} read={view.read} seen={view.seen} pulse={pulse.id === id ? pulse.n : 0} played={played.current} id={id} />}
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>

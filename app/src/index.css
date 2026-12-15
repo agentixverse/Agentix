@@ -539,15 +539,3 @@
   color: var(--agx-ink-inverse);
 }
 
-/* The zigzag below where you're reading in the mission you're on: it rips down the line once, when that mission becomes yours. */
-.agx-zig-rip {
-  stroke-dasharray: 1;
-  animation: agx-zig-rip 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes agx-zig-rip {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .agx-zig-rip { animation: none; }
-}
