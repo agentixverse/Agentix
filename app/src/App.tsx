@@ -218,7 +218,7 @@ export function App() {
         const name = h.strategy.name;
         setReplays((r) => ({ ...r, [name]: { state: "loading" } }));
         try {
-          const res = await api.backtest({ strategy: h.strategy, days: 30, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10 });
+          const res = await api.backtest({ strategy: h.strategy, days: 30, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: false });
           const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
           setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
         } catch (err) {
@@ -243,10 +243,16 @@ export function App() {
     setBacktesting(true);
     setBacktestError(null);
     try {
-      const res = await api.backtest({ strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: true, ...(pool ? { poolAddress: pool } : {}) });
+      const body = { strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) };
+      const res = await api.backtest({ ...body, sweep: false });
       if (seq === testSeq.current) {
         setBacktest(res);
         setBacktestAt(Date.now());
+        // the parameter sweep follows; the full report's Parameter sweep tab fills in when it lands
+        void api
+          .sweep(body)
+          .then((r) => seq === testSeq.current && setBacktest((b) => (b ? { ...b, sweep: r.sweep } : b)))
+          .catch(() => {});
       }
       if (horizon === 30) {
         const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
@@ -439,9 +445,14 @@ export function App() {
       setBuildPhase("testing");
       const pool = res.pool?.poolAddress ?? res.pool?.address;
       const tested = await api
-        .backtest({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: true, ...(pool ? { poolAddress: pool } : {}) })
+        .backtest({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: false, ...(pool ? { poolAddress: pool } : {}) })
         .catch(() => undefined);
       open(res.strategy, res.visualGraph, { pool, check: res.check ?? null, tested });
+      if (tested)
+        void api
+          .sweep({ strategy: res.strategy, days, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) })
+          .then((r) => setBacktest((b) => (b ? { ...b, sweep: r.sweep } : b)))
+          .catch(() => {});
       setChat([
         { id: ++msgId.current, role: "you", text: prompt },
         { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps },

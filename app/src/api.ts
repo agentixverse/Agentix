@@ -133,6 +133,11 @@ export const api = {
     });
   },
 
+  /** Only the parameter sweep, asked for after the replay has answered (see host runStudioSweep). */
+  sweep(body: { strategy: AgentixStrategyFile; days?: number; capitalUsdc?: number; feeBps?: number; slippageBps?: number; poolAddress?: string }): Promise<{ sweep: NonNullable<BacktestResponse["sweep"]> }> {
+    return request("/api/studio/sweep", { method: "POST", body: JSON.stringify(body) });
+  },
+
   explain(body: {
     strategy: AgentixStrategyFile;
     fill: BacktestFill;

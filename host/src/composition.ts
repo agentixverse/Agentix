@@ -931,8 +931,26 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     };
   }
 
-  /** One replay batch on its own worker (host/src/replay-worker.ts), so the host keeps answering while it runs. */
-  function replayOffThread(batch: Parameters<typeof replayBatch>[0]): ReturnType<typeof replayBatch> {
+  /**
+   * One replay batch on its own worker (host/src/replay-worker.ts), so the host keeps answering while it runs.
+   * At most REPLAY_WORKERS run at once; the rest wait their turn. Unbounded, a page that asked for a few replays
+   * started ~7 workers that fought over the cores: one 30-day replay took 94 s instead of ~12 s.
+   */
+  const REPLAY_WORKERS = 2;
+  let replayRunning = 0;
+  const replayWaiting: (() => void)[] = [];
+  async function replayOffThread(batch: Parameters<typeof replayBatch>[0]): ReturnType<typeof replayBatch> {
+    if (replayRunning >= REPLAY_WORKERS) await new Promise<void>((go) => replayWaiting.push(go));
+    replayRunning += 1;
+    try {
+      return await replayOnWorker(batch);
+    } finally {
+      replayRunning -= 1;
+      replayWaiting.shift()?.();
+    }
+  }
+
+  function replayOnWorker(batch: Parameters<typeof replayBatch>[0]): ReturnType<typeof replayBatch> {
     return new Promise((resolve, reject) => {
       const w = new Worker(new URL("./replay-worker.ts", import.meta.url));
       const done = (fn: () => void) => {
@@ -1694,7 +1712,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { strategy, visualGraph, check };
   }
 
-  async function runStudioBacktest(input: {
+  type StudioReplayInput = {
     strategy: AgentixStrategyFile;
     days?: number;
     capitalUsdc?: number;
@@ -1704,7 +1722,25 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     volumeShareBps?: number;
     poolAddress?: string;
     sweep?: boolean;
-  }) {
+  };
+
+  /** A replay and, unless `sweep: false`, its parameter sweep, in one answer. */
+  async function runStudioBacktest(input: StudioReplayInput) {
+    const r = await studioReplay(input, false);
+    if (!("summary" in r)) throw new Error("the replay came back without a summary");
+    return r;
+  }
+
+  /**
+   * Only the parameter sweep: the app asks for it after the replay has answered, so the summary and trades show as
+   * soon as the main replay is done (~12 s) instead of after the sweep too (~25 s).
+   */
+  async function runStudioSweep(input: StudioReplayInput) {
+    const r = await studioReplay({ ...input, sweep: true }, true);
+    return { sweep: r.sweep };
+  }
+
+  async function studioReplay(input: StudioReplayInput, sweepOnly: boolean) {
     const d = requireDb();
     const days = ([7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30) as 7 | 30 | 90;
     const capitalUsdc = Math.max(100, Number(input.capitalUsdc ?? 10_000));
@@ -1762,8 +1798,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     });
 
 
-    // the sweep starts with the main replay: each runs on its own worker, so they run side by side
-    const sweeping = (async () => {
+    // the sweep runs after the main replay, so the main result never waits behind it in the worker queue
+    const runSweep = async () => {
     if (!(input.sweep !== false && bars.length >= 20)) return [];
     {
       const spec = extractSpecFromStrategy(strategyForReplay);
@@ -1800,9 +1836,13 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       );
       return sweepResults;
     }
-    })();
-    // if the main replay fails first, that is the failure to report
-    sweeping.catch(() => {});
+    };
+
+    if (sweepOnly) {
+      const sweep = await runSweep();
+      log("replay.timing", { thread: orbThread, days, bars: bars.length, sweep_rows: sweep.length, sweep_only_ms: Date.now() - t0 });
+      return { sweep };
+    }
 
     const [reports, benchmarkPts] = await Promise.all([
       replayOffThread(batch),
@@ -1909,8 +1949,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       trades: number;
       isCurrent: boolean;
     }[] = [];
-    sweepRows.push(...(await sweeping));
-    took.sweep_ms = Date.now() - t0 - took.pool_ms - took.bars_ms - took.replay_ms; // what the sweep added after the main replay
+    sweepRows.push(...(await runSweep()));
+    took.sweep_ms = Date.now() - t0 - took.pool_ms - took.bars_ms - took.replay_ms;
     log("replay.timing", { thread: orbThread, days, bars: bars.length, sweep_rows: sweepRows.length, ...took });
 
     const firstPrice = bars[0]?.[4];
@@ -2610,6 +2650,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     patchStudioStrategy,
     checkStudioStrategy,
     runStudioBacktest,
+    runStudioSweep,
     explainStudioTrade,
     deployStrategyToPaperOrb,
     approvePaperDeployment,
