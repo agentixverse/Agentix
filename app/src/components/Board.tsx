@@ -308,7 +308,7 @@ function Column({
               {shown.length === 0 ? (
                 <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
               ) : (
-                <MissionFeed entries={shown} now={now} open={isLatest && (live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
+                <MissionFeed scroller={scrollRef} entries={shown} now={now} open={isLatest && (live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
               )}
             </>
           )}
@@ -422,7 +422,82 @@ const hm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-d
  * A run's journal, one block per mission, newest mission first. The header says which mission it is
  * and whether it is still running or done (and how long it ran); inside, what happened reads top to bottom.
  */
-function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string } }) {
+/** A zigzag down a 9px-wide strip, from y0 to y1: what is still to come in the mission you're on. */
+function zigzag(y0: number, y1: number): string {
+  let d = `M4.5 ${y0}`;
+  let left = true;
+  for (let y = y0 + 3; y < y1; y += 3) {
+    d += ` L${left ? 2 : 7} ${y}`;
+    left = !left;
+  }
+  return `${d} L4.5 ${y1}`;
+}
+
+/**
+ * The margin line of one mission. The one your scroll is on (its name stuck to the top) is a pixel thicker
+ * and straight from its name down to where you're reading; below that, what is still to come, it zigzags.
+ * The zigzag rips down the line once, when the mission becomes the one you're on.
+ */
+function MissionLine({ height, on, read, rip }: { height: number; on: boolean; read: number; rip: number }) {
+  if (height <= 0) return null;
+  const y = Math.max(0, Math.min(height, read));
+  return (
+    <svg aria-hidden className="pointer-events-none absolute -left-[10px] top-2.5 overflow-visible" width="9" height={height} viewBox={`0 0 9 ${height}`}>
+      {!on ? (
+        <line x1="4.5" x2="4.5" y1="0" y2={height} stroke="var(--agx-hairline-strong)" strokeWidth="1" />
+      ) : (
+        <>
+          <line x1="4.5" x2="4.5" y1="0" y2={y} stroke="var(--agx-ink)" strokeWidth="2" strokeLinecap="round" />
+          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink-3)" strokeWidth="1.25" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string }; scroller: React.RefObject<HTMLDivElement | null> }) {
+  // which mission your scroll is on, how far down it you can see, and each mission's height
+  const sections = useRef(new Map<string, HTMLElement>());
+  const [view, setView] = useState<{ on?: string; read: number; heights: Record<string, number>; rip: number }>({ read: 0, heights: {}, rip: 0 });
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const box = el.getBoundingClientRect();
+      const heights: Record<string, number> = {};
+      let on: string | undefined;
+      let read = 0;
+      for (const [id, sec] of sections.current) {
+        const r = sec.getBoundingClientRect();
+        heights[id] = Math.max(0, r.height - 12);
+        if (r.top <= box.top + 1 && r.bottom > box.top + 1) {
+          on = id;
+          // where the eye reads: a third of the way down the column; above it is read, below it is still to come
+          read = box.top + box.height * 0.34 - (r.top + 10);
+        }
+      }
+      setView((v) => {
+        const same = v.on === on && Math.round(v.read) === Math.round(read) && JSON.stringify(v.heights) === JSON.stringify(heights);
+        return same ? v : { on, read, heights, rip: on !== v.on ? v.rip + 1 : v.rip };
+      });
+    };
+    const ask = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    el.addEventListener("scroll", ask, { passive: true });
+    const ro = new ResizeObserver(ask);
+    ro.observe(el);
+    for (const sec of sections.current.values()) ro.observe(sec);
+    return () => {
+      el.removeEventListener("scroll", ask);
+      ro.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [scroller, entries]);
+
   const missions: { id: string; items: JournalEntry[] }[] = [];
   for (const e of entries) {
     const id = e.missionId ?? "";
@@ -444,16 +519,21 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
         const status = end === undefined && !isRunning ? "Did not finish" : "";
         return (
           // With several missions, each gets its own line in the left margin, from its name to its last entry;
-          // the running one always gets a darker, live line so the eye stays on it
+          // the one your scroll is on gets the scroll-aware line (MissionLine)
           <section
             key={id}
             aria-label={`Mission ${id}`}
-            className={isRunning ? "agx-live-line relative" : missions.length > 1 ? "relative before:absolute before:-left-1.5 before:bottom-0.5 before:top-2.5 before:w-px before:bg-[var(--agx-hairline-strong)]" : undefined}
+            ref={(node) => {
+              if (node) sections.current.set(id, node);
+              else sections.current.delete(id);
+            }}
+            className="relative"
           >
+            {(missions.length > 1 || view.on === id) && <MissionLine height={view.heights[id] ?? 0} on={view.on === id} read={view.read} rip={view.rip} />}
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
-                <p className={`mt-0.5 truncate text-[11px] tabular-nums ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>
+                <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
                   {isRunning ? open!.word : `${dayLabel(start, now)}${end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}`}
                 </p>
               </div>
