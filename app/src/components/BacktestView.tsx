@@ -44,24 +44,27 @@ export function BacktestView(props: {
       {props.stepless ? (
         <div className="agx-tile flex flex-1 items-center justify-center rounded-[20px] p-6 text-[13.5px] text-[var(--agx-ink-3)]">Add a first step on the Full tree, then replay it on past prices.</div>
       ) : (
-        <div className="agx-tile-scroll -mr-3 min-h-0 flex-1 space-y-3 overflow-y-auto pb-3 pr-3">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <section className="agx-tile rounded-[20px] p-5">
               <h2 className="mb-2 text-[13px] font-medium text-[var(--agx-ink)]">Last {props.days} days</h2>
               <ReplaySummary backtest={backtest} loading={props.loading} error={props.error} days={props.days} base={props.base} chartHeight={260} />
             </section>
-            <section className="agx-tile flex max-h-[560px] min-h-[260px] flex-col rounded-[20px] p-5 pb-0">
+            {/* as tall as the summary beside it; its list scrolls inside */}
+            <section className="agx-tile relative min-h-[260px] rounded-[20px]">
+              <div className="absolute inset-0 flex flex-col p-5 pb-0">
               <h2 className="mb-2 text-[13px] font-medium text-[var(--agx-ink)]">
                 Trades {backtest ? <span className="font-normal tabular-nums text-[var(--agx-ink-3)]">{backtest.fills.length}</span> : null}
               </h2>
               <div className="agx-tile-scroll -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
                 <TradesList backtest={backtest} days={props.days} base={props.base} onExplain={props.onExplain} />
               </div>
+              </div>
             </section>
           </div>
           {backtest && (
             <>
-              <div className="grid gap-3 xl:grid-cols-2">
+              <div className="grid gap-3 min-[1500px]:grid-cols-2">
                 <ReportSection title="Stress test" note="The same replay with higher fees and slippage.">
                   <StressTable backtest={backtest} />
                 </ReportSection>

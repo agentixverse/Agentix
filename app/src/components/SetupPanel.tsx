@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Trash2 } from "lucide-react";
 import type { AgentixCapability, AgentixInputSpec, AgentixRoomSpec, AgentixStrategyFile, CheckStrategyResult, PaperOrb, ThreadStatus } from "../types";
 import { plainProblem } from "../lib/plain";
 import { SECTION_WORDS, inputType, readBy, removeItem, renameItem, setupItems, type Section } from "../lib/setup";
@@ -63,9 +63,12 @@ export function SetupSummary({
   editable,
   onEdit,
   onOpen,
+  onDownload,
 }: {
   strategy: AgentixStrategyFile;
   orbs: PaperOrb[];
+  /** save the strategy file (.json) to this computer */
+  onDownload: () => void;
   check: CheckStrategyResult | null;
   /** false while it runs: the description shows as text */
   editable: boolean;
@@ -108,6 +111,11 @@ export function SetupSummary({
           )}
         </section>
       ))}
+      <section className="border-t border-[var(--agx-hairline)] pt-3">
+        <button type="button" onClick={onDownload} className="-mx-1.5 inline-flex items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-[12.5px] text-[var(--agx-ink-2)] hover:bg-black/[0.045] hover:text-[var(--agx-ink)]">
+          <Download className="h-3.5 w-3.5" /> Download the strategy file
+        </button>
+      </section>
     </div>
   );
 }

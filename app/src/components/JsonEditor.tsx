@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 /**
  * JSON you can edit, coloured as you type, with line numbers: the selected step's own JSON, or the whole file when
  * the Setup card is selected. Ported in spirit from agentix-full's developer view (highlighted JSON, line numbers,
- * copy), made editable: Apply hands the parsed value on (the host checks it), Reset puts the text back.
+ * copy), made editable: it rests on the page's own surface; once you type, a floating bar offers Reset and Apply
+ * (Apply hands the parsed value on and the host checks it).
  * The colours come from a small JSON tokenizer; a transparent textarea sits exactly over the coloured text.
  */
 
@@ -58,16 +59,16 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="group relative flex min-h-[220px] flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-auto rounded-[12px] bg-white/85 ring-1 ring-[var(--agx-hairline-strong)] focus-within:ring-[var(--agx-ink)]">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="group relative flex min-h-0 flex-1 flex-col">
+      <div className="agx-tile-scroll min-h-0 flex-1 overflow-auto">
         <div className="relative flex min-w-max font-mono-code text-[11.5px]" style={{ lineHeight: `${LINE}px` }}>
-          <div aria-hidden className="sticky left-0 z-[1] select-none bg-white/95 py-2 pl-2.5 pr-2 text-right text-[var(--agx-ink-3)]">
+          <div aria-hidden className="select-none py-4 pl-4 pr-3 text-right text-[var(--agx-ink-3)]">
             {lines.map((_, i) => (
               <div key={i}>{i + 1}</div>
             ))}
           </div>
-          <div className="relative py-2 pl-1 pr-4">
+          <div className="relative py-4 pl-1 pr-5">
             <pre aria-hidden className="m-0 whitespace-pre font-[inherit] text-[var(--agx-ink)]">
               {painted}
               {"\n"}
@@ -88,7 +89,7 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
                 }
                 if ((e.metaKey || e.ctrlKey) && e.key === "Enter") apply();
               }}
-              className="absolute inset-0 resize-none overflow-hidden border-0 bg-transparent py-2 pl-1 pr-4 font-[inherit] text-transparent caret-[var(--agx-ink)] outline-none selection:bg-black/15"
+              className="absolute inset-0 resize-none overflow-hidden border-0 bg-transparent py-4 pl-1 pr-5 font-[inherit] text-transparent caret-[var(--agx-ink)] outline-none selection:bg-black/15"
               style={{ lineHeight: `${LINE}px`, width: `max(100%, ${widest + 6}ch)` }}
             />
           </div>
@@ -102,21 +103,25 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
               setTimeout(() => setCopied(false), 1200);
             });
           }}
-          className="absolute right-2 top-2 z-[2] rounded-[7px] bg-white/95 px-2 py-0.5 text-[11px] text-[var(--agx-ink-2)] opacity-0 shadow-sm ring-1 ring-[var(--agx-hairline)] transition-opacity hover:text-[var(--agx-ink)] group-hover:opacity-100"
+          className="absolute right-3 top-3 z-[2] rounded-[7px] bg-white/95 px-2 py-0.5 text-[11px] text-[var(--agx-ink-2)] opacity-0 shadow-sm ring-1 ring-[var(--agx-hairline)] transition-opacity hover:text-[var(--agx-ink)] group-hover:opacity-100"
         >
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      {bad && <p className="text-[11.5px] text-[var(--agx-negative)]">Not applied: {bad}</p>}
-      <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-[11px] text-[var(--agx-ink-3)]">{changed ? "⌘↵ to apply" : ""}</span>
-        <button type="button" disabled={!changed} onClick={() => (setV(text), setBad(null))} className="agx-pill h-8 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)] disabled:opacity-40">
-          Reset
-        </button>
-        <button type="button" disabled={!changed} onClick={apply} className="agx-pill-dark h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium disabled:opacity-40">
-          Apply
-        </button>
-      </div>
+      {/* only once you've typed: what to do with the change, floating over the bottom of the file */}
+      {changed && (
+        <div className="agx-sheet agx-enter absolute bottom-3 left-1/2 z-[3] flex -translate-x-1/2 items-center gap-2 rounded-[12px] py-1.5 pl-3.5 pr-1.5 text-[12px]">
+          <span className={bad ? "max-w-[320px] truncate text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)]"} title={bad ?? undefined}>
+            {bad ? `Not applied: ${bad}` : "Changes not applied · ⌘↵"}
+          </span>
+          <button type="button" onClick={() => (setV(text), setBad(null))} className="agx-pill h-8 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]">
+            Reset
+          </button>
+          <button type="button" onClick={apply} className="agx-pill-dark h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium">
+            Apply
+          </button>
+        </div>
+      )}
     </div>
   );
 }

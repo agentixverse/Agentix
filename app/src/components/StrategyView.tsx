@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, PanelRight, Download, MoreHorizontal, Pause, Play, Square } from "lucide-react";
+import { PanelRight, Pause, Play, Square } from "lucide-react";
 import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
@@ -65,7 +65,7 @@ interface StrategyViewProps {
 
 const TABS = ["details", "ai"] as const;
 /** The canvas's pages: the rules (seen as a full tree, a summary or the file's JSON), the backtest, the runs. */
-const PAGES = ["rules", "backtest", "runs"] as const;
+const PAGES = ["rules", "backtest", "missions"] as const;
 const VIEWS = ["tree", "summary", "json"] as const;
 type Page = (typeof PAGES)[number];
 type View = (typeof VIEWS)[number];
@@ -90,6 +90,12 @@ export function StrategyView(props: StrategyViewProps) {
   const [page, setPage] = useUrlState<Page>("page", "rules", oneOf(PAGES));
   // how the rules are seen; the last choice sticks for the session, across strategies
   const [view, setView] = useUrlState<View>("view", "tree", oneOf(VIEWS), "push", "rules-view");
+  const shown = (v: View) => page === "rules" && view === v;
+  const [summarySeen, setSummarySeen] = useState(false);
+  useEffect(() => {
+    if (shown("summary")) setSummarySeen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, view]);
   const setupKey = selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null;
   const addSetup = (section: Section) => {
     const added = addItem(strategy, section, props.threads, props.orbs);
@@ -175,13 +181,6 @@ export function StrategyView(props: StrategyViewProps) {
               <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
                 <PanelRight className="h-4 w-4" />
               </IconButton>
-              <MoreMenu
-                onCode={() => {
-                  setPage("rules");
-                  setView("json");
-                }}
-                onDownload={props.onDownload}
-              />
             </>
           }
         />
@@ -206,7 +205,9 @@ export function StrategyView(props: StrategyViewProps) {
                 : { inset: 0 }
             }
           >
-            {!frame || page !== "rules" || view === "json" ? null : view === "tree" ? (
+            {/* both canvases stay mounted once seen, only hidden, so each keeps where you panned and zoomed */}
+            {frame && (
+              <div className={`absolute inset-0 ${shown("tree") ? "" : "pointer-events-none invisible opacity-0"}`}>
               <TreeCanvas
                 strategy={strategy}
                 backtest={backtest}
@@ -230,13 +231,17 @@ export function StrategyView(props: StrategyViewProps) {
                   </div>
                 }
               />
-            ) : (
-              <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
+              </div>
+            )}
+            {frame && summarySeen && (
+              <div className={`absolute inset-0 ${shown("summary") ? "" : "pointer-events-none invisible opacity-0"}`}>
+                <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
+              </div>
             )}
           </div>
           {page === "rules" && view === "json" && (
             <div className="absolute inset-0 flex flex-col pt-[52px]">
-              <div className="agx-tile flex min-h-0 flex-1 flex-col rounded-[20px] p-4">
+              <div className="agx-tile flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px]">
                 <JsonEditor
                   label="Strategy file as JSON"
                   value={strategy}
@@ -246,7 +251,7 @@ export function StrategyView(props: StrategyViewProps) {
               </div>
             </div>
           )}
-          {page === "runs" && (
+          {page === "missions" && (
             <div className="absolute inset-0 flex flex-col pt-[52px]">
               <div className="agx-tile flex min-h-0 flex-1 flex-col rounded-[20px] p-5 pb-0">
                 <div className="agx-tile-scroll -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
@@ -274,7 +279,7 @@ export function StrategyView(props: StrategyViewProps) {
             />
           )}
           <div className="absolute left-0 top-0 z-10">
-            <Segmented value={page} options={[...PAGES]} labels={{ rules: "Rules", backtest: "Backtest", runs: "Runs" }} onChange={setPage} />
+            <Segmented value={page} options={[...PAGES]} labels={{ rules: "Rules", backtest: "Backtest", missions: "Missions" }} onChange={setPage} />
           </div>
           {page === "rules" && (
             <div className="absolute right-0 top-0 z-10">
@@ -320,7 +325,7 @@ export function StrategyView(props: StrategyViewProps) {
                     onStep={(id) => select(id)}
                   />
                 ) : (
-                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable={!deployment} onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} />
+                  <SetupSummary strategy={strategy} orbs={props.orbs} check={props.check} editable={!deployment} onEdit={props.onEdit} onOpen={(k) => select(`${SETUP_ID}/${k}`)} onDownload={props.onDownload} />
                 ))}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>
@@ -452,44 +457,3 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
-function MoreMenu({ onCode, onDownload }: { onCode: () => void; onDownload: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
-
-  const items: { label: string; Icon: typeof Code2; run: () => void }[] = [
-    { label: "Strategy file", Icon: Code2, run: onCode },
-    { label: "Download file", Icon: Download, run: onDownload },
-  ];
-  return (
-    <div ref={ref} className="relative">
-      <button type="button" aria-label="More" onClick={() => setOpen((o) => !o)} className="agx-pill flex h-[34px] w-[34px] items-center justify-center rounded-[9px] text-[var(--agx-ink)]">
-        <MoreHorizontal className="h-4 w-4" />
-      </button>
-      {open && (
-        <div className="agx-sheet absolute right-0 z-30 mt-1.5 w-[210px] rounded-[12px] p-1 agx-enter">
-          {items.map(({ label, Icon, run }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                run();
-              }}
-              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-[var(--agx-ink)] hover:bg-black/[0.05]"
-            >
-              <Icon className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" /> {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}

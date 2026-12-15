@@ -7,16 +7,17 @@ import { formatDateTime, formatHoldMs, formatPct, formatPrice, formatSignedUsd, 
  * every order, the stress test, the parameter sweep and the diagnostics. Every number comes from the replay response.
  */
 
-const th = "whitespace-nowrap px-3.5 py-2 text-[11px] font-medium text-[var(--agx-ink-3)]";
-const td = "px-3.5 py-2.5";
+const th = "whitespace-nowrap px-2.5 py-2 text-[11px] font-medium text-[var(--agx-ink-3)]";
+const td = "px-2.5 py-2.5";
 const signTone = (n: number) => (n >= 0 ? "var(--agx-positive)" : "var(--agx-negative)");
 
 export function ReportSection({ title, note, children, className = "" }: { title: string; note?: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`agx-tile min-w-0 rounded-[20px] p-5 ${className}`}>
+    <section className={`agx-tile flex min-w-0 flex-col rounded-[20px] p-5 ${className}`}>
       <h2 className="text-[13px] font-medium text-[var(--agx-ink)]">{title}</h2>
       {note && <p className="mt-0.5 text-[12px] text-[var(--agx-ink-3)]">{note}</p>}
-      <div className="mt-3">{children}</div>
+      {/* grows to the tile's bottom, so a table's sideways scrollbar always runs along that edge */}
+      <div className="mt-3 flex flex-1 flex-col">{children}</div>
     </section>
   );
 }
@@ -24,7 +25,7 @@ export function ReportSection({ title, note, children, className = "" }: { title
 export function OrdersTable({ backtest }: { backtest: BacktestResponse }) {
   if (backtest.fills.length === 0) return <p className="text-[13px] text-[var(--agx-ink-3)]">No orders filled in this window.</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="agx-tile-scroll -mx-5 -mb-5 flex-1 overflow-x-auto px-5 pb-5">
       <table className="w-full text-left text-[12.5px] tabular-nums">
         <thead>
           <tr className="border-b border-[var(--agx-hairline)]">
@@ -64,7 +65,7 @@ export function StressTable({ backtest }: { backtest: BacktestResponse }) {
   const rows = backtest.stress ?? [];
   if (rows.length === 0) return <p className="text-[13px] text-[var(--agx-ink-3)]">No stress rows in this replay.</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="agx-tile-scroll -mx-5 -mb-5 flex-1 overflow-x-auto px-5 pb-5">
       <table className="w-full text-left text-[12.5px] tabular-nums">
         <thead>
           <tr className="border-b border-[var(--agx-hairline)]">
@@ -100,7 +101,7 @@ export function SweepTable({ backtest, onApply }: { backtest: BacktestResponse; 
   if (!rows) return <p className="text-[13px] text-[var(--agx-ink-3)]">Replaying nearby values…</p>;
   if (rows.length === 0) return <p className="text-[13px] text-[var(--agx-ink-3)]">This strategy has no number the sweep knows how to vary.</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="agx-tile-scroll -mx-5 -mb-5 flex-1 overflow-x-auto px-5 pb-5">
       <table className="w-full text-left text-[12.5px] tabular-nums">
         <thead>
           <tr className="border-b border-[var(--agx-hairline)]">
