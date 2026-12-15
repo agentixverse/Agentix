@@ -422,20 +422,21 @@ const hm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-d
  * A run's journal, one block per mission, newest mission first. The header says which mission it is
  * and whether it is still running or done (and how long it ran); inside, what happened reads top to bottom.
  */
-/** A zigzag down a 9px-wide strip, from y0 to y1: what is still to come in the mission you're on. */
+/** A fine zigzag down the margin, from y0 to y1, centred on the line; it grows out of the straight part over its first 12px. */
 function zigzag(y0: number, y1: number): string {
   let d = `M4.5 ${y0}`;
   let left = true;
-  for (let y = y0 + 3; y < y1; y += 3) {
-    d += ` L${left ? 2 : 7} ${y}`;
+  for (let y = y0 + 2.5; y < y1; y += 2.5) {
+    const a = 1.5 * Math.min(1, (y - y0) / 12);
+    d += ` L${(4.5 + (left ? -a : a)).toFixed(2)} ${y}`;
     left = !left;
   }
   return `${d} L4.5 ${y1}`;
 }
 
 /**
- * The margin line of one mission. The one your scroll is on (its name stuck to the top) is a pixel thicker
- * and straight from its name down to where you're reading; below that, what is still to come, it zigzags.
+ * The margin line of one mission. The one your scroll is on (its name stuck to the top) is a pixel thicker:
+ * straight beside its stuck header (name and when), then a fine zigzag from there to the mission's end.
  * The zigzag rips down the line once, when the mission becomes the one you're on.
  */
 function MissionLine({ height, on, read, rip }: { height: number; on: boolean; read: number; rip: number }) {
@@ -448,7 +449,7 @@ function MissionLine({ height, on, read, rip }: { height: number; on: boolean; r
       ) : (
         <>
           <line x1="4.5" x2="4.5" y1="0" y2={y} stroke="var(--agx-ink)" strokeWidth="2" strokeLinecap="round" />
-          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink-3)" strokeWidth="1.25" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
+          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink-3)" strokeOpacity="0.55" strokeWidth="1" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
         </>
       )}
     </svg>
@@ -474,8 +475,9 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
         heights[id] = Math.max(0, r.height - 12);
         if (r.top <= box.top + 1 && r.bottom > box.top + 1) {
           on = id;
-          // where the eye reads: a third of the way down the column; above it is read, below it is still to come
-          read = box.top + box.height * 0.34 - (r.top + 10);
+          // the straight part ends level with the bottom of the mission's stuck header (its name and when)
+          const head = sec.querySelector("header")?.getBoundingClientRect();
+          read = (head ? head.bottom : box.top + 44) - (r.top + 10);
         }
       }
       setView((v) => {
