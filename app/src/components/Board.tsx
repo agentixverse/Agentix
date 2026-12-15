@@ -95,16 +95,19 @@ export function StrategiesBoard(props: {
   );
 }
 
-/** Stretch the scroller to the window's left, right and bottom edges; on small screens the dock owns the bottom. */
+/** Stretch the scroller to the window's left, right and bottom edges, at every width. */
 function boardBleed(frame: ReturnType<typeof useSpotFrame>, spot: HTMLElement | null): React.CSSProperties | undefined {
   if (!frame) return undefined;
-  const style: React.CSSProperties = { marginLeft: -frame.left, marginRight: -frame.right, paddingLeft: frame.left, paddingRight: frame.right };
   const main = spot?.closest("main");
-  if (frame.width >= 1024 && main) {
-    style.height = frame.height - frame.top;
-    style.marginBottom = -parseFloat(getComputedStyle(main).paddingBottom); // the page's bottom padding would add a scroll
-  }
-  return style;
+  return {
+    marginLeft: -frame.left,
+    marginRight: -frame.right,
+    paddingLeft: frame.left,
+    paddingRight: frame.right,
+    // at least down to the window's bottom; a screen too short for the columns grows the page instead
+    minHeight: frame.height - (frame.top + window.scrollY),
+    marginBottom: main ? -parseFloat(getComputedStyle(main).paddingBottom) : 0, // the page's bottom padding would add a scroll
+  };
 }
 
 function Column({
