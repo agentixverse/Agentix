@@ -181,7 +181,7 @@ function Column({
   const vWords = (id: number | undefined) =>
     id === undefined || versionNow === undefined ? "" : id === versionNow ? `rules v${c.saved?.versionCount ?? 1}` : "earlier rules";
 
-  const state = !d ? "Never deployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
+  const state = !d ? "Undeployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
   const missions = run ? new Set(run.feed.map((e) => e.missionId).filter(Boolean)).size : 0;
   const latestMission = run?.feed[0]?.missionId;
   const day0 = startOfDay;
@@ -239,7 +239,7 @@ function Column({
                 <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span> · created {timeAgo(d.createdAt, now)}
               </>
             ) : (
-              <>Never deployed</>
+              <span className="font-medium text-[var(--agx-ink)]">Undeployed</span>
             )}
             {!c.saved ? " · Not saved" : d ? "" : ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}`}
             {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
@@ -453,7 +453,7 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
             <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
-                <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
+                <p className={`mt-0.5 truncate text-[11px] tabular-nums ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>
                   {isRunning ? open!.word : `${dayLabel(start, now)}${end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}`}
                 </p>
               </div>

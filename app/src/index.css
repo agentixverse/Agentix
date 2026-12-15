@@ -539,33 +539,35 @@
   color: var(--agx-ink-inverse);
 }
 
-/* The running mission's margin line: darker and thicker than the others, fading down its length,
-   with a soft light travelling down it, so the eye stays on what is live. */
+/* The running mission's margin line: thicker and darker than the others, with a soft glow and a light
+   travelling down it, so the eye finds what is live and stays on it. */
 .agx-live-line::before,
 .agx-live-line::after {
   content: "";
   position: absolute;
-  left: -7px;
-  width: 2px;
-  border-radius: 2px;
+  left: -8px;
+  width: 3px;
+  border-radius: 3px;
   pointer-events: none;
 }
 .agx-live-line::before {
-  top: 10px;
+  top: 8px;
   bottom: 2px;
-  background: linear-gradient(to bottom, var(--agx-ink) 0%, color-mix(in srgb, var(--agx-ink) 55%, transparent) 55%, color-mix(in srgb, var(--agx-ink) 12%, transparent) 100%);
+  background: linear-gradient(to bottom, var(--agx-ink) 0%, var(--agx-ink) 45%, color-mix(in srgb, var(--agx-ink) 30%, transparent) 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--agx-ink) 22%, transparent);
 }
 .agx-live-line::after {
-  top: 10px;
-  height: 36px;
-  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.9), transparent);
-  animation: agx-live-run 2.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  top: 8px;
+  height: 64px;
+  background: linear-gradient(to bottom, transparent, #fff 50%, transparent);
+  animation: agx-live-run 2.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 @keyframes agx-live-run {
-  0% { top: 4px; opacity: 0; }
-  15% { opacity: 1; }
-  80% { opacity: 1; }
-  100% { top: calc(100% - 38px); opacity: 0; }
+  0% { top: 0; opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  /* it runs the stretch near the mission's name, where the eye is, not the whole (often off-screen) length */
+  100% { top: min(calc(100% - 66px), 260px); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .agx-live-line::after { animation: none; opacity: 0; }
