@@ -350,6 +350,13 @@
   outline-offset: 3px;
   animation: agx-ring 440ms linear;
 }
+/* Text you edit in place (a title, a description) is a text field once clicked, so it gets no ring either: focus
+   shows as the same soft background as hover, inside its own rounded box (a ring 3px out is clipped by the title). */
+.agx-inline:focus-visible {
+  outline: none;
+  animation: none;
+  background: rgba(25, 23, 24, 0.045);
+}
 /* the ring keeps its place 3px out. It is there, full strength, on the first frame of the press,
    swells thicker on a quick ease-out (outer edge about 1.2x the button), then settles back softly. */
 @keyframes agx-ring {

@@ -350,7 +350,7 @@ function InlineEdit({ value, onCommit, label, placeholder, small }: { value: str
           setDraft(value);
           setEditing(true);
         }}
-        className={`-mx-1.5 rounded-[8px] px-1.5 text-left transition-colors hover:bg-black/[0.045] ${small ? "w-max max-w-[min(60ch,calc(100vw-48px))] whitespace-normal" : "max-w-full truncate"} ${text} ${value ? "" : "text-[var(--agx-ink-3)]"}`}
+        className={`agx-inline -mx-1.5 rounded-[8px] px-1.5 text-left transition-colors hover:bg-black/[0.045] ${small ? "w-max max-w-[min(60ch,calc(100vw-48px))] whitespace-normal" : "max-w-full truncate"} ${text} ${value ? "" : "text-[var(--agx-ink-3)]"}`}
       >
         {value || placeholder}
       </button>
