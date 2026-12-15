@@ -658,8 +658,9 @@ export function App() {
               }`}
             >
               <Icon className="h-[17px] w-[17px]" strokeWidth={on ? 1.9 : 1.55} />
-              {count !== undefined && (
-                <span className={`pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9.5px] font-semibold tabular-nums ${on ? "bg-white text-[var(--agx-ink)]" : "bg-[var(--agx-ink)] text-white"}`}>
+              {/* a count is news from another page; on its own page the page itself shows it */}
+              {count !== undefined && !on && (
+                <span className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--agx-ink)] px-1 text-[9.5px] font-semibold tabular-nums text-white">
                   {count}
                 </span>
               )}

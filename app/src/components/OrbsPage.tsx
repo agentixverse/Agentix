@@ -165,7 +165,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
         sub={`Run by the ${o.thread} thread${thread ? ` · ${threadWords(thread)}` : ""}`}
         right={<span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>}
       />
-      <header className="agx-tile overflow-hidden rounded-[20px]">
+      <header className="agx-tile rounded-[20px]">
         <div className="px-6 py-5">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="flex flex-wrap items-end gap-x-10 gap-y-3 tabular-nums">
@@ -194,14 +194,14 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
             <AlertTriangle className="h-4 w-4 shrink-0" /> The kill switch is on: {myKills[0]!.reason}
           </div>
         )}
-        <nav className="flex items-center gap-6 border-t border-[var(--agx-hairline)] bg-black/[0.025] px-6" aria-label="Orb sections">
+        <nav className="flex items-center gap-3 rounded-b-[20px] border-t border-[var(--agx-hairline)] bg-black/[0.025] px-4" aria-label="Orb sections">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
               aria-current={tab === t.id ? "page" : undefined}
-              className={`-mb-px h-10 border-b-2 text-[13px] transition-colors ${tab === t.id ? "border-[var(--agx-ink)] text-[var(--agx-ink)]" : "border-transparent text-[var(--agx-ink-3)] hover:text-[var(--agx-ink)]"}`}
+              className={`relative my-1 h-8 rounded-[8px] px-2 text-[13px] transition-colors after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full ${tab === t.id ? "text-[var(--agx-ink)] after:bg-[var(--agx-ink)]" : "text-[var(--agx-ink-3)] hover:text-[var(--agx-ink)]"}`}
             >
               {t.label}
             </button>
