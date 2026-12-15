@@ -29,7 +29,7 @@ const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "w
 
 const ms = (at: string | number | undefined) => Number(new Date(at ?? 0));
 
-/** One column per strategy. It shows the latest run; earlier runs open from the list under it. */
+/** One column per strategy, showing its latest run. Earlier runs are on the strategy's Missions page. */
 export function StrategiesBoard(props: {
   columns: BoardColumn[];
   loading: boolean;
@@ -63,7 +63,7 @@ export function StrategiesBoard(props: {
     <div>
       <PageTitle
         title="Strategies"
-        sub="One column per strategy, with its runs and what each one did. Several can run at once."
+        sub="One column per strategy, with its latest run and what it did. Several can run at once."
         right={
           props.columns.length > 1 ? (
             <Segmented value={sort} options={["recent", "name", "orders"] as Sort[]} labels={{ recent: "Latest", name: "Name", orders: "Orders" }} onChange={setSort} />
@@ -135,8 +135,6 @@ function Column({
   onDelete: (c: BoardColumn) => void;
 }) {
   const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
-  const [showRuns, setShowRuns] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -170,16 +168,13 @@ function Column({
   };
 
   const latest = c.runs[0];
-  const run = c.runs.find((r) => String(r.deployment.id) === picked) ?? latest;
-  const isLatest = run === latest;
+  // the board shows each strategy's latest run; every earlier one is on the strategy's Missions page
+  const run = latest;
+  const versionNow = c.saved?.versionId;
   const d = run?.deployment;
   const current = d && ACTIVE.includes(d.status);
   const live = d && LIVE.includes(d.status);
   const paused = d?.status === "paused";
-  const earlier = c.runs.slice(1);
-  const versionNow = c.saved?.versionId;
-  const vWords = (id: number | undefined) =>
-    id === undefined || versionNow === undefined ? "" : id === versionNow ? `rules v${c.saved?.versionCount ?? 1}` : "earlier rules";
 
   const state = !d ? "Undeployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
   const missions = run ? new Set(run.feed.map((e) => e.missionId).filter(Boolean)).size : 0;
@@ -223,9 +218,9 @@ function Column({
             <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
           </button>
           <div className={`agx-swap absolute right-4 top-2.5 flex items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-            {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
-            {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
-            {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+            {live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+            {paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+            {current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
             <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
               Open
             </button>
@@ -236,7 +231,7 @@ function Column({
             {/* one line for where the strategy stands; scrolled, it swaps for the run's counts */}
             {d ? (
               <>
-                <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span> · created {timeAgo(d.createdAt, now)}
+                <span className="font-medium text-[var(--agx-ink)]">{state}</span> · created {timeAgo(d.createdAt, now)}
               </>
             ) : (
               <span className="font-medium text-[var(--agx-ink)]">Undeployed</span>
@@ -245,7 +240,7 @@ function Column({
             {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
           </p>
           <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-            <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
+            <span className="font-medium text-[var(--agx-ink)]">{state}</span>
             {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
           </p>
         </div>
@@ -269,11 +264,10 @@ function Column({
 
           <div className="mt-3 flex gap-1.5">
             <Pill dark onClick={() => onOpen(c)}>Open</Pill>
-            {!isLatest && <Pill onClick={() => setPicked(null)}>Latest run</Pill>}
             <div className="ml-auto flex gap-0.5">
-              {isLatest && live && d && <IconButton label="Pause" onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
-              {isLatest && paused && d && <IconButton label="Resume" onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
-              {isLatest && current && d && <IconButton label="Stop" title="Stop and sell what it holds" danger onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+              {live && d && <IconButton label="Pause" onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+              {paused && d && <IconButton label="Resume" onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+              {current && d && <IconButton label="Stop" title="Stop and sell what it holds" danger onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
               {c.saved && !c.deployment && (
                 <IconButton label={`Delete ${strategyTitle(c.strategy)}`} title="Delete this strategy" danger onClick={() => onDelete(c)} icon={<Trash2 className="h-3.5 w-3.5" />} />
               )}
@@ -308,7 +302,7 @@ function Column({
               {shown.length === 0 ? (
                 <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
               ) : (
-                <MissionFeed scroller={scrollRef} entries={shown} now={now} open={isLatest && (live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
+                <MissionFeed scroller={scrollRef} entries={shown} now={now} open={(live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
               )}
             </>
           )}
@@ -340,40 +334,6 @@ function Column({
           now={now}
           count={(r) => new Set(inRange(run.feed, r).map((e) => e.missionId)).size}
         />
-      )}
-
-      {earlier.length > 0 && (
-        <div className="border-t border-[var(--agx-hairline)] px-3 py-2">
-          <button type="button" onClick={() => setShowRuns((v) => !v)} className="flex w-full items-center justify-between px-1 text-[12px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
-            <span>Earlier runs ({earlier.length})</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showRuns ? "rotate-180" : ""}`} />
-          </button>
-          {showRuns && (
-            <ul className="mt-1.5 max-h-[160px] space-y-0.5 overflow-y-auto">
-              {earlier.map((r) => {
-                const on = r === run;
-                const end = r.feed[0]?.at;
-                return (
-                  <li key={r.deployment.id}>
-                    <button
-                      type="button"
-                      onClick={() => setPicked(String(r.deployment.id))}
-                      className={`flex w-full items-baseline justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-[12px] ${on ? "bg-[var(--agx-ink)] text-white" : "text-[var(--agx-ink)] hover:bg-black/[0.04]"}`}
-                    >
-                      <span>
-                        Run #{r.deployment.id} · {dayLabel(ms(r.deployment.createdAt), now)}
-                        {end ? ` → ${dayLabel(ms(end), now)}` : ""}
-                      </span>
-                      <span className={`shrink-0 tabular-nums ${on ? "text-white/70" : "text-[var(--agx-ink-3)]"}`}>
-                        {r.deployment.fillsCount ?? 0} orders{vWords(r.deployment.versionId) ? ` · ${vWords(r.deployment.versionId)}` : ""}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
       )}
 
       <form onSubmit={submit} className="border-t border-[var(--agx-hairline)] p-2.5">
