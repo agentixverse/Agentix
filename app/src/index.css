@@ -280,9 +280,7 @@
 .agx-col-scroll.agx-fade-y {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent), linear-gradient(#000 0 0);
 }
-/* its scrollbar runs below the pinned bar, not beside it */
 .agx-col-scroll::-webkit-scrollbar-track {
-  margin-top: var(--agx-stick, 0px);
   margin-bottom: 6px;
 }
 /* two states sharing one spot: the leaving one lifts and fades, the arriving one settles in */

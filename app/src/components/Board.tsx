@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
 import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
 import { RangeCalendar, type DateRange } from "./RangeCalendar";
@@ -144,20 +144,12 @@ function Column({
   // What the feed shows: the latest mission, or the days picked on the calendar. A new run starts on its latest mission.
   const [range, setRange] = useState<DateRange | undefined>(undefined);
   const [picking, setPicking] = useState(false);
-  const [barH, setBarH] = useState(0);
   // the bar turns into its mini state once the details (with the action buttons) have gone under it
   const onScroll = () => {
-    const el = scrollRef.current, details = detailsRef.current, bar = barRef.current;
-    if (!el || !details || !bar) return;
-    setStuck(el.scrollTop + bar.offsetHeight >= details.offsetTop + details.offsetHeight - 8);
+    const el = scrollRef.current, details = detailsRef.current;
+    if (!el || !details) return;
+    setStuck(el.scrollTop >= details.offsetTop + details.offsetHeight - 8);
   };
-  useLayoutEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    const ro = new ResizeObserver(() => setBarH(bar.offsetHeight));
-    ro.observe(bar);
-    return () => ro.disconnect();
-  }, []);
 
   const latest = c.runs[0];
   const run = c.runs.find((r) => String(r.deployment.id) === picked) ?? latest;
@@ -205,43 +197,43 @@ function Column({
     <section className="agx-tile relative flex min-h-[27.5rem] w-[340px] shrink-0 flex-col overflow-hidden rounded-[18px]">
       {/* The card's top scrolls away with its activity. The name stays pinned; once the details have
           gone under it, the pinned bar swaps the rules line for the essentials and the actions. */}
-      <div ref={scrollRef} onScroll={onScroll} className="agx-fade-y agx-col-scroll relative min-h-0 flex-1 overflow-y-auto" style={{ "--agx-stick": `${barH}px` } as React.CSSProperties}>
-        {/* Pinned bar. Scrolled, it turns two-tone like an orb card: the name and actions on the card,
-            the run's state in a tinted strip under a hairline. Same height either way, so nothing jumps. */}
-        <div ref={barRef} className={`agx-col-bar sticky top-0 z-[2] ${stuck ? "agx-col-bar-stuck" : ""}`}>
-          <div className="relative px-4 pt-4">
-            <button type="button" onClick={() => onOpen(c)} className={`block min-w-0 max-w-full text-left transition-[padding] duration-200 ${stuck ? "pr-28" : ""}`}>
-              <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
+      {/* Pinned bar, above the scroll so it spans the card edge to edge. Scrolled, it turns two-tone like an orb card: the name and actions on the card,
+          the run's state in a tinted strip under a hairline. Same height either way, so nothing jumps. */}
+      <div ref={barRef} className={`agx-col-bar relative z-[2] shrink-0 ${stuck ? "agx-col-bar-stuck" : ""}`}>
+        <div className="relative px-4 pt-4">
+          <button type="button" onClick={() => onOpen(c)} className={`block min-w-0 max-w-full text-left transition-[padding] duration-200 ${stuck ? "pr-28" : ""}`}>
+            <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
+          </button>
+          <div className={`agx-swap absolute right-4 top-2.5 flex items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+            {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+            {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+            {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+            <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
+              Open
             </button>
-            <div className={`agx-swap absolute right-4 top-2.5 flex items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-              {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
-              {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
-              {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
-              <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
-                Open
-              </button>
-            </div>
-          </div>
-          <div className="agx-col-strip mt-1.5 grid border-y px-4 py-1 text-[12px]">
-            <p className={`agx-swap col-start-1 row-start-1 -translate-y-[7px] truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
-              {/* one line for where the strategy stands; scrolled, it swaps for the run's counts */}
-              {d ? (
-                <>
-                  <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span> · created {timeAgo(d.createdAt, now)}
-                </>
-              ) : (
-                <>Never deployed</>
-              )}
-              {!c.saved ? " · Not saved" : d ? "" : ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}`}
-              {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
-            </p>
-            <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-              <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
-              {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
-            </p>
           </div>
         </div>
+        <div className="agx-col-strip mt-1.5 grid border-y px-4 py-1 text-[12px]">
+          <p className={`agx-swap col-start-1 row-start-1 -translate-y-[7px] truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
+            {/* one line for where the strategy stands; scrolled, it swaps for the run's counts */}
+            {d ? (
+              <>
+                <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span> · created {timeAgo(d.createdAt, now)}
+              </>
+            ) : (
+              <>Never deployed</>
+            )}
+            {!c.saved ? " · Not saved" : d ? "" : ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}`}
+            {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
+          </p>
+          <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+            <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
+            {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
+          </p>
+        </div>
+      </div>
 
+      <div ref={scrollRef} onScroll={onScroll} className="agx-fade-y agx-col-scroll relative min-h-0 flex-1 overflow-y-auto">
         <div ref={detailsRef} className="border-b border-[var(--agx-hairline)] px-4 pb-3 pt-1.5">
           {d && current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow && (
             <p className="mb-3 text-[12px] leading-relaxed text-[var(--agx-warning)]">Rules v{c.saved?.versionCount} is newer than what runs here. Deploy again to use it.</p>
@@ -444,7 +436,7 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
             aria-label={`Mission ${id}`}
             className={missions.length > 1 ? "relative before:absolute before:-left-1.5 before:bottom-0.5 before:top-2.5 before:w-px before:bg-[var(--agx-hairline-strong)]" : undefined}
           >
-            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
+            <header className="sticky top-0 z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-gradient-to-b after:from-[var(--agx-surface-solid)] after:to-transparent">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
                 <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
