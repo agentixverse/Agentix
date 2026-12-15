@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useSpotFrame } from "../lib/frame";
 import { ArrowUp, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
 import type { Deployment, JournalEntry } from "../types";
 import { journalSentence, strategyTitle } from "../lib/plain";
@@ -43,6 +44,8 @@ export function StrategiesBoard(props: {
 }) {
   const now = useNow(10_000);
   const [sort, setSort] = useState<Sort>("recent");
+  const spotRef = useRef<HTMLDivElement>(null);
+  const frame = useSpotFrame(spotRef, [props.loading, props.columns.length]);
 
   const columns = useMemo(() => {
     const last = (c: BoardColumn) =>
@@ -77,14 +80,31 @@ export function StrategiesBoard(props: {
           />
         </div>
       ) : (
-        <div className="agx-fade-x mt-5 flex gap-8 overflow-x-auto pb-3">
-          {columns.map((c) => (
-            <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
-          ))}
-        </div>
+        // The scroller runs to the window's edges, so its scrollbar sits on the page's bottom edge
+        // the way the page's own scrollbar sits on its right edge. Columns keep their place.
+        <>
+          <div ref={spotRef} className="mt-5" />
+          <div className="agx-fade-x flex items-start gap-8 overflow-x-auto" style={boardBleed(frame, spotRef.current)}>
+            {columns.map((c) => (
+              <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
+}
+
+/** Stretch the scroller to the window's left, right and bottom edges; on small screens the dock owns the bottom. */
+function boardBleed(frame: ReturnType<typeof useSpotFrame>, spot: HTMLElement | null): React.CSSProperties | undefined {
+  if (!frame) return undefined;
+  const style: React.CSSProperties = { marginLeft: -frame.left, marginRight: -frame.right, paddingLeft: frame.left, paddingRight: frame.right };
+  const main = spot?.closest("main");
+  if (frame.width >= 1024 && main) {
+    style.height = frame.height - frame.top;
+    style.marginBottom = -parseFloat(getComputedStyle(main).paddingBottom); // the page's bottom padding would add a scroll
+  }
+  return style;
 }
 
 function Column({
@@ -138,7 +158,7 @@ function Column({
   };
 
   return (
-    <section className="agx-tile flex h-[calc(100vh-250px)] min-h-[440px] w-[340px] shrink-0 flex-col rounded-[18px]">
+    <section className="agx-tile flex h-[calc(100vh-234px)] min-h-[440px] w-[340px] shrink-0 flex-col rounded-[18px]">
       <header className="border-b border-[var(--agx-hairline)] p-4 pb-3">
         <div className="flex items-start justify-between gap-2">
           <button type="button" onClick={() => onOpen(c)} className="min-w-0 text-left">

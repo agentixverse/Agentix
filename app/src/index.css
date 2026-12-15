@@ -230,7 +230,11 @@
   --agx-fade: 16px;
   padding-inline: var(--agx-fade);
   margin-inline: calc(var(--agx-fade) * -1);
-  mask-image: linear-gradient(to right, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent);
+  /* the fade stops above the scrollbar (6px), which stays solid */
+  mask-image: linear-gradient(to right, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent), linear-gradient(#000 0 0);
+  mask-size: 100% calc(100% - 6px), 100% 6px;
+  mask-position: top, bottom;
+  mask-repeat: no-repeat;
 }
 @media (min-width: 640px) {
   .agx-fade-x {
@@ -238,7 +242,11 @@
   }
 }
 .agx-fade-y {
-  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
+  /* the fade stops left of the scrollbar (6px), which stays solid */
+  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent), linear-gradient(#000 0 0);
+  mask-size: calc(100% - 6px) 100%, 6px 100%;
+  mask-position: left, right;
+  mask-repeat: no-repeat;
 }
 /* A canvas you pan: the moving layer (cards, links, dots) fades out on all four sides
    into its lane; the controls on top stay sharp */
