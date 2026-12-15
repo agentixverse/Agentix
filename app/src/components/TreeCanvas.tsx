@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { controlsStyle, fitIntoSpot, fitWhenMeasured, type Frame } from "../lib/frame";
 import {
   Background,
   BackgroundVariant,
@@ -7,7 +8,6 @@ import {
   MarkerType,
   Position,
   ReactFlow,
-  useNodesInitialized,
   useReactFlow,
   type Edge,
   type Node,
@@ -346,26 +346,29 @@ function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined)
   return { nodes, edges };
 }
 
-function AutoFit({ box }: { box: React.RefObject<HTMLDivElement | null> }) {
-  const { fitView } = useReactFlow();
-  const ready = useNodesInitialized();
+function AutoFit({ box, frame, inited }: { box: React.RefObject<HTMLDivElement | null>; frame?: Frame | null; inited: boolean }) {
+  const flow = useReactFlow();
+  const ready = inited;
   useEffect(() => {
     if (!ready) return;
-    const fit = () => void fitView({ padding: 0.08, maxZoom: 1 });
-    const t = window.setTimeout(fit, 60);
-    if (!box.current) return () => window.clearTimeout(t);
-    const ro = new ResizeObserver(() => window.setTimeout(fit, 60));
-    ro.observe(box.current);
+    const fit = () => (frame ? fitIntoSpot(flow, frame, 24, 0.6, 1) : void flow.fitView({ padding: 0.08, maxZoom: 1 }));
+    const stops: (() => void)[] = [fitWhenMeasured(fit)];
+    const again = () => stops.push(fitWhenMeasured(fit));
+    window.addEventListener("agx-refit", again);
+    const ro = box.current ? new ResizeObserver(again) : null;
+    if (box.current) ro?.observe(box.current);
     return () => {
-      window.clearTimeout(t);
-      ro.disconnect();
+      stops.forEach((stop) => stop());
+      ro?.disconnect();
+      window.removeEventListener("agx-refit", again);
     };
-  }, [ready, fitView, box]);
+  }, [ready, flow, box, frame]);
   return null;
 }
 
-export function TreeCanvas({ strategy, backtest }: { strategy: AgentixStrategyFile; backtest: BacktestResponse | null }) {
+export function TreeCanvas({ strategy, backtest, frame }: { strategy: AgentixStrategyFile; backtest: BacktestResponse | null; frame?: Frame | null }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const [inited, setInited] = useState(false);
   const { nodes, edges } = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
   return (
     <div ref={boxRef} className="h-full w-full">
@@ -375,7 +378,8 @@ export function TreeCanvas({ strategy, backtest }: { strategy: AgentixStrategyFi
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        fitView
+        fitView={!frame}
+        onInit={() => setInited(true)}
         fitViewOptions={{ padding: 0.08, maxZoom: 1 }}
         minZoom={0.2}
         maxZoom={1.6}
@@ -387,8 +391,8 @@ export function TreeCanvas({ strategy, backtest }: { strategy: AgentixStrategyFi
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
-        <Controls showInteractive={false} position="bottom-left" />
-        <AutoFit box={boxRef} />
+        <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onFitView={() => requestAnimationFrame(() => window.dispatchEvent(new Event("agx-refit")))} />
+        <AutoFit box={boxRef} frame={frame} inited={inited} />
       </ReactFlow>
     </div>
   );

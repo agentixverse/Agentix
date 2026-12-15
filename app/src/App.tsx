@@ -683,7 +683,7 @@ export function App() {
 
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
         {/* Top bar: the Agentix mark and the sector */}
-        <header data-focus-skip className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
+        <header data-focus-skip className="relative z-[2] mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
           <SectorSelector
             sectors={boot?.sectors ?? []}
             current={boot?.sectors?.find((x) => x.current)}

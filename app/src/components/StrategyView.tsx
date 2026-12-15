@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
 import type { AgentixStrategyFile, BacktestFill, BacktestResponse, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { baseSymbolOf, strategyTitle } from "../lib/plain";
+import { useSpotFrame } from "../lib/frame";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { TreeCanvas } from "./TreeCanvas";
@@ -48,6 +49,8 @@ export function StrategyView(props: StrategyViewProps) {
   const [tab, setTab] = useState<"replay" | "trades" | "ai">("replay");
   const [canvas, setCanvas] = useState<"tree" | "summary">("tree");
   const base = baseSymbolOf(graph);
+  const spotRef = useRef<HTMLDivElement>(null);
+  const frame = useSpotFrame(spotRef, [aiOpen]);
   const running = Boolean(deployment && ["live", "running"].includes(deployment.status));
   const paused = deployment?.status === "paused";
   const tested = Boolean(backtest);
@@ -74,7 +77,7 @@ export function StrategyView(props: StrategyViewProps) {
   return (
     <div>
       {/* One slim bar, like the agentix-full builder */}
-      <div className="flex min-h-14 items-center gap-2">
+      <div className="relative z-[1] flex min-h-14 items-center gap-2">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[22px] leading-tight tracking-[-0.02em] text-[var(--agx-ink)]" title={graph.directions || strategy.directions}>
             {strategyTitle(strategy)}
@@ -113,12 +116,16 @@ export function StrategyView(props: StrategyViewProps) {
 
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div className="relative h-[440px] overflow-hidden lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
-          <div className="agx-fade-all absolute inset-0">
-            {canvas === "tree" ? (
-              <TreeCanvas strategy={strategy} backtest={backtest} />
+        <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
+          {/* The tree's layer covers the whole window and feathers out at its edges; it fits into this spot */}
+          <div
+            className="agx-fade-all absolute"
+            style={frame ? { left: -frame.left, top: -frame.top, width: frame.width, height: frame.height } : { inset: 0 }}
+          >
+            {!frame ? null : canvas === "tree" ? (
+              <TreeCanvas strategy={strategy} backtest={backtest} frame={frame} />
             ) : (
-              <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} />
+              <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
             )}
           </div>
           <div className="absolute left-3 top-3 z-10">
@@ -138,7 +145,7 @@ export function StrategyView(props: StrategyViewProps) {
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
+          <aside className="agx-tile relative z-[1] flex h-[440px] flex-col rounded-[20px] p-4 lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
             <div className="mb-3">
               <Segmented
                 value={tab}

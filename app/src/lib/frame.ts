@@ -1,0 +1,77 @@
+import { useLayoutEffect, useState } from "react";
+
+/**
+ * The canvas layer spans the whole window, edge to edge, so it feathers out at the screen's edges.
+ * The "spot" is where the tree should sit when it fits: the same box the canvas used to have.
+ * A Frame is that spot's distance from each window edge, in px.
+ */
+export type Frame = { top: number; right: number; bottom: number; left: number; width: number; height: number };
+
+export function useSpotFrame(spot: React.RefObject<HTMLElement | null>, deps: unknown[] = []): Frame | null {
+  const [frame, setFrame] = useState<Frame | null>(null);
+  useLayoutEffect(() => {
+    const el = spot.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      const next = { top: r.top, left: r.left, right: width - r.right, bottom: height - r.bottom, width, height };
+      setFrame((prev) =>
+        prev && (Object.keys(next) as (keyof Frame)[]).every((k) => Math.round(prev[k]) === Math.round(next[k])) ? prev : next,
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spot, ...deps]);
+  return frame;
+}
+
+/** Keep the zoom buttons where they sat in the spot's bottom-left corner. */
+export function controlsStyle(frame: Frame | null | undefined): React.CSSProperties | undefined {
+  if (!frame) return undefined;
+  return { margin: 0, left: frame.left + 15, bottom: frame.bottom + 15 };
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+type Flow = { getNodes: () => unknown[]; getNodesBounds: (nodes: never[]) => Rect; setViewport: (v: { x: number; y: number; zoom: number }) => unknown };
+
+/**
+ * Centre the cards in the spot. Never shrink them below `minZoom` so they stay readable;
+ * a tree taller than the spot starts at its top and feathers out below.
+ */
+export function fitIntoSpot(flow: Flow, frame: Frame, gap: number, minZoom: number, maxZoom: number) {
+  const nodes = flow.getNodes();
+  if (nodes.length === 0) return false;
+  const b = flow.getNodesBounds(nodes as never[]);
+  const left = frame.left + gap;
+  const top = frame.top + gap;
+  const w = frame.width - frame.left - frame.right - gap * 2;
+  const h = frame.height - frame.top - frame.bottom - gap * 2;
+  if (w <= 0 || h <= 0 || b.width <= 0 || b.height <= 0) return false;
+  const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(w / b.width, h / b.height)));
+  const x = left + Math.max(0, (w - b.width * zoom) / 2) - b.x * zoom;
+  const y = top + Math.max(0, (h - b.height * zoom) / 2) - b.y * zoom;
+  void flow.setViewport({ x, y, zoom });
+  return true;
+}
+
+/** Fit as soon as the cards have a size: try each frame, for up to half a second. */
+export function fitWhenMeasured(fit: () => boolean | void): () => void {
+  let tries = 0;
+  let id = 0;
+  const step = () => {
+    if (fit() === false && tries++ < 30) id = requestAnimationFrame(step);
+  };
+  id = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(id);
+}

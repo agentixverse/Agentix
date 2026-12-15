@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { controlsStyle, fitIntoSpot, fitWhenMeasured, type Frame } from "../lib/frame";
 import {
   Background,
   BackgroundVariant,
@@ -9,7 +10,6 @@ import {
   type Edge,
   type Node,
   type NodeProps,
-  useNodesInitialized,
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -150,10 +150,12 @@ interface FlowCanvasProps {
   busy: boolean;
   failed?: boolean;
   onPatch: PatchFn;
+  frame?: Frame | null;
 }
 
-export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: FlowCanvasProps) {
+export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch, frame }: FlowCanvasProps) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const [inited, setInited] = useState(false);
   const { nodes, edges } = useMemo(() => {
     const signalNode = graph.nodes.find((n) => n.kind === "signal");
     const triggerNode = graph.nodes.find((n) => n.kind === "trigger");
@@ -305,7 +307,8 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        fitView
+        fitView={!frame}
+        onInit={() => setInited(true)}
         fitViewOptions={{ padding: 0.14, maxZoom: 1.05 }}
         minZoom={0.4}
         maxZoom={1.6}
@@ -317,26 +320,31 @@ export function FlowCanvas({ graph, backtest, days, busy, failed, onPatch }: Flo
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
-        <Controls showInteractive={false} position="bottom-left" />
-        <AutoFit box={boxRef} />
+        <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onFitView={() => requestAnimationFrame(() => window.dispatchEvent(new Event("agx-refit")))} />
+        <AutoFit box={boxRef} frame={frame} inited={inited} />
       </ReactFlow>
     </div>
   );
 }
 
 /** Fit the cards once they are measured, and again whenever the canvas changes size. */
-function AutoFit({ box }: { box: React.RefObject<HTMLDivElement | null> }) {
-  const { fitView } = useReactFlow();
-  const ready = useNodesInitialized();
+function AutoFit({ box, frame, inited }: { box: React.RefObject<HTMLDivElement | null>; frame?: Frame | null; inited: boolean }) {
+  const flow = useReactFlow();
+  const ready = inited;
   useEffect(() => {
     if (!ready) return;
-    const fit = () => void fitView({ padding: 0.2, maxZoom: 1 });
-    fit();
-    if (!box.current) return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(box.current);
-    return () => ro.disconnect();
-  }, [ready, fitView, box]);
+    const fit = () => (frame ? fitIntoSpot(flow, frame, 48, 0.6, 1) : void flow.fitView({ padding: 0.08, maxZoom: 1 }));
+    const stops: (() => void)[] = [fitWhenMeasured(fit)];
+    const again = () => stops.push(fitWhenMeasured(fit));
+    window.addEventListener("agx-refit", again);
+    const ro = box.current ? new ResizeObserver(again) : null;
+    if (box.current) ro?.observe(box.current);
+    return () => {
+      stops.forEach((stop) => stop());
+      ro?.disconnect();
+      window.removeEventListener("agx-refit", again);
+    };
+  }, [ready, flow, box, frame]);
   return null;
 }
 
