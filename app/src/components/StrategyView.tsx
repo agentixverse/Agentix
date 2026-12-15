@@ -10,10 +10,11 @@ import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { SETUP_ID, TreeCanvas } from "./TreeCanvas";
 import { BacktestView } from "./BacktestView";
-import { BlockPanel, JsonPanel, KindMenu } from "./BlockPanel";
+import { BlockPanel, KindMenu } from "./BlockPanel";
+import { JsonEditor } from "./JsonEditor";
 import { SetupPanel } from "./SetupPanel";
 import { RunsPanel } from "./RunsPanel";
-import { addInside, newNode } from "../lib/tree";
+import { addInside, newNode, replace } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
 export type SaveState = "unsaved" | "saving" | "saved";
@@ -74,6 +75,8 @@ export function StrategyView(props: StrategyViewProps) {
   const [aiOpen, setAiOpen] = useState(true);
   // the canvas view, the panel's tab and the step being edited live in the address, so each can be linked and Back works
   const [tab, setTab] = useUrlState<Tab>("panel", "details", oneOf(TABS));
+  // Details shows the selected thing's fields, or its JSON (a step's own, or the whole file for Setup)
+  const [as, setAs] = useUrlState<"fields" | "json">("as", "fields", oneOf(["fields", "json"] as const), "replace");
   // the block being edited; clicking one on the canvas opens the Block tab
   const [selected, setSelected] = useUrlState<string | null>("step", null, (v) => v.startsWith(SETUP_ID) || Boolean(find(strategy.tree, v)), "replace");
   const select = (id: string | null) => {
@@ -83,6 +86,7 @@ export function StrategyView(props: StrategyViewProps) {
       setTab("details");
     }
   };
+  const stepNode = selected && !selected.startsWith(SETUP_ID) ? (find(strategy.tree, selected)?.node ?? null) : null;
   const [canvas, setCanvas] = useUrlState<View>("view", "tree", oneOf(VIEWS));
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
@@ -264,18 +268,41 @@ export function StrategyView(props: StrategyViewProps) {
               />
             </div>
             <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
-              {tab === "details" &&
-                (selected && !selected.startsWith(SETUP_ID) ? (
-                  <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
-                ) : (
-                  <div className="space-y-3">
-                    <div>
-                      <p className="text-[11px] text-[var(--agx-ink-3)]">Setup</p>
-                      <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to. Click a step on the canvas to change it.</p>
-                    </div>
-                    <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} focus={selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null} />
+              {tab === "details" && (
+                <>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-[11px] text-[var(--agx-ink-3)]">{stepNode ? (as === "json" ? `Step · ${stepNode.id}` : "Step") : as === "json" ? "Setup · the whole file" : "Setup"}</span>
+                    <Segmented value={as} options={["fields", "json"] as ("fields" | "json")[]} labels={{ fields: "Fields", json: "JSON" }} onChange={setAs} />
                   </div>
-                ))}
+                  {as === "json" ? (
+                    stepNode ? (
+                      <JsonEditor
+                        label={`${stepNode.id} as JSON`}
+                        value={stepNode}
+                        check={(v) => (v && typeof v === "object" && !Array.isArray(v) && "kind" in v && "id" in v ? null : "a step needs at least an id and a kind")}
+                        onApply={(v) => {
+                          props.onEdit(replace(strategy, stepNode.id, v));
+                          if (v.id !== stepNode.id) select(v.id);
+                        }}
+                      />
+                    ) : (
+                      <JsonEditor
+                        label="Strategy file as JSON"
+                        value={strategy}
+                        check={(v) => (v && typeof v === "object" && "tree" in v ? null : "a strategy file needs at least a tree")}
+                        onApply={props.onEdit}
+                      />
+                    )
+                  ) : stepNode ? (
+                    <BlockPanel strategy={strategy} selected={stepNode.id} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to. Click a step on the canvas to change it.</p>
+                      <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} focus={selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null} />
+                    </div>
+                  )}
+                </>
+              )}
               {tab === "runs" && <RunsPanel strategyId={props.strategyId} journal={props.journal} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>

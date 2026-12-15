@@ -238,7 +238,8 @@ export function SetupPanel({
       >
         {Object.keys(inputs).length === 0 && <p className="text-[12.5px] text-[var(--agx-ink-3)]">None yet. A strategy that trades needs a pair.</p>}
         {Object.entries(inputs).map(([name, spec]) => (
-          <div key={name} data-setup={`inputs/${name}`} className="flex items-center gap-1.5 rounded-[10px]">
+          <div key={name} data-setup={`inputs/${name}`} className="space-y-1.5 rounded-[12px] bg-white/60 px-2.5 py-2 ring-1 ring-[var(--agx-hairline)]">
+            <div className="flex items-center gap-1.5">
             <NameField label="Input name" value={name} taken={Object.keys(inputs)} onRename={(v) => put({ inputs: rekey(inputs, name, v) })} />
             <select
               aria-label={`${name} type`}
@@ -255,6 +256,17 @@ export function SetupPanel({
               <option value="integer">whole</option>
               <option value="string">text</option>
             </select>
+            <span className="flex-1" />
+            <Remove
+              label={`Remove ${name}`}
+              onClick={() => {
+                const next = { ...inputs };
+                delete next[name];
+                put({ inputs: next });
+              }}
+            />
+            </div>
+            <div className="flex items-center gap-1.5">
             <input
               key={`${name}:${showDefault(spec)}`}
               aria-label={`${name} value`}
@@ -275,14 +287,7 @@ export function SetupPanel({
               <option value="fixed">fixed</option>
               <option value="deploy">deploy</option>
             </select>
-            <Remove
-              label={`Remove ${name}`}
-              onClick={() => {
-                const next = { ...inputs };
-                delete next[name];
-                put({ inputs: next });
-              }}
-            />
+            </div>
           </div>
         ))}
       </Section>
