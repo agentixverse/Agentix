@@ -623,9 +623,8 @@ function MissionFeed({ entries, now, open, scroller }: { entries: JournalEntry[]
         );
       })}
     </div>
-    {/* in a group, room after the last mission so its name can reach the top too (the down arrow ignores it);
-        a single mission has no line, so it needs none */}
-    {missions.length > 1 && <div data-agx-tail aria-hidden style={{ height: view.tail }} />}
+    {/* room after the last mission, so its name can reach the top too (the down arrow ignores it) */}
+    <div data-agx-tail aria-hidden style={{ height: view.tail }} />
     </>
   );
 }
