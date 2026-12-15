@@ -317,7 +317,7 @@ function Column({
               {shown.length === 0 ? (
                 <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
               ) : (
-                <Feed entries={shown} now={now} />
+                <MissionFeed entries={shown} now={now} open={isLatest && (live || paused) && latestMission ? { id: latestMission, word: paused ? "Paused" : "Running" } : undefined} />
               )}
             </>
           )}
@@ -412,28 +412,65 @@ function dayLabel(at: number, now: number): string {
   return `${new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
 
-/** A run's journal, grouped by day so you can read how it went on each one. */
-function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
-  const groups: { day: string; items: JournalEntry[] }[] = [];
-  for (const e of entries.slice(0, 120)) {
-    const at = ms(e.at);
-    const label = new Date(at).toDateString() === new Date(now).toDateString() ? "Today" : new Date(at).toDateString() === new Date(now - 86_400_000).toDateString() ? "Yesterday" : new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-    const g = groups[groups.length - 1];
-    if (g && g.day === label) g.items.push(e);
-    else groups.push({ day: label, items: [e] });
+const hm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+
+function lasted(msDiff: number): string {
+  const m = Math.max(1, Math.round(msDiff / 60_000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/**
+ * A run's journal, one block per mission, newest mission first. The header says which mission it is
+ * and whether it is still running or done (and how long it ran); inside, what happened reads top to bottom.
+ */
+function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string } }) {
+  const missions: { id: string; items: JournalEntry[] }[] = [];
+  for (const e of entries.slice(0, 160)) {
+    const id = e.missionId ?? "";
+    const m = missions.find((x) => x.id === id);
+    if (m) m.items.push(e);
+    else missions.push({ id, items: [e] });
   }
   return (
-    <div className="space-y-3">
-      {groups.map((g) => (
-        <div key={g.day}>
-          <div className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 bg-[var(--agx-surface-solid)] px-1 py-1 text-[11px] font-medium text-[var(--agx-ink-3)]">{g.day}</div>
-          <ol className="space-y-2">
-            {g.items.map((e) => (
-              <FeedItem key={e.seq} e={e} now={now} />
-            ))}
-          </ol>
-        </div>
-      ))}
+    <div className="space-y-5">
+      {missions.map(({ id, items }) => {
+        const steps = [...items].sort((x, y) => x.seq - y.seq);
+        const started = steps.find((e) => e.type === "mission.started");
+        const closed = steps.find((e) => e.type === "mission.closed");
+        const body = steps.filter((e) => e !== started && e !== closed);
+        const start = ms((started ?? steps[0])?.at);
+        const end = closed ? ms(closed.at) : undefined;
+        const sameDay = end !== undefined && new Date(end).toDateString() === new Date(start).toDateString();
+        const isRunning = end === undefined && id === open?.id;
+        const status = end !== undefined ? `Done · ran ${lasted(end - start)}` : isRunning ? `${open!.word} · ${lasted(now - start)}` : "Did not finish";
+        return (
+          <section key={id} aria-label={`Mission ${id}`}>
+            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-1.5 pt-1">
+              <div className="min-w-0">
+                <h3 className="text-[12.5px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
+                <p className="truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
+                  {dayLabel(start, now)}
+                  {end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}
+                </p>
+              </div>
+              <span className={`shrink-0 pt-px text-[11.5px] tabular-nums ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>{status}</span>
+            </header>
+            <ol className="ml-1 mt-1 space-y-1.5 border-l border-[var(--agx-hairline-strong)] pl-3">
+              {body.map((e) => (
+                <FeedItem key={e.seq} e={e} />
+              ))}
+              {closed && (
+                <li className="pt-0.5 text-[11.5px] text-[var(--agx-ink-3)]">
+                  Ended {hm(ms(closed.at))}
+                  {closed.by_kind === "policy" ? " by a guardrail" : ""}
+                </li>
+              )}
+            </ol>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -524,11 +561,11 @@ function Stat({ label, value, title }: { label: string; value: string; title?: s
   );
 }
 
-function FeedItem({ e, now }: { e: JournalEntry; now: number }) {
+function FeedItem({ e }: { e: JournalEntry }) {
   const at = ms(e.at);
   const time = (
     <span className="shrink-0 text-[11px] tabular-nums text-[var(--agx-ink-3)]" title={clockTime(at)}>
-      {timeAgo(e.at, now)}
+      {hm(at)}
     </span>
   );
   const chat = e.type === "chat" ? (e.detail as { text?: string } | undefined)?.text : undefined;
@@ -543,9 +580,9 @@ function FeedItem({ e, now }: { e: JournalEntry; now: number }) {
       </li>
     );
   }
-  const strong = /mission|fill|order|refus|kill|close/i.test(e.type);
+  const strong = /fill|order|refus|kill/i.test(e.type);
   return (
-    <li className="flex items-start justify-between gap-3 px-1 py-0.5">
+    <li className="flex items-start justify-between gap-3">
       <span className={`text-[12.5px] leading-relaxed ${strong ? "text-[var(--agx-ink)]" : "text-[var(--agx-ink-2)]"}`}>{journalSentence(e)}</span>
       {time}
     </li>
