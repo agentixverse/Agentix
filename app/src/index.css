@@ -240,12 +240,14 @@
 .agx-fade-y {
   mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
 }
-/* A canvas you pan: everything on it, cards included, fades out on all four sides */
-.agx-fade-all {
-  --agx-fade: 56px;
+/* A canvas you pan: the moving layer (cards, links, dots) fades out on all four sides
+   into its lane; the controls on top stay sharp */
+.agx-fade-all .react-flow__renderer,
+.agx-fade-all .react-flow__background {
+  /* a wide, eased feather: thin at the very edge, solid well inside */
   mask-image:
-    linear-gradient(to right, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent),
-    linear-gradient(to bottom, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent);
+    linear-gradient(to right, transparent 0, rgba(0, 0, 0, 0.12) 24px, rgba(0, 0, 0, 0.45) 56px, rgba(0, 0, 0, 0.85) 92px, #000 120px, #000 calc(100% - 120px), rgba(0, 0, 0, 0.85) calc(100% - 92px), rgba(0, 0, 0, 0.45) calc(100% - 56px), rgba(0, 0, 0, 0.12) calc(100% - 24px), transparent 100%),
+    linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.12) 24px, rgba(0, 0, 0, 0.45) 56px, rgba(0, 0, 0, 0.85) 92px, #000 120px, #000 calc(100% - 120px), rgba(0, 0, 0, 0.85) calc(100% - 92px), rgba(0, 0, 0, 0.45) calc(100% - 56px), rgba(0, 0, 0, 0.12) calc(100% - 24px), transparent 100%);
   mask-composite: intersect;
   -webkit-mask-composite: source-in;
 }
@@ -325,8 +327,8 @@
   --xy-controls-button-background-color-hover: #ffffff;
   --xy-controls-button-color: var(--agx-ink-2);
   --xy-controls-button-color-hover: var(--agx-ink);
-  --xy-controls-button-border-color: transparent;
-  --xy-controls-box-shadow: none;
+  --xy-controls-button-border-color: rgba(25, 23, 24, 0.06);
+  --xy-controls-box-shadow: 0 1px 2px rgba(25, 23, 24, 0.08);
   background: transparent !important;
 }
 .react-flow__controls {

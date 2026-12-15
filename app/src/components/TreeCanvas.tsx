@@ -140,7 +140,7 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
   const money = isMoney(n);
   return (
     <div
-      className="flex flex-col rounded-[14px] bg-[rgba(250,249,249,0.86)]"
+      className="flex flex-col rounded-[14px] border border-white/80 bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)]"
       style={{ width: CARD_W, height: CARD_H }}
     >
       <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
@@ -156,7 +156,7 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
       <p className="line-clamp-2 px-3 pt-1.5 text-[12px] leading-snug text-[var(--agx-ink-2)]" title={n.kind === "wait" ? n.if : undefined}>
         {describe(n)}
       </p>
-      <div className="mt-auto flex items-center justify-between px-3 pb-2 text-[10.5px] text-[var(--agx-ink-3)]">
+      <div className="mt-auto flex items-center justify-between border-t border-[var(--agx-hairline)] px-3 py-1.5 text-[10.5px] text-[var(--agx-ink-3)]">
         <span className="truncate font-mono-code">{footer(n)}</span>
         {data.fired !== undefined && <span className="shrink-0 tabular-nums">{data.fired === 0 ? "never in replay" : `${data.fired}× in replay`}</span>}
       </div>
@@ -166,15 +166,14 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
   );
 });
 
-/** Frames are told apart by a soft tint, never a stroke. */
-const FRAME_TONE: Record<string, { bg: string; label: string }> = {
-  THEN: { bg: "rgba(255,255,255,0.3)", label: "Then" },
-  ELSE: { bg: "rgba(25,23,24,0.035)", label: "Else" },
-  race: { bg: "rgba(164,97,19,0.075)", label: "First to happen wins" },
-  all: { bg: "rgba(63,111,216,0.065)", label: "All at once" },
-  watch: { bg: "rgba(29,122,88,0.075)", label: "Watch" },
-  if: { bg: "rgba(25,23,24,0.025)", label: "If" },
-  line: { bg: "rgba(255,255,255,0.24)", label: "Sequence" },
+const FRAME_TONE: Record<string, { border: string; bg: string; label: string }> = {
+  THEN: { border: "rgba(25,23,24,0.22)", bg: "rgba(255,255,255,0.22)", label: "Then" },
+  ELSE: { border: "rgba(25,23,24,0.14)", bg: "rgba(25,23,24,0.025)", label: "Else" },
+  race: { border: "rgba(164,97,19,0.42)", bg: "rgba(164,97,19,0.045)", label: "First to happen wins" },
+  all: { border: "rgba(63,111,216,0.38)", bg: "rgba(63,111,216,0.04)", label: "All at once" },
+  watch: { border: "rgba(29,122,88,0.4)", bg: "rgba(29,122,88,0.045)", label: "Watch" },
+  if: { border: "rgba(25,23,24,0.18)", bg: "transparent", label: "If" },
+  line: { border: "rgba(25,23,24,0.14)", bg: "rgba(255,255,255,0.18)", label: "Sequence" },
 };
 
 const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) {
@@ -183,7 +182,7 @@ const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) 
   const n = data.node;
   const state = n && "state" in n && n.state ? Object.keys(n.state) : [];
   return (
-    <div className="rounded-[20px]" style={{ width: data.w, height: data.h, background: tone.bg }}>
+    <div className="rounded-[16px] border border-dashed" style={{ width: data.w, height: data.h, borderColor: tone.border, background: tone.bg }}>
       <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px]">
