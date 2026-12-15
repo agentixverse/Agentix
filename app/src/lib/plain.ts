@@ -88,8 +88,20 @@ export function intervalWords(interval?: string): string {
 const spaced = (id: string) => id.replace(/[_.-]+/g, " ").trim();
 
 /** The journal in plain words. Unknown entries keep the host's own summary. */
+const dollars = (units: string) => `$${(Number(units) / 1e8).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+/** A door refusal in plain words: USD amounts arrive as whole units of 1e-8 USD and read back as dollars. */
+export function plainReason(reason: string): string {
+  return reason
+    .replace(/(\d+) fiat:usd/g, (_, n: string) => dollars(n))
+    .replace(/\b(limit of|floor of|costs) (\d+)(?! (open missions|trades))/g, (_, w: string, n: string) => `${w} ${dollars(n)}`)
+    .replace(/, priced 1% above$/, "");
+}
+
 export function journalSentence(entry: JournalEntry): string {
   const d = (entry.detail ?? {}) as Record<string, unknown>;
+  if (entry.type === "blocked") return `Order refused: ${plainReason(String(d.reason ?? "a guardrail said no"))}`;
+  if (entry.type === "policy.changed") return `${(d.scope as { kind?: string } | undefined)?.kind === "orb" ? "Orb" : "Sector"} limits changed`;
   if (entry.type === "block.moved" && typeof d.to === "string") {
     const block = typeof d.block === "string" ? d.block : String(d.id ?? "");
     const what = block === "root" ? "The strategy" : `Step “${spaced(block)}”`;

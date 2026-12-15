@@ -898,6 +898,10 @@ export function App() {
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
             onStop={confirmStop}
+            onSaveLimits={async (o, policy) => {
+              const res = await api.setOrbPolicy(o.id, policy);
+              setOrbs((prev) => prev.map((x) => (x.id === res.orb.id ? res.orb : x)));
+            }}
           />
         )}
 
@@ -927,6 +931,10 @@ export function App() {
             journal={journal}
             onKill={pullKill}
             onLift={liftKill}
+            onSaveLimits={async (policy) => {
+              await api.setSectorPolicy(policy);
+              await refreshBoot();
+            }}
           />
         )}
         </div>

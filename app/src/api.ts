@@ -221,6 +221,14 @@ export const api = {
     });
   },
 
+  setSectorPolicy(policy: Record<string, unknown>): Promise<{ policy: Record<string, unknown> }> {
+    return request<{ policy: Record<string, unknown> }>("/api/sector/policy", { method: "PUT", body: JSON.stringify(policy) });
+  },
+
+  setOrbPolicy(orbId: string, policy: Record<string, unknown>): Promise<{ orb: PaperOrb }> {
+    return request<{ orb: PaperOrb }>(`/api/orbs/${encodeURIComponent(orbId)}/policy`, { method: "PUT", body: JSON.stringify(policy) });
+  },
+
   liftKill(id: string): Promise<{ lifted: boolean }> {
     return request<{ lifted: boolean }>(`/api/kills/${encodeURIComponent(id)}`, {
       method: "DELETE",

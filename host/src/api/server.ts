@@ -275,6 +275,17 @@ export function serveHost(opts: {
           return json(await host.executePaperOrder(orbId, body));
         }
 
+        // Limits (policy) on the sector and on one orb
+        if (method === "PUT" && path === "/api/sector/policy") {
+          return json(host.setSectorLimits(await readJson<unknown>(req)));
+        }
+        const orbPolicyMatch = /^\/api\/orbs\/([^/]+)\/policy$/.exec(path);
+        if (method === "PUT" && orbPolicyMatch) {
+          const orbId = Number(decodeURIComponent(orbPolicyMatch[1]!));
+          if (!Number.isInteger(orbId)) throw new Refusal(400, "invalid orb id");
+          return json(host.setOrbLimits(orbId, await readJson<unknown>(req)));
+        }
+
         // Kill switches
         if (method === "POST" && path === "/api/kills") {
           const body = await readJson<{

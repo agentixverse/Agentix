@@ -4,6 +4,7 @@ import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
 import { PageTitle, Pill, timeAgo, useNow } from "./ui";
+import { LimitsEditor, ORB_LIMITS } from "./Limits";
 
 type Props = {
   openId: string | null;
@@ -18,6 +19,7 @@ type Props = {
   onPause: (d: Deployment) => void;
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
+  onSaveLimits: (o: PaperOrb, policy: Record<string, unknown>) => Promise<void>;
 };
 
 const LIVE = ["live", "running", "starting"];
@@ -126,7 +128,7 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
 
 type Tab = "account" | "strategies" | "settings";
 
-function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, onPause, onResume, onStop }: Props & { o: PaperOrb; index: number }) {
+function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, onPause, onResume, onStop, onSaveLimits }: Props & { o: PaperOrb; index: number }) {
   const now = useNow(10_000);
   const [tab, setTab] = useState<Tab>("account");
   const [checking, setChecking] = useState(false);
@@ -140,7 +142,6 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
   const positions = st?.positions ?? [];
   const resting = [...(st?.stops ?? []), ...(st?.openOrders ?? [])];
   const rec = o.reconciliation;
-  const limits = Object.entries(o.policy ?? {});
 
   const check = async () => {
     setChecking(true);
@@ -330,10 +331,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
             </p>
           </div>
           <div>
-            <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Orb limits</h2>
-            <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">
-              {limits.length === 0 ? "None. The sector's guardrails apply." : limits.map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ")}
-            </p>
+            <LimitsEditor title="Orb limits" fields={ORB_LIMITS} policy={o.policy ?? {}} onSave={(p) => onSaveLimits(o, p)} note="The sector's limits apply here too." />
             {rec?.status === "mismatch" && rec.differences.length > 0 && (
               <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[12px] text-[var(--agx-negative)]">
                 {rec.differences.map((x, i) => (

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { JournalEntry, KillSwitch, ThreadStatus } from "../types";
 import { EmptyState, PageTitle, timeAgo, useNow } from "./ui";
+import { LimitsEditor, SECTOR_LIMITS } from "./Limits";
+import { journalSentence, plainReason } from "../lib/plain";
 
 /* ───────────────────────── Threads ───────────────────────── */
 
@@ -114,7 +116,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 /**
  * Laid out like an orb's page: the switch's state in the big header tile, what each action does in the
- * strip under it, then the sector's money (and limits, only if any exist) beside the switch's history.
+ * strip under it, then the sector's money and limits beside the switch's history.
  */
 export function GuardrailsPage({
   kills,
@@ -125,6 +127,7 @@ export function GuardrailsPage({
   journal,
   onKill,
   onLift,
+  onSaveLimits,
 }: {
   kills: KillSwitch[];
   sectorName?: string;
@@ -134,13 +137,13 @@ export function GuardrailsPage({
   journal: JournalEntry[];
   onKill: (level: "reduce" | "flatten") => void;
   onLift: (k: KillSwitch) => void;
+  onSaveLimits: (policy: Record<string, unknown>) => Promise<void>;
 }) {
   const now = useNow();
-  const limits = Object.entries(policy ?? {});
   const on = kills[0];
   const sector = sectorName ?? "this sector";
   const paper = (sectorMode ?? "paper") === "paper";
-  const history = journal.filter((e) => e.type === "kill" || e.type === "kill.lifted" || /refus/i.test(e.type)).slice(0, 12);
+  const history = journal.filter((e) => e.type === "kill" || e.type === "kill.lifted" || e.type === "blocked" || e.type === "policy.changed" || /refus/i.test(e.type)).slice(0, 12);
 
   return (
     <div className="space-y-5">
@@ -195,19 +198,7 @@ export function GuardrailsPage({
             <p className="mt-2 text-[13.5px] text-[var(--agx-ink)]">{paper ? "Paper. Never real money." : "Live, real money."}</p>
             <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">Set when the sector was made. It can't be changed later.</p>
           </section>
-          {limits.length > 0 && (
-            <section>
-              <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">Sector limits</h2>
-              <ul className="mt-2 space-y-1">
-                {limits.map(([k, v]) => (
-                  <li key={k} className="flex items-baseline justify-between gap-4 text-[13.5px]">
-                    <span className="text-[var(--agx-ink-2)]">{k.replace(/_/g, " ")}</span>
-                    <span className="tabular-nums text-[var(--agx-ink)]">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <LimitsEditor title="Sector limits" fields={SECTOR_LIMITS} policy={policy ?? {}} onSave={onSaveLimits} />
         </div>
         <section>
           <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">History · {history.length}</h2>
@@ -240,9 +231,10 @@ function historyLine(e: JournalEntry): React.ReactNode {
     );
   }
   if (e.type === "kill.lifted") return <>Turned off</>;
+  if (e.type === "policy.changed") return <>{journalSentence(e)}</>;
   return (
     <>
-      Order refused{d.reason || d.why ? <span className="text-[var(--agx-ink-3)]"> · {d.reason ?? d.why}</span> : null}
+      Order refused{d.reason || d.why ? <span className="text-[var(--agx-ink-3)]"> · {plainReason(String(d.reason ?? d.why))}</span> : null}
     </>
   );
 }

@@ -58,7 +58,7 @@ import {
   type Scope,
   type Tools,
 } from "@agentix/sandbox";
-import type { Instrument, Statement } from "@agentix/spec";
+import { OrbPolicy, SectorPolicy, type Instrument, type Statement } from "@agentix/spec";
 import {
   actionsOf,
   activeStop,
@@ -108,6 +108,8 @@ import {
   replayBatch,
   resetOrb,
   resumeDeployment,
+  setOrbPolicy,
+  setSectorPolicy,
   standingKills,
   stopTriggerOf,
   tradeOf,
@@ -2378,6 +2380,25 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { kill: formatted };
   }
 
+  /** Replaces the sector's policy; the door reads it on the next order (docs/reference/laws/policy.mdx). */
+  function setSectorLimits(policy: unknown) {
+    const parsed = SectorPolicy.safeParse(policy);
+    if (!parsed.success) throw new Refusal(400, `those limits can't be read: ${parsed.error.issues[0]?.message ?? "bad shape"}`);
+    setSectorPolicy(requireDb(), sectorId, parsed.data);
+    return { policy: parsed.data };
+  }
+
+  /** Replaces one orb's policy, on top of the sector's. */
+  function setOrbLimits(orbId: number, policy: unknown) {
+    const d = requireDb();
+    const orb = getOrb(d, orbId);
+    if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orbId} in this sector`);
+    const parsed = OrbPolicy.safeParse(policy);
+    if (!parsed.success) throw new Refusal(400, `those limits can't be read: ${parsed.error.issues[0]?.message ?? "bad shape"}`);
+    setOrbPolicy(d, orb, parsed.data);
+    return { orb: formatOrb(d, getOrb(d, orbId)) };
+  }
+
   function liftKillSwitch(id: string) {
     const tr = requireTrading();
     tr.lift(sectorId, id);
@@ -2426,6 +2447,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     executePaperOrder,
     raiseKillSwitch,
     liftKillSwitch,
+    setSectorLimits,
+    setOrbLimits,
     readRecentJournal,
     refreshOrbStatement,
     runComposerTick,
