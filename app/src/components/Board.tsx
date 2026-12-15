@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
-import { ArrowUp, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
+import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
+import { RangeCalendar, type DateRange } from "./RangeCalendar";
 import type { Deployment, JournalEntry } from "../types";
 import { journalSentence, strategyTitle } from "../lib/plain";
 import type { HomeStrategy, ReplayState } from "./BuildHome";
@@ -140,6 +141,9 @@ function Column({
   const barRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  // What the feed shows: the latest mission, or the days picked on the calendar. A new run starts on its latest mission.
+  const [range, setRange] = useState<DateRange | undefined>(undefined);
+  const [picking, setPicking] = useState(false);
   const [barH, setBarH] = useState(0);
   // the bar turns into its mini state once the details (with the action buttons) have gone under it
   const onScroll = () => {
@@ -169,6 +173,29 @@ function Column({
 
   const state = !d ? "Never deployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
   const missions = run ? new Set(run.feed.map((e) => e.missionId).filter(Boolean)).size : 0;
+  const latestMission = run?.feed[0]?.missionId;
+  const day0 = (t: number | Date) => new Date(new Date(t).toDateString()).getTime();
+  const shown = !run
+    ? []
+    : range?.from
+      ? run.feed.filter((e) => {
+          const t = day0(ms(e.at));
+          return t >= day0(range.from!) && t <= day0(range.to ?? range.from!);
+        })
+      : run.feed.filter((e) => e.missionId === latestMission);
+  useEffect(() => {
+    setRange(undefined);
+    setPicking(false);
+  }, [run?.deployment.id]);
+  const shownMissions = new Set(shown.map((e) => e.missionId)).size;
+  const activeDays = useMemo(() => [...new Set((run?.feed ?? []).map((e) => day0(ms(e.at))))].map((t) => new Date(t)), [run]);
+  const missionStart = latestMission ? ms(run?.feed.filter((e) => e.missionId === latestMission).at(-1)?.at) : 0;
+  const shortDay = (t: Date) => t.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const viewLabel = range?.from
+    ? range.to && day0(range.to) !== day0(range.from)
+      ? `${shortDay(range.from)} – ${shortDay(range.to)}`
+      : shortDay(range.from)
+    : "Latest mission";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,7 +206,7 @@ function Column({
   };
 
   return (
-    <section className="agx-tile flex min-h-[27.5rem] w-[340px] shrink-0 flex-col overflow-hidden rounded-[18px]">
+    <section className="agx-tile relative flex min-h-[27.5rem] w-[340px] shrink-0 flex-col overflow-hidden rounded-[18px]">
       {/* The card's top scrolls away with its activity. The name stays pinned; once the details have
           gone under it, the pinned bar swaps the rules line for the essentials and the actions. */}
       <div ref={scrollRef} onScroll={onScroll} className="agx-fade-y agx-col-scroll relative min-h-0 flex-1 overflow-y-auto" style={{ "--agx-stick": `${barH}px` } as React.CSSProperties}>
@@ -270,10 +297,49 @@ function Column({
           ) : run.feed.length === 0 ? (
             <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing yet. Checks, orders and blocked orders show up here as they happen.</p>
           ) : (
-            <Feed entries={run.feed} now={now} />
+            <>
+              {/* one mission at a time; pick days on the calendar to read more */}
+              <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                <button
+                  type="button"
+                  onClick={() => setPicking((v) => !v)}
+                  aria-expanded={picking}
+                  className="agx-pill inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] text-[var(--agx-ink)]"
+                >
+                  <CalendarDays className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" />
+                  {viewLabel}
+                </button>
+                <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">
+                  {range?.from
+                    ? `${shownMissions} ${shownMissions === 1 ? "mission" : "missions"}`
+                    : missionStart
+                      ? `started ${timeAgo(missionStart, now)}`
+                      : ""}
+                </span>
+              </div>
+              {shown.length === 0 ? (
+                <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">Nothing happened on these days.</p>
+              ) : (
+                <Feed entries={shown} now={now} />
+              )}
+            </>
           )}
         </div>
       </div>
+
+      {picking && run && (
+        <RangeSheet
+          range={range}
+          onRange={setRange}
+          onLatest={() => {
+            setRange(undefined);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+          days={activeDays}
+          now={now}
+        />
+      )}
 
       {earlier.length > 0 && (
         <div className="border-t border-[var(--agx-hairline)] px-3 py-2">
@@ -314,7 +380,7 @@ function Column({
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Ask AI to change its rules…"
+            placeholder="Ask the agent to change its rules…"
             title="Opens in the Composer with this change as a draft. Save or deploy to keep it."
             aria-label={`Ask to change ${strategyTitle(c.strategy)}`}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
@@ -358,6 +424,52 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
           </ol>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The calendar, opened as a small sheet over the bottom of the card. Escape or a click outside closes it. */
+function RangeSheet({
+  range,
+  onRange,
+  onLatest,
+  onClose,
+  days,
+  now,
+}: {
+  range: DateRange | undefined;
+  onRange: (r: DateRange | undefined) => void;
+  onLatest: () => void;
+  onClose: () => void;
+  days: Date[];
+  now: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const down = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (ref.current && !ref.current.contains(t) && !t.closest?.("[aria-expanded]")) onClose();
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", down);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", down);
+    };
+  }, [onClose]);
+  const last = days[0] ?? new Date(now);
+  return (
+    <div ref={ref} role="dialog" aria-label="Pick days to show" className="agx-sheet agx-enter absolute inset-x-2 bottom-[60px] z-20 rounded-[16px] p-3">
+      <div className="flex justify-center">
+        <RangeCalendar selected={range} onSelect={onRange} marked={days} month={range?.from ?? last} latest={new Date(now)} />
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--agx-hairline)] pt-2.5">
+        <button type="button" onClick={onLatest} className={`h-7 rounded-[8px] px-2.5 text-[12px] ${range?.from ? "agx-pill text-[var(--agx-ink)]" : "agx-pill-dark font-medium"}`}>
+          Latest mission
+        </button>
+        <span className="text-[11.5px] text-[var(--agx-ink-3)]">Dark days have activity</span>
+      </div>
     </div>
   );
 }

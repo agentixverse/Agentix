@@ -472,3 +472,50 @@
     mask-image: none;
   }
 }
+
+/* Range calendar: empty days light, days with activity dark, the picked span a soft band with dark ends */
+.agx-day > button {
+  color: var(--agx-ink-3);
+  transition: background-color 140ms var(--agx-ease), color 140ms var(--agx-ease);
+}
+.agx-day > button:hover {
+  background: rgba(25, 23, 24, 0.05);
+}
+.agx-day.agx-day-marked > button {
+  color: var(--agx-ink);
+  font-weight: 500;
+}
+.agx-day.agx-day-today > button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.agx-day.agx-day-outside > button {
+  opacity: 0.45;
+}
+.agx-day.agx-day-disabled > button {
+  opacity: 0.3;
+  cursor: default;
+}
+.agx-day.agx-day-disabled > button:hover {
+  background: transparent;
+}
+.agx-day-middle,
+.agx-day-start,
+.agx-day-end {
+  background: rgba(25, 23, 24, 0.055);
+}
+.agx-day-start {
+  border-radius: 9px 0 0 9px;
+}
+.agx-day-end {
+  border-radius: 0 9px 9px 0;
+}
+.agx-day-start.agx-day-end {
+  border-radius: 9px;
+}
+.agx-day.agx-day-start > button,
+.agx-day.agx-day-end > button {
+  background: var(--agx-ink);
+  color: var(--agx-ink-inverse);
+}

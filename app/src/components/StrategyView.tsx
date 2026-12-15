@@ -119,7 +119,7 @@ export function StrategyView(props: StrategyViewProps) {
         />
       </div>
 
-      {/* Canvas + AI */}
+      {/* Canvas + agent */}
       <div className={`mt-5 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
         <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
           {/* The tree's layer covers the whole window and feathers out at its edges; it fits into this spot */}
@@ -163,7 +163,7 @@ export function StrategyView(props: StrategyViewProps) {
               <Segmented
                 value={tab}
                 options={["replay", "trades", "ai"] as ("replay" | "trades" | "ai")[]}
-                labels={{ replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Ask AI" }}
+                labels={{ replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Ask agent" }}
                 onChange={setTab}
               />
             </div>

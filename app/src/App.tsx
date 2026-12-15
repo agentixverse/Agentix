@@ -137,7 +137,7 @@ export function App() {
   const [patching, setPatching] = useState(false);
   const testSeq = useRef(0);
 
-  // Build + Ask AI
+  // Build + ask the agent
   const [buildPhase, setBuildPhase] = useState<BuildPhase>("idle");
   const [buildError, setBuildError] = useState<string | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
