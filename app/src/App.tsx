@@ -839,6 +839,7 @@ export function App() {
             onEdit={applyEdit}
             check={check}
             threads={boot?.threads ?? []}
+            orbs={orbs}
             onSave={handleSave}
             onStart={() => setShowStart(true)}
             onPause={() => thisDeployment && act(() => api.pauseDeployment(thisDeployment.id))}

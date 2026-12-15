@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
-import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
 import { find } from "../lib/tree";
@@ -10,6 +10,7 @@ import { FlowCanvas } from "./FlowCanvas";
 import { TreeCanvas } from "./TreeCanvas";
 import { ReplaySummary, TradesList } from "./ResultsDeck";
 import { BlockPanel, JsonPanel, KindMenu } from "./BlockPanel";
+import { SetupPanel } from "./SetupPanel";
 import { addInside, newNode } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
@@ -38,8 +39,10 @@ interface StrategyViewProps {
   onEdit: (next: AgentixStrategyFile) => void;
   /** the host's check of the file as it stands */
   check: CheckStrategyResult | null;
-  /** installed threads, for the tools a step can call */
+  /** installed threads, for the tools a step can call and the rooms it can listen to */
   threads: ThreadStatus[];
+  /** this sector's orbs, to say whether a connector's market has a connected account */
+  orbs: PaperOrb[];
   onSave: () => void;
   onStart: () => void;
   onPause: () => void;
@@ -58,7 +61,7 @@ export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
-  type Tab = "block" | "replay" | "trades" | "ai" | "json";
+  type Tab = "block" | "setup" | "replay" | "trades" | "ai";
   const stepless0 = "children" in strategy.tree && strategy.tree.children.length === 0;
   const [tab, setTab] = useState<Tab>(stepless0 ? "block" : "replay");
   // the block being edited; clicking one on the canvas opens the Block tab
@@ -227,8 +230,8 @@ export function StrategyView(props: StrategyViewProps) {
             <div className="mb-3">
               <Segmented
                 value={tab}
-                options={["block", "replay", "trades", "ai", "json"] as Tab[]}
-                labels={{ block: "Block", replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Agent", json: "JSON" }}
+                options={["block", "setup", "replay", "trades", "ai"] as Tab[]}
+                labels={{ block: "Block", setup: "Setup", replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Agent" }}
                 onChange={setTab}
               />
             </div>
@@ -252,7 +255,7 @@ export function StrategyView(props: StrategyViewProps) {
                 )
               )}
               {tab === "block" && <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />}
-              {tab === "json" && <JsonPanel strategy={strategy} onEdit={props.onEdit} />}
+              {tab === "setup" && <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} json={<JsonPanel strategy={strategy} onEdit={props.onEdit} />} />}
               {tab === "trades" && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>

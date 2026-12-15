@@ -48,7 +48,7 @@ export function Segmented<T extends string | number>({
           key={String(o)}
           type="button"
           onClick={() => onChange(o)}
-          className={`h-7 rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
+          className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
             value === o ? "bg-[var(--agx-ink)] text-white" : "text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]"
           }`}
         >

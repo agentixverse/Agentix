@@ -46,6 +46,7 @@ import {
   deliverTool,
   installedRelease as sandboxInstalledRelease,
   installedReleases as sandboxInstalledReleases,
+  releasedRooms,
   loadRelease,
   trustRelease,
   isOffline,
@@ -1547,6 +1548,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       tools: Object.keys(r.manifest.tools ?? {}),
       ui: Object.keys((r.manifest as { ui?: Record<string, unknown> }).ui ?? {}),
       update: waitingUpdate(d, r),
+      rooms: relativeRooms(r.manifest),
     }));
     const deployments = listDeployments(d, { sectorId })
       .sort((a, b) => b.id - a.id)
@@ -2425,6 +2427,22 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   function trustThreadRelease(hash: string) {
     const r = trustRelease(requireDb(), hash);
     return { name: r.name, version: r.version };
+  }
+
+  /**
+   * The rooms a thread publishes, as a strategy names them: relative to its handle (no thread name), with
+   * `{interval}` spelled out for each interval the thread's market data offers (uses-inputs-rooms.mdx).
+   */
+  function relativeRooms(m: { name: string; capabilities?: { market_data?: { intervals?: string[] } } }): string[] {
+    const intervals = m.capabilities?.market_data?.intervals ?? [];
+    const out: string[] = [];
+    for (const [pattern] of releasedRooms(m as never)) {
+      const parts = pattern.split(".");
+      const rel = parts[1] === m.name ? [parts[0], ...parts.slice(2)].join(".") : pattern;
+      if (rel.includes("{interval}")) for (const i of intervals) out.push(rel.replace("{interval}", i));
+      else out.push(rel);
+    }
+    return out;
   }
 
   /** A thread's own panel for one slot (main, orb, card, connect): checked HTML as a sandboxed srcdoc. */
