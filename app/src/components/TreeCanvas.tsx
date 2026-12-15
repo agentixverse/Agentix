@@ -51,8 +51,8 @@ const GAP_Y = 30;
 const GRID_GAP_X = 22;
 const GRID_GAP_Y = 24;
 
-type CardData = { node: AgentixNode; number: string; fired?: number };
-type FrameData = { node?: AgentixNode; number?: string; branch?: "THEN" | "ELSE"; w: number; h: number };
+type CardData = { node: AgentixNode; number: string; fired?: number; sel?: boolean };
+type FrameData = { node?: AgentixNode; number?: string; branch?: "THEN" | "ELSE"; w: number; h: number; sel?: boolean };
 
 function gridColumns(count: number): number {
   if (count < 4) return Math.max(1, count);
@@ -141,7 +141,7 @@ const TreeCard = memo(function TreeCard({ data }: NodeProps<Node<CardData>>) {
   const money = isMoney(n);
   return (
     <div
-      className="flex flex-col rounded-[14px] border border-white/80 bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)]"
+      className={`flex cursor-pointer flex-col rounded-[14px] border bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)] transition-[border-color,box-shadow] duration-150 ${data.sel ? "border-[var(--agx-ink)] ring-1 ring-[var(--agx-ink)]" : "border-white/80 hover:border-black/15"}`}
       style={{ width: CARD_W, height: CARD_H }}
     >
       <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
@@ -183,7 +183,7 @@ const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) 
   const n = data.node;
   const state = n && "state" in n && n.state ? Object.keys(n.state) : [];
   return (
-    <div className="rounded-[16px] border border-dashed" style={{ width: data.w, height: data.h, borderColor: tone.border, background: tone.bg }}>
+    <div className={`rounded-[16px] border ${data.sel ? "border-solid" : "border-dashed"} ${n ? "cursor-pointer" : ""}`} style={{ width: data.w, height: data.h, borderColor: data.sel ? "var(--agx-ink)" : tone.border, background: tone.bg }}>
       <Handle type="target" position={Position.Left} id="left" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
       <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px]">
@@ -348,15 +348,37 @@ function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined)
 }
 
 
-export function TreeCanvas({ strategy, backtest, frame }: { strategy: AgentixStrategyFile; backtest: BacktestResponse | null; frame?: Frame | null }) {
+export function TreeCanvas({
+  strategy,
+  backtest,
+  frame,
+  selected,
+  onSelect,
+  empty,
+}: {
+  strategy: AgentixStrategyFile;
+  backtest: BacktestResponse | null;
+  frame?: Frame | null;
+  /** the block being edited in the side panel, outlined on the canvas */
+  selected?: string | null;
+  onSelect?: (id: string | null) => void;
+  /** shown in the middle when the tree has no steps yet */
+  empty?: React.ReactNode;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [inited, setInited] = useState(false);
   const [placed, setPlaced] = useState(false);
   const placeOnce = useCallback(() => setPlaced(true), []);
   const view = useViewOwner();
-  const { nodes, edges } = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
+  const laid = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
+  const nodes = useMemo(
+    () => laid.nodes.map((x) => ((x.data as CardData | FrameData).node?.id === selected && selected ? { ...x, data: { ...x.data, sel: true } } : x)),
+    [laid.nodes, selected],
+  );
+  const edges = laid.edges;
+  const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
   return (
-    <div ref={boxRef} className={`h-full w-full transition-opacity duration-200 ${placed ? "opacity-100" : "opacity-0"}`}>
+    <div ref={boxRef} className={`relative h-full w-full transition-opacity duration-200 ${placed || stepless ? "opacity-100" : "opacity-0"}`}>
       <ReactFlow
         key={strategy.name}
         style={{ background: "transparent" }}
@@ -375,11 +397,24 @@ export function TreeCanvas({ strategy, backtest, frame }: { strategy: AgentixStr
         panOnScroll
         zoomOnScroll={false}
         proOptions={{ hideAttribution: true }}
+        onNodeClick={(_, x) => {
+          const id = (x.data as CardData | FrameData).node?.id;
+          if (id && onSelect) onSelect(id === selected ? null : id);
+        }}
+        onPaneClick={() => onSelect?.(null)}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="rgba(25,23,24,0.14)" />
         <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onZoomIn={view.onZoom} onZoomOut={view.onZoom} onFitView={view.onFit} />
         <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} gap={24} touched={view.touched} />
       </ReactFlow>
+      {stepless && empty && (
+        <div
+          className="pointer-events-none absolute flex items-center justify-center"
+          style={frame ? { left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom } : { inset: 0 }}
+        >
+          <div className="pointer-events-auto">{empty}</div>
+        </div>
+      )}
     </div>
   );
 }

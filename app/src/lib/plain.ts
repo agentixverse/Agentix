@@ -130,3 +130,26 @@ export function checkEveryWords(explore: AgentixStrategyFile["explore"]): string
   const unit = { s: "second", m: "minute", h: "hour", d: "day" }[m[2] as "s" | "m" | "h" | "d"];
   return n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
 }
+
+/**
+ * A strategy check refusal in plain words. File-shape problems (code `file.schema`) arrive as raw schema text
+ * ("length must be >=1", "'' does not match pattern …"); this names the field instead. Anything else keeps the
+ * host's own reason.
+ */
+export function plainProblem(r: { pointer?: string; code?: string; reason: string }): string {
+  const parts = (r.pointer ?? "").split("/").filter(Boolean);
+  const last = parts.at(-1) ?? "";
+  const parent = parts.at(-2) ?? "";
+  const field =
+    parent === "values" ? `the formula for ${last}` : ({ directions: "the description", if: "the condition", tool: "the tool", on: "what to watch", as: "the reply's name", title: "the name" } as Record<string, string>)[last] ?? last;
+  if (r.code !== "file.schema") return r.reason;
+  if (/length must be >=\s*1/.test(r.reason)) return `${field} is empty`;
+  if (/minimum 1 items/.test(r.reason)) return last === "then" ? "needs at least one step under Then" : "needs at least one step inside";
+  if (/does not match pattern/.test(r.reason)) {
+    if (last === "tool") return "the tool is empty or misnamed; it looks like main.trade";
+    if (last === "on") return "what to watch must be a room name, like bars";
+    if (last === "id") return "its id must start with a letter and use only a-z, 0-9, _ or -";
+    return `${field} isn't in the right form`;
+  }
+  return r.reason;
+}

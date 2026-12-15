@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
-import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { slugName } from "../lib/blank";
-import { baseSymbolOf, strategyTitle } from "../lib/plain";
+import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
+import { find } from "../lib/tree";
 import { useSpotFrame } from "../lib/frame";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { TreeCanvas } from "./TreeCanvas";
 import { ReplaySummary, TradesList } from "./ResultsDeck";
+import { BlockPanel, JsonPanel, KindMenu } from "./BlockPanel";
+import { addInside, newNode } from "../lib/tree";
 import { PageTitle, Pill, Segmented, timeAgo, useNow } from "./ui";
 
 export type SaveState = "unsaved" | "saving" | "saved";
@@ -35,6 +38,8 @@ interface StrategyViewProps {
   onEdit: (next: AgentixStrategyFile) => void;
   /** the host's check of the file as it stands */
   check: CheckStrategyResult | null;
+  /** installed threads, for the tools a step can call */
+  threads: ThreadStatus[];
   onSave: () => void;
   onStart: () => void;
   onPause: () => void;
@@ -53,7 +58,18 @@ export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
-  const [tab, setTab] = useState<"replay" | "trades" | "ai">("replay");
+  type Tab = "block" | "replay" | "trades" | "ai" | "json";
+  const stepless0 = "children" in strategy.tree && strategy.tree.children.length === 0;
+  const [tab, setTab] = useState<Tab>(stepless0 ? "block" : "replay");
+  // the block being edited; clicking one on the canvas opens the Block tab
+  const [selected, setSelected] = useState<string | null>(null);
+  const select = (id: string | null) => {
+    setSelected(id);
+    if (id) {
+      setAiOpen(true);
+      setTab("block");
+    }
+  };
   const [canvas, setCanvas] = useState<"tree" | "summary">("tree");
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
@@ -110,7 +126,7 @@ export function StrategyView(props: StrategyViewProps) {
               )}
               <span className="flex flex-wrap items-center gap-x-1.5">
                 <TitleStats stats={props.stats} now={now} save={!deployment ? <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} /> : null} />
-                <NotReady check={props.check} />
+                <NotReady check={props.check} strategy={strategy} />
               </span>
             </span>
           }
@@ -168,7 +184,27 @@ export function StrategyView(props: StrategyViewProps) {
             }
           >
             {!frame ? null : canvas === "tree" ? (
-              <TreeCanvas strategy={strategy} backtest={backtest} frame={frame} />
+              <TreeCanvas
+                strategy={strategy}
+                backtest={backtest}
+                frame={frame}
+                selected={selected}
+                onSelect={select}
+                empty={
+                  <div className="text-center">
+                    <p className="mb-3 text-[13.5px] text-[var(--agx-ink-2)]">No steps yet.</p>
+                    <KindMenu
+                      label="Add a first step"
+                      dark
+                      onPick={(k) => {
+                        const n = newNode(strategy.tree, k);
+                        props.onEdit(addInside(strategy, strategy.tree.id, n));
+                        select(n.id);
+                      }}
+                    />
+                  </div>
+                }
+              />
             ) : (
               <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
             )}
@@ -182,7 +218,7 @@ export function StrategyView(props: StrategyViewProps) {
             )}
           </div>
           <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-            {canvas === "tree" ? "Every step, in the order it runs" : "Click any number to change it"}
+            {canvas === "tree" ? "Click a step to change it" : "Click any number to change it"}
           </div>
         </div>
 
@@ -191,8 +227,8 @@ export function StrategyView(props: StrategyViewProps) {
             <div className="mb-3">
               <Segmented
                 value={tab}
-                options={["replay", "trades", "ai"] as ("replay" | "trades" | "ai")[]}
-                labels={{ replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Ask agent" }}
+                options={["block", "replay", "trades", "ai", "json"] as Tab[]}
+                labels={{ block: "Block", replay: "Replay", trades: `Trades${backtest ? ` ${backtest.fills.length}` : ""}`, ai: "Agent", json: "JSON" }}
                 onChange={setTab}
               />
             </div>
@@ -215,6 +251,8 @@ export function StrategyView(props: StrategyViewProps) {
                   <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
                 )
               )}
+              {tab === "block" && <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />}
+              {tab === "json" && <JsonPanel strategy={strategy} onEdit={props.onEdit} />}
               {tab === "trades" && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>
@@ -269,15 +307,25 @@ function InlineEdit({ value, onCommit, label, placeholder, small }: { value: str
   );
 }
 
-/** What the host's check says is still missing, in plain words; nothing once it passes. */
-function NotReady({ check }: { check: CheckStrategyResult | null }) {
+/** What the host's check says is still missing, in plain words: the first two, then how many more. */
+function NotReady({ check, strategy }: { check: CheckStrategyResult | null; strategy: AgentixStrategyFile }) {
   if (!check || check.passed) return null;
-  const words = (check.refusals ?? []).map((r) =>
-    r.pointer === "/directions" ? "add a description" : r.pointer === "/tree/children" ? "add a first step" : r.reason,
-  );
+  const words = [
+    ...new Set(
+      (check.refusals ?? []).map((r) => {
+        if (r.pointer === "/directions") return "add a description";
+        if (r.block === "root" && r.pointer === "/tree/children") return "add a first step";
+        const n = r.block ? find(strategy.tree, r.block)?.node : undefined;
+        const where = n ? `${n.title || n.id.replace(/[_-]+/g, " ")}: ` : "";
+        return where + plainProblem(r);
+      }),
+    ),
+  ];
+  const shown = words.slice(0, 2).join("; ");
   return (
-    <span className="text-[12.5px] text-[var(--agx-warning)]">
-      <span className="mr-1.5 text-[var(--agx-ink-3)]">·</span>To finish: {[...new Set(words)].join(", ")}
+    <span className="text-[12.5px] text-[var(--agx-warning)]" title={words.join("\n")}>
+      <span className="mr-1.5 text-[var(--agx-ink-3)]">·</span>To finish: {shown}
+      {words.length > 2 ? `, and ${words.length - 2} more` : ""}
     </span>
   );
 }
