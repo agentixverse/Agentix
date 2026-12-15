@@ -212,9 +212,10 @@ export function App() {
         const name = h.strategy.name;
         setReplays((r) => ({ ...r, [name]: { state: "loading" } }));
         try {
-          const res = await api.backtest({ strategy: h.strategy, days: 30, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, sweep: false });
+          const ask = { strategy: h.strategy, days: 30 as const, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10 };
+          const res = (await api.savedReplay(ask).catch(() => ({ report: null }))).report ?? (await api.backtest({ ...ask, sweep: false }));
           const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
-          setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: Date.now() } }));
+          setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: res.replayedAt ?? Date.now() } }));
         } catch (err) {
           setReplays((r) => ({ ...r, [name]: { state: "error", error: err instanceof Error ? err.message : "Replay failed", at: Date.now() } }));
         }
@@ -232,21 +233,39 @@ export function App() {
 
   const say = (text: string, bad = false) => setNotice({ text, bad });
 
-  const replay = useCallback(async (s: AgentixStrategyFile, horizon: TimeHorizonDays, pool?: string) => {
+  /**
+   * Show the replay of these rules on this window: the one the host kept, if there is one (no waiting), else a new
+   * one. `fresh` (the refresh button) always replays again, on the newest candles.
+   */
+  const replay = useCallback(async (s: AgentixStrategyFile, horizon: TimeHorizonDays, pool?: string, fresh = false) => {
     const seq = ++testSeq.current;
-    setBacktesting(true);
     setBacktestError(null);
+    const body = { strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) };
+    const withSweep = (res: BacktestResponse) => {
+      if (res.sweep) return;
+      // the parameter sweep follows; the report's Parameter sweep section fills in when it lands
+      void api
+        .sweep(body)
+        .then((r) => seq === testSeq.current && setBacktest((b) => (b ? { ...b, sweep: r.sweep } : b)))
+        .catch(() => {});
+    };
+    if (!fresh) {
+      const kept = await api.savedReplay(body).catch(() => ({ report: null }));
+      if (kept.report && seq === testSeq.current) {
+        setBacktest(kept.report);
+        setBacktestAt(kept.report.replayedAt ?? null);
+        setBacktesting(false);
+        withSweep(kept.report);
+        return;
+      }
+    }
+    setBacktesting(true);
     try {
-      const body = { strategy: s, days: horizon, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10, ...(pool ? { poolAddress: pool } : {}) };
       const res = await api.backtest({ ...body, sweep: false });
       if (seq === testSeq.current) {
         setBacktest(res);
-        setBacktestAt(Date.now());
-        // the parameter sweep follows; the full report's Parameter sweep tab fills in when it lands
-        void api
-          .sweep(body)
-          .then((r) => seq === testSeq.current && setBacktest((b) => (b ? { ...b, sweep: r.sweep } : b)))
-          .catch(() => {});
+        setBacktestAt(res.replayedAt ?? Date.now());
+        withSweep(res);
       }
       if (horizon === 30) {
         const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
@@ -393,7 +412,7 @@ export function App() {
     } else if (route.view === "composer" && route.strategyId === undefined && !route.draft && !strategy && !opening.current) {
       // "+" opens a real, blank, unsaved strategy (lib/blank.ts), checked by the host like any other
       opening.current = true;
-      const blank = blankStrategy(orb?.thread, (boot.threads ?? []).some((t) => t.name === "indicators"));
+      const blank = blankStrategy();
       api
         .checkStrategy(blank)
         .then((r) => r.visualGraph && open(blank, r.visualGraph, { check: r.check, noReplay: true }))
@@ -833,7 +852,7 @@ export function App() {
               setDays(d);
               void replay(strategy, d, poolAddress);
             }}
-            onReplay={() => void replay(strategy, days, poolAddress)}
+            onReplay={() => void replay(strategy, days, poolAddress, true)}
             onPatch={handlePatch}
             onEdit={applyEdit}
             check={check}

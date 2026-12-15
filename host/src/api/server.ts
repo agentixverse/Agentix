@@ -213,6 +213,11 @@ export function serveHost(opts: {
           return json(await host.runStudioBacktest(body));
         }
 
+        if (method === "POST" && path === "/api/studio/replay/saved") {
+          const body = await readJson<Parameters<typeof host.savedStudioReplay>[0]>(req);
+          return json(host.savedStudioReplay(body));
+        }
+
         if (method === "POST" && path === "/api/studio/sweep") {
           const body = await readJson<Parameters<typeof host.runStudioSweep>[0]>(req);
           return json(await host.runStudioSweep(body));

@@ -133,6 +133,11 @@ export const api = {
     });
   },
 
+  /** The replay the host kept for exactly these rules and settings, if any (shown instead of replaying again). */
+  savedReplay(body: { strategy: AgentixStrategyFile; days?: number; capitalUsdc?: number; feeBps?: number; slippageBps?: number; poolAddress?: string }): Promise<{ report: BacktestResponse | null }> {
+    return request("/api/studio/replay/saved", { method: "POST", body: JSON.stringify(body) });
+  },
+
   /** Only the parameter sweep, asked for after the replay has answered (see host runStudioSweep). */
   sweep(body: { strategy: AgentixStrategyFile; days?: number; capitalUsdc?: number; feeBps?: number; slippageBps?: number; poolAddress?: string }): Promise<{ sweep: NonNullable<BacktestResponse["sweep"]> }> {
     return request("/api/studio/sweep", { method: "POST", body: JSON.stringify(body) });

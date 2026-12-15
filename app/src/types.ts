@@ -305,6 +305,8 @@ export interface StressRow {
 
 export interface BacktestResponse {
   hash?: string;
+  /** when the host ran this replay (a kept replay keeps its own time) */
+  replayedAt?: number;
   pool?: PoolInfo;
   bars: OhlcvBar[];
   benchmark?: {

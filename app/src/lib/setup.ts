@@ -69,7 +69,10 @@ export function addItem(file: AgentixStrategyFile, section: Section, threads: Th
   if (section === "uses") {
     const markets = threads.filter((t) => t.kind === "network");
     const others = threads.filter((t) => t.kind !== "network");
-    const t = others.find((x) => !Object.values(uses).some((c) => "thread" in c && c.thread === x.name)) ?? markets.find((m) => orbs.some((o) => o.thread === m.name));
+    // the first connector is an orb you have (somewhere for orders to go); then the threads not yet connected
+    const orbMarket = markets.find((m) => orbs.some((o) => o.thread === m.name));
+    const hasOrb = Object.values(uses).some((c) => "orb" in c);
+    const t = (!hasOrb ? orbMarket : undefined) ?? others.find((x) => !Object.values(uses).some((c) => "thread" in c && c.thread === x.name)) ?? orbMarket;
     if (!t) return null;
     const name = freshName(t.kind === "network" ? "main" : t.name.replace(/[^a-z0-9_]/g, "_"), Object.keys(uses));
     return { file: { ...file, uses: { ...uses, [name]: t.kind === "network" ? { orb: t.name } : { thread: t.name } } }, key: `uses/${name}` };

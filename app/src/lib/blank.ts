@@ -1,19 +1,16 @@
 import type { AgentixStrategyFile } from "../types";
 
 /**
- * What "+" opens: a strategy with nothing in it yet but its connectors (docs/reference/composer/uses-inputs-rooms.mdx).
- * `main` is bound to the orb you're on, so orders have somewhere to go; `indicators` to the indicators thread, if
- * installed. The tree is one empty line; the host's check says what is still missing (a description, a first step).
+ * What "+" opens: a strategy with nothing in it yet (docs/reference/composer/uses-inputs-rooms.mdx): no connectors,
+ * inputs or rooms, and one empty line of steps. You add each from the Setup card; the host's check says what is
+ * still missing (a description, a connector, a first step).
  */
-export function blankStrategy(orbThread: string | undefined, hasIndicators: boolean): AgentixStrategyFile {
+export function blankStrategy(): AgentixStrategyFile {
   return {
     agentix: 2,
     name: "untitled-strategy",
     directions: "",
-    uses: {
-      ...(orbThread ? { main: { orb: orbThread } } : {}),
-      ...(hasIndicators ? { indicators: { thread: "indicators" } } : {}),
-    },
+    uses: {},
     inputs: {},
     tree: { id: "root", kind: "line", children: [] },
   };

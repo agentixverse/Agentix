@@ -25,10 +25,14 @@ export function BacktestView(props: {
 }) {
   const now = useNow();
   const { backtest } = props;
+  // a kept replay can be behind: how many candles have closed since its last one (refresh replays on them)
+  const bars = backtest?.bars ?? [];
+  const step = bars.length > 1 ? bars[bars.length - 1]!.at - bars[bars.length - 2]!.at : 0;
+  const newer = step > 0 ? Math.max(0, Math.floor((now - (bars[bars.length - 1]!.at + step)) / step)) : 0;
   return (
     <div className="absolute inset-0 flex flex-col pt-[52px]">
       <div className="absolute right-0 top-0 flex items-center gap-2">
-        <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">{!props.loading && props.at ? `Replayed ${timeAgo(props.at, now)}` : ""}</span>
+        <span className="truncate text-[11.5px] text-[var(--agx-ink-3)]">{!props.loading && props.at ? `Replayed ${timeAgo(props.at, now)}${newer > 0 ? ` · ${newer} newer ${newer === 1 ? "candle" : "candles"} since` : ""}` : ""}</span>
         <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
         <button
           type="button"

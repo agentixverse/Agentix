@@ -1725,10 +1725,38 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   };
 
   /** A replay and, unless `sweep: false`, its parameter sweep, in one answer. */
+  /** Which saved replay an ask matches: the rules and every setting that changes the answer, normalized as the replay does. */
+  function replayKey(input: StudioReplayInput): string {
+    return canonicalHash({
+      strategy: input.strategy,
+      days: [7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30,
+      capitalUsdc: Math.max(100, Number(input.capitalUsdc ?? 10_000)),
+      feeBps: Math.max(0, Math.min(500, Math.round(Number(input.feeBps ?? 30)))),
+      slippageBps: Math.max(0, Math.min(500, Math.round(Number(input.slippageBps ?? 10)))),
+      poolAddress: input.poolAddress?.trim() || null,
+    });
+  }
+
+  /** A replay, and it is kept as the latest for these rules and window (see migrations/0005-replays.ts). */
   async function runStudioBacktest(input: StudioReplayInput) {
     const r = await studioReplay(input, false);
     if (!("summary" in r)) throw new Error("the replay came back without a summary");
-    return r;
+    const d = requireDb();
+    const at = Date.now();
+    d.query("INSERT INTO replays (key, sector_id, report, at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET report = excluded.report, at = excluded.at").run(
+      replayKey(input),
+      sectorId,
+      JSON.stringify(r),
+      at,
+    );
+    return { ...r, replayedAt: at };
+  }
+
+  /** The latest replay kept for exactly these rules and window, or nothing: the app shows it instead of replaying. */
+  function savedStudioReplay(input: StudioReplayInput) {
+    const row = requireDb().query<{ report: string; at: number }, [string]>("SELECT report, at FROM replays WHERE key = ?").get(replayKey(input));
+    if (!row) return { report: null };
+    return { report: { ...(JSON.parse(row.report) as object), replayedAt: row.at } };
   }
 
   /**
@@ -1737,6 +1765,11 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
    */
   async function runStudioSweep(input: StudioReplayInput) {
     const r = await studioReplay({ ...input, sweep: true }, true);
+    // the kept replay of the same rules and window gets its sweep too
+    const d = requireDb();
+    const key = replayKey(input);
+    const row = d.query<{ report: string }, [string]>("SELECT report FROM replays WHERE key = ?").get(key);
+    if (row) d.query("UPDATE replays SET report = ? WHERE key = ?").run(JSON.stringify({ ...(JSON.parse(row.report) as object), sweep: r.sweep }), key);
     return { sweep: r.sweep };
   }
 
@@ -2651,6 +2684,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     checkStudioStrategy,
     runStudioBacktest,
     runStudioSweep,
+    savedStudioReplay,
     explainStudioTrade,
     deployStrategyToPaperOrb,
     approvePaperDeployment,
