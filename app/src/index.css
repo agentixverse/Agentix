@@ -500,19 +500,32 @@
 .agx-day.agx-day-disabled > button:hover {
   background: transparent;
 }
-.agx-day-middle,
-.agx-day-start,
-.agx-day-end {
-  background: rgba(25, 23, 24, 0.055);
+/* the picked span is one capsule: a soft band with round ends, the first and last day dark circles inside it.
+   It also rounds off where it wraps to the next week. */
+.agx-day {
+  position: relative;
 }
-.agx-day-start {
-  border-radius: 9px 0 0 9px;
+.agx-day-middle::before,
+.agx-day-start::before,
+.agx-day-end::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  background: rgba(25, 23, 24, 0.06);
 }
-.agx-day-end {
-  border-radius: 0 9px 9px 0;
+.agx-day-start::before,
+.agx-day:first-child.agx-day-middle::before,
+.agx-day:first-child.agx-day-end::before {
+  left: 4px;
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
 }
-.agx-day-start.agx-day-end {
-  border-radius: 9px;
+.agx-day-end::before,
+.agx-day:last-child.agx-day-middle::before,
+.agx-day:last-child.agx-day-start::before {
+  right: 4px;
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
 }
 .agx-day.agx-day-start > button,
 .agx-day.agx-day-end > button {

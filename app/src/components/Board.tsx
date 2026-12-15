@@ -174,14 +174,11 @@ function Column({
   const state = !d ? "Never deployed" : live ? "Running" : paused ? "Paused" : d.status === "winding_down" ? "Stopping" : d.status === "awaiting_approval" ? "Waiting for approval" : d.status === "failed" ? "Failed" : "Stopped";
   const missions = run ? new Set(run.feed.map((e) => e.missionId).filter(Boolean)).size : 0;
   const latestMission = run?.feed[0]?.missionId;
-  const day0 = (t: number | Date) => new Date(new Date(t).toDateString()).getTime();
+  const day0 = startOfDay;
   const shown = !run
     ? []
     : range?.from
-      ? run.feed.filter((e) => {
-          const t = day0(ms(e.at));
-          return t >= day0(range.from!) && t <= day0(range.to ?? range.from!);
-        })
+      ? inRange(run.feed, range)
       : run.feed.filter((e) => e.missionId === latestMission);
   useEffect(() => {
     setRange(undefined);
@@ -330,14 +327,14 @@ function Column({
       {picking && run && (
         <RangeSheet
           range={range}
-          onRange={setRange}
-          onLatest={() => {
-            setRange(undefined);
+          onApply={(r) => {
+            setRange(r);
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
           days={activeDays}
           now={now}
+          count={(r) => new Set(inRange(run.feed, r).map((e) => e.missionId)).size}
         />
       )}
 
@@ -394,6 +391,19 @@ function Column({
   );
 }
 
+const startOfDay = (t: number | Date) => new Date(new Date(t).toDateString()).getTime();
+
+/** Entries on the picked days, both ends included. */
+function inRange(feed: JournalEntry[], r: DateRange): JournalEntry[] {
+  if (!r.from) return [];
+  const from = startOfDay(r.from);
+  const to = startOfDay(r.to ?? r.from);
+  return feed.filter((e) => {
+    const t = startOfDay(ms(e.at));
+    return t >= from && t <= to;
+  });
+}
+
 function dayLabel(at: number, now: number): string {
   const day = (t: number) => new Date(t).toDateString();
   const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -428,23 +438,27 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
   );
 }
 
-/** The calendar, opened as a small sheet over the bottom of the card. Escape or a click outside closes it. */
+/**
+ * The calendar, opened as a small sheet over the bottom of the card. Picking days is a draft;
+ * the dark button says what it will show and closes the sheet. Escape or a click outside cancels.
+ */
 function RangeSheet({
   range,
-  onRange,
-  onLatest,
+  onApply,
   onClose,
   days,
   now,
+  count,
 }: {
   range: DateRange | undefined;
-  onRange: (r: DateRange | undefined) => void;
-  onLatest: () => void;
+  onApply: (r: DateRange | undefined) => void;
   onClose: () => void;
   days: Date[];
   now: number;
+  count: (r: DateRange) => number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<DateRange | undefined>(range);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const down = (e: PointerEvent) => {
@@ -459,16 +473,28 @@ function RangeSheet({
     };
   }, [onClose]);
   const last = days[0] ?? new Date(now);
+  const n = draft?.from ? count(draft) : 0;
   return (
-    <div ref={ref} role="dialog" aria-label="Pick days to show" className="agx-sheet agx-enter absolute inset-x-2 bottom-[60px] z-20 rounded-[16px] p-3">
+    <div ref={ref} role="dialog" aria-label="Pick days to show" className="agx-sheet agx-enter absolute inset-x-2 bottom-[60px] z-20 rounded-[16px] p-3" style={{ background: "rgba(250, 249, 249, 0.985)" }}>
       <div className="flex justify-center">
-        <RangeCalendar selected={range} onSelect={onRange} marked={days} month={range?.from ?? last} latest={new Date(now)} />
+        <RangeCalendar selected={draft} onSelect={setDraft} marked={days} month={draft?.from ?? last} latest={new Date(now)} />
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--agx-hairline)] pt-2.5">
-        <button type="button" onClick={onLatest} className={`h-7 rounded-[8px] px-2.5 text-[12px] ${range?.from ? "agx-pill text-[var(--agx-ink)]" : "agx-pill-dark font-medium"}`}>
+        <button
+          type="button"
+          onClick={() => onApply(undefined)}
+          className="h-8 rounded-[9px] px-2.5 text-[12.5px] text-[var(--agx-ink-2)] hover:bg-black/5 hover:text-[var(--agx-ink)]"
+        >
           Latest mission
         </button>
-        <span className="text-[11.5px] text-[var(--agx-ink-3)]">Dark days have activity</span>
+        <button
+          type="button"
+          disabled={!draft?.from || n === 0}
+          onClick={() => onApply(draft)}
+          className="agx-pill-dark h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium tabular-nums disabled:opacity-40"
+        >
+          {!draft?.from ? "Pick a day" : n === 0 ? "Nothing on these days" : `Show ${n} ${n === 1 ? "mission" : "missions"}`}
+        </button>
       </div>
     </div>
   );
