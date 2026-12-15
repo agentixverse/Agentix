@@ -47,6 +47,21 @@ function write(f: LimitField, text: string): unknown {
 
 const shown = (f: LimitField, v: string) => (f.usd ? `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : Number(v).toLocaleString("en-US"));
 
+/**
+ * What a limits change did, old → new, in the field names people set them by: "Per trade none → $5".
+ * `before` is the policy the previous change of the same scope left (empty when there was none).
+ */
+export function limitChanges(kind: "sector" | "orb", before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+  const fields = kind === "orb" ? ORB_LIMITS : SECTOR_LIMITS;
+  const out: string[] = [];
+  for (const f of fields) {
+    const a = read(before, f);
+    const b = read(after, f);
+    if (a !== b) out.push(`${f.label} ${a ? shown(f, a) : "none"} → ${b ? shown(f, b) : "none"}`);
+  }
+  return out;
+}
+
 export function LimitsEditor({
   title,
   fields,

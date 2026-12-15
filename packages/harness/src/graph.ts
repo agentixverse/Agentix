@@ -286,6 +286,16 @@ function referencedInputPills(
  * visual graph (Signal -> Trigger -> Action) with exact `blockIds` linking and
  * inline editable input fields.
  */
+/**
+ * A short name for an asset id, from its last part: `spl:sol` → SOL; an EVM token
+ * (`erc20:eip155:8453:0x4200…0006`) has only an address, so it shows shortened (0x4200…0006), never the chain prefix.
+ */
+export function assetSymbol(id: string): string {
+  const last = id.split(":").pop() ?? id;
+  if (/^0x[0-9a-fA-F]{8,}$/.test(last)) return `${last.slice(0, 6)}…${last.slice(-4)}`;
+  return last.toUpperCase();
+}
+
 export function strategyToVisualGraph(
   strategyJson: AgentixStrategyFile,
   meta?: VisualGraphMeta,
@@ -301,16 +311,12 @@ export function strategyToVisualGraph(
 
   // Pair & market metadata
   const pairRaw = inputs.pair?.default;
-  const pair: [string, string] =
-    Array.isArray(pairRaw) &&
-    pairRaw.length >= 2 &&
-    typeof pairRaw[0] === "string" &&
-    typeof pairRaw[1] === "string"
-      ? [pairRaw[0], pairRaw[1]]
-      : ["spl:sol", "spl:usdc"];
-  const baseSymbol = (pair[0].split(":")[1] ?? pair[0]).toUpperCase();
-  const quoteSymbol = (pair[1].split(":")[1] ?? pair[1]).toUpperCase();
-  const pairLabel = `${baseSymbol} / ${quoteSymbol}`;
+  const hasPair = Array.isArray(pairRaw) && pairRaw.length >= 2 && typeof pairRaw[0] === "string" && typeof pairRaw[1] === "string";
+  const pair: [string, string] = hasPair ? [pairRaw[0] as string, pairRaw[1] as string] : ["", ""];
+  const baseSymbol = assetSymbol(pair[0]);
+  const quoteSymbol = assetSymbol(pair[1]);
+  // no pair input: say so, rather than show a pair the strategy never named
+  const pairLabel = hasPair ? `${baseSymbol} / ${quoteSymbol}` : "No pair set";
 
   const mainCap = strategyJson.uses.main;
   const orb =

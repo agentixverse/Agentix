@@ -90,6 +90,12 @@ function killed(k: Kills, act: Act, by: Who): EngineRefusal | null {
   return why ? refused("kill", `${why}: ${k.why.join("; ")}`) : null;
 }
 
+/** A USD amount held in 1e-8 units (fiat:usd, 8 decimals), as people read it: $1,234.56. */
+function usd(units: bigint | string): string {
+  const n = Number(BigInt(units)) / 1e8;
+  return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean, tradesInMission = 0): EngineRefusal | null {
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
@@ -99,7 +105,7 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
     if (r) return r;
     const after = o.usd!.tradespace() + o.usd!.trade;
     if (after > BigInt(o.rules.tradespace.max_at_risk_usd.amount)) {
-      return refused("policy", `the tradespace would have ${after} fiat:usd at risk, over its limit of ${o.rules.tradespace.max_at_risk_usd.amount}`);
+      return refused("policy", `the tradespace would have ${usd(after)} at risk, over its limit of ${usd(o.rules.tradespace.max_at_risk_usd.amount)}`);
     }
   }
   if (orb.assets && !orb.assets.some((a) => sameAssets(a, assets))) return refused("policy", `${assetsText(assets)} isn't allowed on this orb`);
@@ -109,19 +115,19 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
     if (r) return r;
     const after = o.usd!.free() - o.usd!.trade;
     if (after < BigInt(sector.reserve_floor_usd.amount)) {
-      return refused("policy", `entering would leave ${after} fiat:usd free, below the reserve floor of ${sector.reserve_floor_usd.amount}; this one costs ${o.usd!.trade}, priced 1% above`);
+      return refused("policy", `entering would leave ${usd(after)} free, below the reserve floor of ${usd(sector.reserve_floor_usd.amount)}; this one costs ${usd(o.usd!.trade)}, priced 1% above`);
     }
   }
   if (orb.max_per_trade) {
     const r = unmeasurable("per-trade");
     if (r) return r;
-    if (o.usd!.trade > BigInt(orb.max_per_trade.amount)) return refused("policy", `${o.usd!.trade} fiat:usd is over the limit of ${orb.max_per_trade.amount} per trade`);
+    if (o.usd!.trade > BigInt(orb.max_per_trade.amount)) return refused("policy", `${usd(o.usd!.trade)} is over the limit of ${usd(orb.max_per_trade.amount)} per trade`);
   }
   if (orb.max_position) {
     const r = unmeasurable("position");
     if (r) return r;
     const after = o.usd!.committed() + o.usd!.trade;
-    if (after > BigInt(orb.max_position.amount)) return refused("policy", `${after} fiat:usd would pass the limit of ${orb.max_position.amount}`);
+    if (after > BigInt(orb.max_position.amount)) return refused("policy", `${usd(after)} would pass the position limit of ${usd(orb.max_position.amount)}`);
   }
   if (newMission && sector.max_open_missions !== undefined && o.openMissions >= sector.max_open_missions) {
     return refused("policy", `the sector is at its limit of ${sector.max_open_missions} open missions`);
@@ -139,13 +145,13 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
     const r = unmeasurable("daily out");
     if (r) return r;
     const after = (o.orbOutTodayUsd ?? 0n) + o.usd!.trade;
-    if (after > BigInt(orb.max_out_per_day.amount)) return refused("policy", `${after} fiat:usd would pass the orb limit of ${orb.max_out_per_day.amount} out per day`);
+    if (after > BigInt(orb.max_out_per_day.amount)) return refused("policy", `${usd(after)} would pass the orb limit of ${usd(orb.max_out_per_day.amount)} out per day`);
   }
   if (sector.max_out_per_day) {
     const r = unmeasurable("daily out");
     if (r) return r;
     const after = (o.sectorOutTodayUsd ?? 0n) + o.usd!.trade;
-    if (after > BigInt(sector.max_out_per_day.amount)) return refused("policy", `${after} fiat:usd would pass the sector limit of ${sector.max_out_per_day.amount} out per day`);
+    if (after > BigInt(sector.max_out_per_day.amount)) return refused("policy", `${usd(after)} would pass the sector limit of ${usd(sector.max_out_per_day.amount)} out per day`);
   }
   return null;
 }
@@ -168,10 +174,10 @@ export function decideExploration(o: OrbView): EngineRefusal | null {
     return refused("policy", `the sector is at its limit of ${sector.max_trades_per_day} trades per day`);
   }
   if (orb.max_out_per_day && (o.orbOutTodayUsd ?? 0n) >= BigInt(orb.max_out_per_day.amount)) {
-    return refused("policy", `the orb is at its limit of ${orb.max_out_per_day.amount} out per day`);
+    return refused("policy", `the orb is at its limit of ${usd(orb.max_out_per_day.amount)} out per day`);
   }
   if (sector.max_out_per_day && (o.sectorOutTodayUsd ?? 0n) >= BigInt(sector.max_out_per_day.amount)) {
-    return refused("policy", `the sector is at its limit of ${sector.max_out_per_day.amount} out per day`);
+    return refused("policy", `the sector is at its limit of ${usd(sector.max_out_per_day.amount)} out per day`);
   }
   return null;
 }

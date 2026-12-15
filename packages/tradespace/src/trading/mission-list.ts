@@ -331,7 +331,7 @@ export async function missionFigures(db: Database, mission: { id: number; sector
   const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
   let realized: MoneyWire[] | null = null;
   if (mission.state === "closed") realized = closedRealized(db, mission.sector_id, mission.id).realized;
-  const realized_usd = realized !== null && realized.length > 1 && valuation ? await usdTotal(realized, valuation, mode, mission.sector_id) : null;
+  const realized_usd = realized !== null && realized.length > 0 && valuation ? await usdTotal(realized, valuation, mode, mission.sector_id) : null;
   let unrealized_usd: MoneyWire | null = null;
   if (isOneOf(MISSION_HOLDING, mission.state) && valuation) {
     const netMoved = realizedFromFills(db, mission.sector_id, mission.id);
@@ -403,7 +403,7 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         by = closed.by;
       }
       const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
-      const realized_usd = realized !== null && realized.length > 1 && valuation ? await usdTotal(realized, valuation, mode, sectorId) : null;
+      const realized_usd = realized !== null && realized.length > 0 && valuation ? await usdTotal(realized, valuation, mode, sectorId) : null;
       let unrealized_usd: MoneyWire | null = null;
       if (isOneOf(MISSION_HOLDING, m.state) && valuation) {
         const netMoved = realizedFromFills(db, sectorId, m.id);

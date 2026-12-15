@@ -2465,27 +2465,9 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return serveReleasePanel(manifest as never, files, r.hash, slot);
   }
 
-  /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
-  /**
-   * The sector's missions with what each made or lost in USD. The list values a result only when it spans several
-   * assets; a one-asset result (the usual USDC profit) is valued here (context/issues-to-fix.md, item 20).
-   */
+  /** The sector's missions with what each made or lost in USD (the engine values every closed result). */
   async function valuedMissions() {
-    const d = requireDb();
-    const all = await missionsOfSector(d, sectorId, valuationRef);
-    const mode = d.query<{ mode: string }, [number]>("SELECT mode FROM sectors WHERE id = ?").get(sectorId)?.mode === "live" ? "live" : "sector";
-    return Promise.all(
-      all.map(async (m) => {
-        if (m.realized_usd || !m.realized?.length || !valuationRef) return m;
-        try {
-          let total = 0n;
-          for (const w of m.realized) total += (await valuationRef.value(Money.from(w), { mode, sectorId })).usd.amount;
-          return { ...m, realized_usd: { amount: String(total), asset: "fiat:usd", decimals: 8 } };
-        } catch {
-          return m;
-        }
-      }),
-    );
+    return missionsOfSector(requireDb(), sectorId, valuationRef);
   }
 
   /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */

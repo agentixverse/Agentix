@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { JournalEntry, KillSwitch, ThreadStatus } from "../types";
 import { EmptyState, PageTitle, timeAgo, useNow } from "./ui";
-import { LimitsEditor, SECTOR_LIMITS } from "./Limits";
+import { LimitsEditor, SECTOR_LIMITS, limitChanges } from "./Limits";
 import { journalSentence, plainReason } from "../lib/plain";
 
 /* ───────────────────────── Threads ───────────────────────── */
@@ -242,7 +242,7 @@ export function GuardrailsPage({
             <ul className="mt-3 space-y-2">
               {history.map((e) => (
                 <li key={e.seq} className="agx-tile flex items-baseline justify-between gap-4 rounded-[12px] px-3.5 py-2.5 text-[13px]">
-                  <span className="min-w-0 text-[var(--agx-ink)]">{historyLine(e)}</span>
+                  <span className="min-w-0 text-[var(--agx-ink)]">{historyLine(e, journal)}</span>
                   <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--agx-ink-3)]">{timeAgo(e.at, now)}</span>
                 </li>
               ))}
@@ -254,8 +254,12 @@ export function GuardrailsPage({
   );
 }
 
-function historyLine(e: JournalEntry): React.ReactNode {
-  const d = (e.detail ?? {}) as { level?: string; why?: string; reason?: string };
+function historyLine(e: JournalEntry, journal: JournalEntry[]): React.ReactNode {
+  const d = (e.detail ?? {}) as { level?: string; why?: string; reason?: string; id?: string; scope?: { kind?: string; id?: number } };
+  // a kill on one strategy (undeploying it) is not the sector's switch: say which it was
+  const one = d.scope?.kind === "strategy" || d.scope?.kind === "deployment" || /^wound_down:/.test(d.id ?? "");
+  if (one && e.type === "kill") return <>A strategy is stopping{d.why ? <span className="text-[var(--agx-ink-3)]"> · {d.why}</span> : null}</>;
+  if (one && e.type === "kill.lifted") return <>A strategy finished stopping{d.why ? <span className="text-[var(--agx-ink-3)]"> · {d.why}</span> : null}</>;
   if (e.type === "kill") {
     return (
       <>
@@ -265,7 +269,26 @@ function historyLine(e: JournalEntry): React.ReactNode {
     );
   }
   if (e.type === "kill.lifted") return <>Turned off</>;
-  if (e.type === "policy.changed") return <>{journalSentence(e)}</>;
+  if (e.type === "policy.changed") {
+    // old → new: compare with the previous change to the same scope in the loaded journal
+    type Scoped = { scope?: { kind?: string; id?: number }; policy?: Record<string, unknown> };
+    const me = (e.detail ?? {}) as Scoped;
+    const kind = me.scope?.kind === "orb" ? "orb" : "sector";
+    const prev = journal
+      .filter((x) => x.type === "policy.changed" && x.seq < e.seq)
+      .sort((a, b) => b.seq - a.seq)
+      .find((x) => {
+        const s = ((x.detail ?? {}) as Scoped).scope;
+        return s?.kind === me.scope?.kind && s?.id === me.scope?.id;
+      });
+    const changes = limitChanges(kind, ((prev?.detail ?? {}) as Scoped).policy ?? {}, me.policy ?? {});
+    return (
+      <>
+        {journalSentence(e)}
+        {changes.length > 0 && <span className="text-[var(--agx-ink-3)]"> · {changes.join(" · ")}</span>}
+      </>
+    );
+  }
   return (
     <>
       Order refused{d.reason || d.why ? <span className="text-[var(--agx-ink-3)]"> · {plainReason(String(d.reason ?? d.why))}</span> : null}

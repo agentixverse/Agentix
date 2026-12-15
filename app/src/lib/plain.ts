@@ -18,7 +18,7 @@ export function signalOf(graph: VisualGraph | null | undefined): SignalNodeData 
 
 export function baseSymbolOf(graph: VisualGraph | null | undefined): string {
   const label = signalOf(graph)?.pairLabel;
-  return label?.split("/")[0]?.trim() || "the asset";
+  return label?.includes("/") ? label.split("/")[0]!.trim() || "the asset" : "the asset";
 }
 
 /** Fields stored in milliseconds are shown and edited in hours. */
@@ -91,6 +91,7 @@ const spaced = (id: string) => id.replace(/[_.-]+/g, " ").trim();
 const dollars = (units: string) => `$${(Number(units) / 1e8).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** A door refusal in plain words: USD amounts arrive as whole units of 1e-8 USD and read back as dollars. */
+// Entries written before 2026-12-15 carry raw 1e-8 units; the engine now writes dollars itself, so this only reads old ones.
 export function plainReason(reason: string): string {
   return reason
     .replace(/(\d+) fiat:usd/g, (_, n: string) => dollars(n))
