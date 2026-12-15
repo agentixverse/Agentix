@@ -13,6 +13,7 @@ import { SectorSelector } from "./components/SectorSelector";
 import { ReportSheet } from "./components/ReportSheet";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
+import { returnFocus } from "./lib/focusReturn";
 import { checkEveryWords, signalOf, strategyTitle } from "./lib/plain";
 import type {
   AgentixStrategyFile,
@@ -44,6 +45,29 @@ const PATH: Record<Exclude<View, "composer">, string> = {
   guards: "/guardrails",
 };
 
+/**
+ * Each sector remembers the last page you were on and when you left it.
+ * Coming back within 15 minutes returns you there; after that you start from home.
+ * Two timestamps compared once, on entry; no timer runs.
+ */
+const RESUME_WINDOW_MS = 15 * 60 * 1000;
+function rememberRoute(sectorId: string, path: string, at = Date.now()) {
+  try {
+    localStorage.setItem(`agx.route.${sectorId}`, JSON.stringify({ path, at }));
+  } catch {
+    /* private window: nothing to remember */
+  }
+}
+function resumeRoute(sectorId: string, now = Date.now()): string {
+  try {
+    const rec = JSON.parse(localStorage.getItem(`agx.route.${sectorId}`) ?? "null") as { path?: string; at?: number } | null;
+    if (rec?.path && typeof rec.at === "number" && now - rec.at <= RESUME_WINDOW_MS) return rec.path;
+  } catch {
+    /* unreadable record: start from home */
+  }
+  return "/";
+}
+
 type Route = { view: View; strategyId?: number; orbId?: string; draft?: boolean };
 
 function parseRoute(path: string): Route {
@@ -66,6 +90,7 @@ const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "w
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const sectorId = boot?.sectors?.find((x) => x.current)?.id ?? null;
   const [path, setPath] = useState(() => window.location.pathname);
   useEffect(() => {
     const onPop = () => setPath(window.location.pathname);
@@ -82,6 +107,14 @@ export function App() {
   }, []);
   const route = useMemo(() => parseRoute(path), [path]);
   const view = route.view;
+  useEffect(() => {
+    if (sectorId) rememberRoute(sectorId, path);
+  }, [sectorId, path]);
+  // Back on a page: the last thing you pressed here lights up (see lib/focusReturn).
+  useEffect(() => {
+    const id = requestAnimationFrame(returnFocus);
+    return () => cancelAnimationFrame(id);
+  }, [path]);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -600,6 +633,7 @@ export function App() {
     <div className="relative min-h-screen w-full">
       {/* Floating dock */}
       <nav
+        data-focus-skip
         aria-label="Agentix"
         className="fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-[16px] bg-white/75 p-1.5 shadow-lg backdrop-blur-xl lg:bottom-auto lg:left-4 lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 lg:flex-col"
         style={{ border: "1px solid rgba(255,255,255,0.75)" }}
@@ -617,7 +651,7 @@ export function App() {
               }}
               aria-label={label}
               aria-current={on ? "page" : undefined}
-              className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] outline-none transition-[background-color,color,transform] duration-150 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgba(25,23,24,0.35)] active:scale-[0.96] ${
+              className={`group relative flex h-10 w-10 items-center justify-center rounded-[11px] transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
                 on ? "bg-[var(--agx-ink)] text-white shadow-sm" : alert ? "text-[var(--agx-negative)] hover:bg-white" : "text-[var(--agx-ink-2)] hover:bg-white hover:text-[var(--agx-ink)]"
               }`}
             >
@@ -638,7 +672,7 @@ export function App() {
           type="button"
           onClick={newStrategy}
           aria-label="New strategy"
-          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgba(25,23,24,0.35)] active:scale-[0.96]"
+          className="group relative flex h-10 w-10 items-center justify-center rounded-[11px] bg-white/80 text-[var(--agx-ink)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.96]"
         >
           <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
           <span className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-[7px] bg-[var(--agx-ink)] px-2 py-1 text-[11.5px] text-white opacity-0 transition-opacity group-hover:opacity-100 lg:block">
@@ -649,20 +683,23 @@ export function App() {
 
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
         {/* Top bar: the Agentix mark and the sector */}
-        <header className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
+        <header data-focus-skip className="mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
           <SectorSelector
             sectors={boot?.sectors ?? []}
             current={boot?.sectors?.find((x) => x.current)}
             onSelect={async (id) => {
-              applyBoot(await api.selectSector(id));
+              if (sectorId) rememberRoute(sectorId, window.location.pathname);
+              const next = await api.selectSector(id);
+              applyBoot(next);
+              navigate(resumeRoute(id));
               await loadJournal();
-              navigate(PATH.home);
             }}
             onCreate={async (name) => {
               const { sector } = await api.createSector(name);
+              if (sectorId) rememberRoute(sectorId, window.location.pathname);
               applyBoot(await api.selectSector(sector.id));
-              await loadJournal();
               navigate(PATH.home);
+              await loadJournal();
               say(`${sector.name} is ready, with its own paper orb.`);
             }}
           />
@@ -714,12 +751,7 @@ export function App() {
         >
         {view === "composer" && (!strategy || !graph) && (
           <div>
-            <div className="flex h-9 items-center gap-1.5 text-[13px]">
-              <span className="text-[var(--agx-ink-3)]">Composer</span>
-              <span className="text-[var(--agx-ink-3)]">›</span>
-              <span className="text-[var(--agx-ink)]">New strategy</span>
-            </div>
-            <div className="agx-tile mt-3 flex min-h-[calc(100vh-140px)] items-start justify-center rounded-[18px] px-4 pb-10">
+            <div className="agx-tile flex min-h-[calc(100vh-140px)] items-start justify-center rounded-[18px] px-4 pb-10">
               <IdeaPrompt
                 days={days}
                 phase={buildPhase}

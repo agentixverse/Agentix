@@ -224,13 +224,49 @@
   -webkit-backdrop-filter: blur(22px);
 }
 
-/* Crisp focus rings */
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid rgba(25, 23, 24, 0.55);
-  outline-offset: 2px;
+/* Edgeless scroll areas: content fades out at the edge instead of being cut */
+/* The fade lives inside the scroller's side padding, so resting content is never dimmed. */
+.agx-fade-x {
+  --agx-fade: 16px;
+  padding-inline: var(--agx-fade);
+  margin-inline: calc(var(--agx-fade) * -1);
+  mask-image: linear-gradient(to right, transparent, #000 var(--agx-fade), #000 calc(100% - var(--agx-fade)), transparent);
+}
+@media (min-width: 640px) {
+  .agx-fade-x {
+    --agx-fade: 28px;
+  }
+}
+.agx-fade-y {
+  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
+}
+.agx-fade-edges .react-flow__background {
+  mask-image: radial-gradient(ellipse at center, #000 55%, transparent 100%);
+}
+
+/*
+ * One focus ring for the whole app. It sits apart from the thing, with a gap of canvas between,
+ * and arrives thick then settles. Text fields never get it: the caret already shows where you are.
+ */
+:focus-visible {
+  outline: none;
+}
+:where(a[href], button, summary, [role="button"], [role="option"], [role="tab"], [role="menuitem"], [tabindex]:not(input, textarea, select)):focus-visible {
+  outline: 2px solid var(--agx-ink);
+  outline-offset: 3px;
+  animation: agx-ring 360ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes agx-ring {
+  from {
+    outline-width: 7px;
+    outline-offset: 0px;
+    outline-color: rgba(25, 23, 24, 0.5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :focus-visible {
+    animation: none !important;
+  }
 }
 
 /* Delicate scrollbar */

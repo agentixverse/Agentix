@@ -77,7 +77,7 @@ export function StrategiesBoard(props: {
           />
         </div>
       ) : (
-        <div className="-mx-4 mt-5 flex snap-x gap-8 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
+        <div className="agx-fade-x mt-6 flex snap-x scroll-px-4 gap-14 overflow-x-auto pb-3 sm:scroll-px-7">
           {columns.map((c) => (
             <Column key={c.key} {...props} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
           ))}
@@ -138,8 +138,8 @@ function Column({
   };
 
   return (
-    <section className="agx-tile flex h-[calc(100vh-150px)] min-h-[440px] w-[340px] shrink-0 snap-start flex-col rounded-[18px]">
-      <header className="border-b border-[var(--agx-hairline)] p-4 pb-3">
+    <section className="flex h-[calc(100vh-150px)] min-h-[440px] w-[320px] shrink-0 snap-start flex-col">
+      <header className="pb-4">
         <div className="flex items-start justify-between gap-2">
           <button type="button" onClick={() => onOpen(c)} className="min-w-0 text-left">
             <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
@@ -162,7 +162,7 @@ function Column({
           </p>
         )}
 
-        <dl className="mt-3 grid grid-cols-3 gap-1.5">
+        <dl className="mt-4 grid grid-cols-3 gap-4">
           <Stat label="Orders" value={d ? String(d.fillsCount ?? 0) : "—"} />
           <Stat label="Missions" value={d ? String(missions) : "—"} />
           <Stat
@@ -172,7 +172,7 @@ function Column({
           />
         </dl>
 
-        <div className="mt-3 flex gap-1.5">
+        <div className="mt-4 flex gap-1.5">
           <Pill dark onClick={() => onOpen(c)}>Open</Pill>
           {isLatest && live && d && (
             <Pill onClick={() => onPause(d)}>
@@ -204,7 +204,7 @@ function Column({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="agx-fade-y min-h-0 flex-1 overflow-y-auto py-3">
         {!run ? (
           <p className="px-1 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">No runs yet.</p>
         ) : run.feed.length === 0 ? (
@@ -215,7 +215,7 @@ function Column({
       </div>
 
       {earlier.length > 0 && (
-        <div className="border-t border-[var(--agx-hairline)] px-3 py-2">
+        <div className="py-2">
           <button type="button" onClick={() => setShowRuns((v) => !v)} className="flex w-full items-center justify-between px-1 text-[12px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]">
             <span>Earlier runs ({earlier.length})</span>
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showRuns ? "rotate-180" : ""}`} />
@@ -248,8 +248,8 @@ function Column({
         </div>
       )}
 
-      <form onSubmit={submit} className="border-t border-[var(--agx-hairline)] p-2.5">
-        <div className="flex items-center gap-1.5 rounded-[12px] bg-white/70 px-2.5 py-1.5">
+      <form onSubmit={submit} className="pt-2">
+        <div className="flex items-center gap-1.5 rounded-[14px] bg-white/60 px-3 py-2 transition-colors focus-within:bg-white/90">
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -289,7 +289,7 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
     <div className="space-y-3">
       {groups.map((g) => (
         <div key={g.day}>
-          <div className="sticky top-0 z-[1] -mx-1 bg-[var(--agx-tile-bg,rgba(246,245,243,0.92))] px-1 py-1 text-[11px] font-medium text-[var(--agx-ink-3)] backdrop-blur">{g.day}</div>
+          <div className="py-1 text-[11px] font-medium text-[var(--agx-ink-3)]">{g.day}</div>
           <ol className="space-y-2">
             {g.items.map((e) => (
               <FeedItem key={e.seq} e={e} now={now} />
@@ -303,7 +303,7 @@ function Feed({ entries, now }: { entries: JournalEntry[]; now: number }) {
 
 function Stat({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
-    <div className="rounded-[10px] bg-black/[0.035] px-2.5 py-1.5" title={title}>
+    <div title={title}>
       <dt className="text-[10.5px] text-[var(--agx-ink-3)]">{label}</dt>
       <dd className="text-[14px] tabular-nums text-[var(--agx-ink)]">{value}</dd>
     </div>
@@ -320,7 +320,7 @@ function FeedItem({ e, now }: { e: JournalEntry; now: number }) {
   const chat = e.type === "chat" ? (e.detail as { text?: string } | undefined)?.text : undefined;
   if (chat) {
     return (
-      <li className="rounded-[12px] bg-white/80 px-3 py-2">
+      <li className="rounded-[14px] bg-white/55 px-3 py-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.by_kind === "user" ? "Your prompt" : e.by ?? "Agent"}</span>
           {time}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square } from "lucide-react";
+import { AlertTriangle, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square } from "lucide-react";
 import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
@@ -44,7 +44,7 @@ export function OrbsPage(props: Props) {
   const [creating, setCreating] = useState(false);
   const orb = props.orbs.find((o) => o.id === props.openId);
 
-  if (orb) return <OrbView o={orb} index={props.orbs.indexOf(orb)} onBack={() => props.onOpenOrb(null)} {...props} />;
+  if (orb) return <OrbView o={orb} index={props.orbs.indexOf(orb)} {...props} />;
 
   return (
     <div className="space-y-5">
@@ -126,7 +126,7 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
 
 type Tab = "account" | "strategies" | "settings";
 
-function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, onOpen, onPause, onResume, onStop }: Props & { o: PaperOrb; index: number; onBack: () => void }) {
+function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, onPause, onResume, onStop }: Props & { o: PaperOrb; index: number }) {
   const now = useNow(10_000);
   const [tab, setTab] = useState<Tab>("account");
   const [checking, setChecking] = useState(false);
@@ -159,10 +159,6 @@ function OrbView({ o, index, threads, deployments, kills, onBack, onReconcile, o
 
   return (
     <div className="space-y-5">
-      <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded-[9px] px-2 text-[13px] text-[var(--agx-ink-2)] hover:bg-white/70 hover:text-[var(--agx-ink)]">
-        <ArrowLeft className="h-3.5 w-3.5" /> All orbs
-      </button>
-
       <header className="agx-tile overflow-hidden rounded-[20px]">
         <div className="px-6 py-5">
           <div className="flex items-start justify-between gap-3">

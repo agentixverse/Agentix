@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, Plus, RefreshCw, Sparkles, Square } from "lucide-react";
+import { Code2, PanelRight, Download, FileBarChart2, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, Square } from "lucide-react";
 import type { AgentixStrategyFile, BacktestFill, BacktestResponse, Deployment, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
 import { baseSymbolOf, strategyTitle } from "../lib/plain";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
@@ -79,20 +79,12 @@ export function StrategyView(props: StrategyViewProps) {
           <h1 className="truncate text-[22px] leading-tight tracking-[-0.02em] text-[var(--agx-ink)]" title={graph.directions || strategy.directions}>
             {strategyTitle(strategy)}
           </h1>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-[var(--agx-ink-3)]">
-            <SaveStatus deployment={deployment} saveState={saveState} versionId={props.versionId} onSave={props.onSave} />
-            <span className="hidden md:inline">
-              {props.backtesting ? "· Replaying…" : props.backtestAt ? `· Replayed ${timeAgo(props.backtestAt, now)}` : ""}
-            </span>
-          </p>
+          {!deployment && (
+            <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">
+              <SaveStatus saveState={saveState} versionId={props.versionId} onSave={props.onSave} />
+            </p>
+          )}
         </div>
-        <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
-        <IconButton label="Replay" onClick={props.onReplay} disabled={props.backtesting}>
-          <RefreshCw className={`h-4 w-4 ${props.backtesting ? "animate-spin" : ""}`} />
-        </IconButton>
-        <IconButton label={aiOpen ? "Hide panel" : "Show panel"} onClick={() => setAiOpen((o) => !o)} on={aiOpen}>
-          <PanelRight className="h-4 w-4" />
-        </IconButton>
         {running ? (
           <>
             <Pill onClick={props.onPause}>
@@ -116,12 +108,12 @@ export function StrategyView(props: StrategyViewProps) {
             <Play className="h-3.5 w-3.5" /> Deploy to paper
           </Pill>
         )}
-        <MoreMenu onNew={props.onNew} onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
+        <MoreMenu onReport={props.onOpenReport} onCode={props.onOpenCode} onDownload={props.onDownload} />
       </div>
 
       {/* Canvas + AI */}
       <div className={`mt-2 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div className="relative h-[440px] overflow-hidden rounded-[20px] bg-white/25 lg:h-[calc(100vh-160px)] lg:min-h-[460px]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" }}>
+        <div className="relative h-[440px] overflow-hidden lg:h-[calc(100vh-160px)] lg:min-h-[460px]">
           {canvas === "tree" ? (
             <TreeCanvas strategy={strategy} backtest={backtest} />
           ) : (
@@ -130,11 +122,14 @@ export function StrategyView(props: StrategyViewProps) {
           <div className="absolute left-3 top-3 z-10">
             <Segmented value={canvas} options={["tree", "summary"] as ("tree" | "summary")[]} labels={{ tree: "Full tree", summary: "Summary" }} onChange={setCanvas} />
           </div>
-          {props.patching && (
-            <div className="pointer-events-none absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">
-              Replaying the new rules…
-            </div>
-          )}
+          <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+            {props.patching && (
+              <span className="pointer-events-none rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">Replaying the new rules…</span>
+            )}
+            <IconButton label={aiOpen ? "Hide side panel" : "Show side panel"} onClick={() => setAiOpen((o) => !o)}>
+              <PanelRight className="h-4 w-4" />
+            </IconButton>
+          </div>
           <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
             {canvas === "tree" ? "Every step, in the order it runs" : "Click any number to change it"}
           </div>
@@ -150,6 +145,17 @@ export function StrategyView(props: StrategyViewProps) {
                 onChange={setTab}
               />
             </div>
+            {tab === "replay" && (
+              <div className="mb-3 flex items-center gap-2">
+                <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
+                <IconButton label="Replay again" onClick={props.onReplay} disabled={props.backtesting}>
+                  <RefreshCw className={`h-4 w-4 ${props.backtesting ? "animate-spin" : ""}`} />
+                </IconButton>
+                <span className="ml-auto truncate text-[11.5px] text-[var(--agx-ink-3)]">
+                  {props.backtesting ? "Replaying…" : props.backtestAt ? `Replayed ${timeAgo(props.backtestAt, now)}` : ""}
+                </span>
+              </div>
+            )}
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
               {tab === "replay" && (
                 <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
@@ -164,9 +170,7 @@ export function StrategyView(props: StrategyViewProps) {
   );
 }
 
-function SaveStatus({ deployment, saveState, versionId, onSave }: { deployment: Deployment | null; saveState: SaveState; versionId: number | null; onSave: () => void }) {
-  if (deployment && ["live", "running"].includes(deployment.status)) return <span className="shrink-0 text-[var(--agx-ink-2)]">Running on paper</span>;
-  if (deployment?.status === "paused") return <span className="shrink-0 text-[var(--agx-warning)]">Paused</span>;
+function SaveStatus({ saveState, versionId, onSave }: { saveState: SaveState; versionId: number | null; onSave: () => void }) {
   if (saveState === "saving") return <span className="shrink-0">Saving…</span>;
   if (saveState === "saved") return <span className="shrink-0">Saved{versionId ? ` · v${versionId}` : ""}</span>;
   return (
@@ -176,7 +180,7 @@ function SaveStatus({ deployment, saveState, versionId, onSave }: { deployment: 
   );
 }
 
-function IconButton({ label, onClick, disabled, on, children }: { label: string; onClick: () => void; disabled?: boolean; on?: boolean; children: React.ReactNode }) {
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -184,14 +188,14 @@ function IconButton({ label, onClick, disabled, on, children }: { label: string;
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className={`flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] ${on ? "bg-[var(--agx-ink)] text-white" : "agx-pill text-[var(--agx-ink-2)]"}`}
+      className="agx-pill flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)] disabled:opacity-50"
     >
       {children}
     </button>
   );
 }
 
-function MoreMenu({ onNew, onReport, onCode, onDownload }: { onNew: () => void; onReport: () => void; onCode: () => void; onDownload: () => void }) {
+function MoreMenu({ onReport, onCode, onDownload }: { onReport: () => void; onCode: () => void; onDownload: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -203,8 +207,7 @@ function MoreMenu({ onNew, onReport, onCode, onDownload }: { onNew: () => void; 
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
 
-  const items: { label: string; Icon: typeof Plus; run: () => void }[] = [
-    { label: "New strategy", Icon: Plus, run: onNew },
+  const items: { label: string; Icon: typeof Code2; run: () => void }[] = [
     { label: "Full replay report", Icon: FileBarChart2, run: onReport },
     { label: "Strategy file", Icon: Code2, run: onCode },
     { label: "Download file", Icon: Download, run: onDownload },
@@ -215,7 +218,7 @@ function MoreMenu({ onNew, onReport, onCode, onDownload }: { onNew: () => void; 
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {open && (
-        <div className="agx-sheet absolute left-0 z-30 mt-1.5 w-[210px] rounded-[12px] p-1 agx-enter">
+        <div className="agx-sheet absolute right-0 z-30 mt-1.5 w-[210px] rounded-[12px] p-1 agx-enter">
           {items.map(({ label, Icon, run }) => (
             <button
               key={label}
