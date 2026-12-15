@@ -426,7 +426,7 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
     else missions.push({ id, items: [e] });
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       {missions.map(({ id, items }) => {
         const steps = [...items].sort((x, y) => x.seq - y.seq);
         const started = steps.find((e) => e.type === "mission.started");
