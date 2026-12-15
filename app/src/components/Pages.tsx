@@ -10,7 +10,7 @@ import { journalSentence, plainReason } from "../lib/plain";
  * One list, one thread per row, told through type: the name and what kind of thread it is on the left,
  * a plain sentence and four facts on the right. What is true of every thread is said once, in the title.
  */
-export function ThreadsPage({ threads }: { threads: ThreadStatus[] }) {
+export function ThreadsPage({ threads, onInstall }: { threads: ThreadStatus[]; onInstall: (t: ThreadStatus) => Promise<void> }) {
   return (
     <div className="space-y-6">
       <PageTitle
@@ -22,7 +22,7 @@ export function ThreadsPage({ threads }: { threads: ThreadStatus[] }) {
       ) : (
         <div className="agx-tile rounded-[20px] px-6">
           {threads.map((t, i) => (
-            <ThreadRow key={t.id ?? t.name} t={t} first={i === 0} />
+            <ThreadRow key={t.id ?? t.name} t={t} first={i === 0} onInstall={onInstall} />
           ))}
         </div>
       )}
@@ -32,8 +32,9 @@ export function ThreadsPage({ threads }: { threads: ThreadStatus[] }) {
 
 const kindWord = (k?: string) => (k === "network" ? "Market" : k === "tool" ? "Tools" : k ? k[0]!.toUpperCase() + k.slice(1) : "Thread");
 
-function ThreadRow({ t, first }: { t: ThreadStatus; first: boolean }) {
+function ThreadRow({ t, first, onInstall }: { t: ThreadStatus; first: boolean; onInstall: (t: ThreadStatus) => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const tools = t.tools ?? [];
   const hosts = (t.hosts ?? []).map((h) => h.replace(/^https?:\/\//, ""));
   const market = t.kind === "network";
@@ -89,6 +90,29 @@ function ThreadRow({ t, first }: { t: ThreadStatus; first: boolean }) {
             )}
           </Fact>
         </dl>
+        {t.update && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[14px] bg-black/[0.035] px-4 py-3">
+            <p className="min-w-0 text-[13px] leading-relaxed text-[var(--agx-ink)]">
+              Version {t.update.version} is waiting for you.
+              <span className="text-[var(--agx-ink-2)]"> {updateWords(t.update)}</span>
+            </p>
+            <button
+              type="button"
+              disabled={installing}
+              onClick={async () => {
+                setInstalling(true);
+                try {
+                  await onInstall(t);
+                } finally {
+                  setInstalling(false);
+                }
+              }}
+              className="agx-pill-dark h-8 shrink-0 rounded-[9px] px-3.5 text-[12.5px] font-medium disabled:opacity-40"
+            >
+              {installing ? "Installing…" : "Install update"}
+            </button>
+          </div>
+        )}
         {open && tools.length > 0 && (
           <ul className="agx-fade-y agx-enter mt-4 flex max-h-[168px] flex-wrap gap-x-4 gap-y-1 overflow-y-auto py-1">
             {tools.map((tool) => (
@@ -101,6 +125,16 @@ function ThreadRow({ t, first }: { t: ThreadStatus; first: boolean }) {
       </div>
     </article>
   );
+}
+
+/** What a waiting release newly asks for, said plainly. */
+function updateWords(u: NonNullable<ThreadStatus["update"]>): string {
+  const parts: string[] = [];
+  if (u.hosts.length) parts.push(`reach ${u.hosts.map((h) => h.replace(/^https?:\/\//, "")).join(", ")}`);
+  if (u.rooms.length) parts.push(`listen to ${u.rooms.join(", ")}`);
+  if (u.permissions.length) parts.push(`use ${u.permissions.join(", ")}`);
+  const asks = parts.length ? `It also asks to ${parts.join("; ")}.` : "It asks for nothing new.";
+  return u.panels.length ? `${asks} It adds its own ${u.panels.join(", ")} panel${u.panels.length > 1 ? "s" : ""}.` : asks;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {

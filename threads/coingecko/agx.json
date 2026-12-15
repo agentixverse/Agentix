@@ -1,6 +1,6 @@
 {
   "name": "coingecko",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "agentix",
   "display_name": "CoinGecko Solana",
   "description": "Real Solana DEX prices, OHLCV bars, and SOL benchmarks via CoinGecko / GeckoTerminal.",
@@ -24,6 +24,12 @@
     "store"
   ],
   "account": "Provides real Solana DEX pool prices, historical OHLCV bars, and SOL benchmarks via CoinGecko Onchain / GeckoTerminal, with paper-venue execution.",
+  "ui": {
+    "orb": {
+      "html": "ui/orb.html",
+      "title": "CoinGecko paper account"
+    }
+  },
   "capabilities": {
     "simulated": true,
     "market_data": {

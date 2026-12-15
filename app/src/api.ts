@@ -221,6 +221,14 @@ export const api = {
     });
   },
 
+  threadPanel(thread: string, slot: string): Promise<{ title: string; slot: string; srcdoc: string; hash: string; help_url?: string }> {
+    return request(`/api/threads/${encodeURIComponent(thread)}/ui/${encodeURIComponent(slot)}`);
+  },
+
+  trustThread(hash: string): Promise<{ name: string; version: string }> {
+    return request(`/api/threads/${encodeURIComponent(hash)}/trust`, { method: "POST" });
+  },
+
   orbMissions(orbId: string): Promise<{ missions: { id: number; state: string; created_at: number; realized_usd: { amount: string } | null; pair?: string | null; strategy_name?: string | null }[] }> {
     return request(`/api/orbs/${encodeURIComponent(orbId)}/missions`);
   },

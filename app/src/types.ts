@@ -415,6 +415,10 @@ export interface ThreadStatus {
   status: string;
   description?: string;
   offline?: boolean;
+  /** the thread's own panels: main, orb, card, connect (docs/reference/threads/panels.mdx) */
+  ui?: string[];
+  /** a newer release waiting for you, because it asks for more than the installed one */
+  update?: { hash: string; version: string; hosts: string[]; permissions: string[]; rooms: string[]; panels: string[] };
 }
 
 export interface StrategyTemplate {

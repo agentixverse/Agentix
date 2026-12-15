@@ -1,0 +1,51 @@
+<style>
+  html, body { margin: 0; background: transparent; }
+  .pane { box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 4px 2px 20px; font-family: var(--agx-font-sans, system-ui, sans-serif); color: var(--agx-foreground, #191718); font-size: 13px; line-height: 1.45; }
+  .label { font-size: 11px; color: var(--agx-muted-foreground, #8d8a88); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .name { font-size: 17px; font-weight: 500; margin: 3px 0 0; letter-spacing: -0.01em; }
+  .pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; background: var(--agx-muted, rgba(0,0,0,0.05)); color: var(--agx-muted-foreground, #8d8a88); white-space: nowrap; }
+  .pane [data-state="connected"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .pane [data-state="created"] { background: rgba(176,121,20,0.12); color: #8a5f10; }
+  .pane [data-state="archived"] { background: rgba(188,54,47,0.1); color: #bc362f; }
+  .value { border-radius: 14px; background: var(--agx-card, rgba(255,255,255,0.7)); border: 1px solid var(--agx-border, rgba(0,0,0,0.07)); padding: 16px; }
+  .big { font-size: 30px; font-weight: 300; letter-spacing: -0.03em; margin: 4px 0 2px; }
+  .muted { color: var(--agx-muted-foreground, #8d8a88); font-size: 12px; }
+  .grid { display: flex; gap: 10px; }
+  .stat { flex: 1; border-radius: 12px; background: var(--agx-muted, rgba(0,0,0,0.035)); padding: 10px 12px; }
+  .stat-v { font-size: 15px; margin-top: 2px; }
+  .list { margin: 6px 0 0; padding: 0; list-style: none; }
+  .list li { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--agx-border, rgba(0,0,0,0.07)); font-size: 12.5px; }
+  .list li:first-child { border-top: 0; }
+  .k { color: var(--agx-muted-foreground, #8d8a88); }
+  .note { border-radius: 12px; background: var(--agx-muted, rgba(0,0,0,0.035)); padding: 11px 12px; font-size: 12px; color: var(--agx-muted-foreground, #6d6a68); }
+</style>
+<main class="pane">
+  <header class="head">
+    <div>
+      <div class="label">CoinGecko paper account</div>
+      <h2 class="name" data-bind="name">Paper account</h2>
+    </div>
+    <span class="pill" data-state="state" data-bind="state">—</span>
+  </header>
+  <section class="value">
+    <div class="label">Account value</div>
+    <div class="big" data-bind="balance_usd">—</div>
+    <div class="muted">Statement as of <span data-bind="as_of">—</span></div>
+  </section>
+  <section class="grid">
+    <div class="stat"><div class="label">Holdings</div><div class="stat-v" data-bind="holdings_count">—</div></div>
+    <div class="stat"><div class="label">Market</div><div class="stat-v">Spot</div></div>
+  </section>
+  <section>
+    <div class="label">How this account trades</div>
+    <ul class="list">
+      <li><span class="k">Prices</span><span>Real, from CoinGecko and GeckoTerminal</span></li>
+      <li><span class="k">Markets</span><span>Solana DEX pools</span></li>
+      <li><span class="k">Orders</span><span>Market, limit, stop loss</span></li>
+      <li><span class="k">Price history</span><span>5 min to 1 day bars, 90 days back</span></li>
+      <li><span class="k">Keys</span><span>None needed</span></li>
+    </ul>
+  </section>
+  <p class="note">Prices are real. Orders are simulated against them, so no real money moves.</p>
+</main>

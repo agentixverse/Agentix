@@ -46,6 +46,8 @@ import {
   deliverTool,
   installedRelease as sandboxInstalledRelease,
   installedReleases as sandboxInstalledReleases,
+  loadRelease,
+  trustRelease,
   isOffline,
   isSimulated,
   killComposerProcs,
@@ -133,6 +135,7 @@ import { assertChecksMatch, migrate, openDatabase } from "./infrastructure/datab
 import { acquireLock } from "./infrastructure/lock";
 import { loadToken } from "./infrastructure/token";
 import { createPureIndicatorInvoker } from "./indicators-wasm";
+import { serveReleasePanel } from "./threads-ui";
 
 export type SseEvent = {
   type: "journal" | "orb" | "deployment" | "kill" | "ping" | "sector";
@@ -1542,6 +1545,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       simulated: isSimulated(r.manifest),
       hosts: r.manifest.hosts ?? [],
       tools: Object.keys(r.manifest.tools ?? {}),
+      ui: Object.keys((r.manifest as { ui?: Record<string, unknown> }).ui ?? {}),
+      update: waitingUpdate(d, r),
     }));
     const deployments = listDeployments(d, { sectorId })
       .sort((a, b) => b.id - a.id)
@@ -2381,6 +2386,43 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { kill: formatted };
   }
 
+  /**
+   * A newer release of an installed thread that asks for more than the installed one (more sites, rooms,
+   * permissions…) waits for a person. What it newly asks for, in the manifest's own words.
+   */
+  function waitingUpdate(d: Database, r: { name: string; version: string; manifest: unknown }) {
+    const next = listReleases(d)
+      .filter((x) => x.name === r.name && x.state === "scanned" && Bun.semver.order(x.version, r.version) > 0)
+      .sort((a, b) => Bun.semver.order(b.version, a.version))[0];
+    if (!next) return undefined;
+    type M = { hosts?: string[]; permissions?: string[]; listens?: { room: string }[]; ui?: Record<string, unknown> };
+    const [a, b] = [next.manifest as M, r.manifest as M];
+    const more = (x: string[] = [], y: string[] = []) => x.filter((v) => !y.includes(v));
+    return {
+      hash: next.hash,
+      version: next.version,
+      hosts: more(a.hosts, b.hosts),
+      permissions: more(a.permissions, b.permissions),
+      rooms: more(a.listens?.map((l) => l.room), b.listens?.map((l) => l.room)),
+      panels: more(Object.keys(a.ui ?? {}), Object.keys(b.ui ?? {})),
+    };
+  }
+
+  /** You install a waiting release; orbs on that thread move to it. */
+  function trustThreadRelease(hash: string) {
+    const r = trustRelease(requireDb(), hash);
+    return { name: r.name, version: r.version };
+  }
+
+  /** A thread's own panel for one slot (main, orb, card, connect): checked HTML as a sandboxed srcdoc. */
+  function threadPanel(name: string, slot: string) {
+    const d = requireDb();
+    const r = sandboxInstalledRelease(d, name);
+    if (!r) throw new Refusal(404, `no installed thread named ${name}`);
+    const { manifest, files } = loadRelease(config.dataDir, r.hash);
+    return serveReleasePanel(manifest as never, files, r.hash, slot);
+  }
+
   /** One orb's missions, newest first, each with what it made or lost (the orb page's performance). */
   async function orbMissions(orbId: number) {
     const d = requireDb();
@@ -2472,6 +2514,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     setSectorLimits,
     setOrbLimits,
     orbMissions,
+    threadPanel,
+    trustThreadRelease,
     readRecentJournal,
     refreshOrbStatement,
     runComposerTick,

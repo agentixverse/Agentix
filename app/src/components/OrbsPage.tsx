@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square } from "lucide-react";
+import { AlertTriangle, Check, GitCommitHorizontal, Loader2, Pause, Play, Plus, RefreshCw, Square, X } from "lucide-react";
 import type { Deployment, KillSwitch, PaperOrb, ThreadStatus } from "../types";
 import { strategyTitle } from "../lib/plain";
 import { formatPrice, formatUsd, normalizeOrbBalances } from "../utils/format";
 import { PageTitle, Pill, timeAgo, useNow } from "./ui";
 import { LimitsEditor, ORB_LIMITS } from "./Limits";
 import { OrbPerformance } from "./OrbPerformance";
+import { ThreadPanel } from "./ThreadPanel";
 import type { OrbMissionLike } from "../lib/orbAnalytics";
 import { api } from "../api";
 
@@ -145,6 +146,9 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
   const positions = st?.positions ?? [];
   const resting = [...(st?.stops ?? []), ...(st?.openOrders ?? [])];
   const rec = o.reconciliation;
+  // the thread draws its own account screen, if it ships one (main, else orb, else card)
+  const panelSlot = ["main", "orb", "card"].find((x) => thread?.ui?.includes(x));
+  const [managing, setManaging] = useState(false);
 
   const check = async () => {
     setChecking(true);
@@ -212,9 +216,21 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
                 <p className="mt-1 text-[17px] text-[var(--agx-ink-2)]">{formatUsd(o.startingUsdc, 0)}</p>
               </div>
             </div>
-            <button type="button" onClick={check} disabled={checking} className="agx-pill inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] text-[var(--agx-ink)]">
-              <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} /> Check balances
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={check} disabled={checking} className="agx-pill inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] text-[var(--agx-ink)]">
+                <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} /> Check balances
+              </button>
+              {panelSlot && (
+                <button
+                  type="button"
+                  onClick={() => setManaging((v) => !v)}
+                  aria-expanded={managing}
+                  className={`inline-flex h-9 items-center rounded-[10px] px-3.5 text-[12.5px] font-medium ${managing ? "agx-pill-dark" : "agx-pill text-[var(--agx-ink)]"}`}
+                >
+                  Manage account
+                </button>
+              )}
+            </div>
           </div>
         </div>
         {myKills.length > 0 && (
@@ -375,7 +391,49 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
           </div>
         </section>
       )}
+      {managing && panelSlot && (
+        <AccountSheet
+          title={`Run by the ${o.thread} thread`}
+          onClose={() => setManaging(false)}
+          panel={
+            <ThreadPanel
+              thread={o.thread ?? ""}
+              slot={panelSlot ?? "orb"}
+              data={{
+                name: o.name,
+                state: o.status,
+                balance_usd: eq !== undefined ? formatUsd(eq) : undefined,
+                as_of: st?.asOf ? new Date(st.asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : undefined,
+                holdings_count: balances.length,
+              }}
+            />
+          }
+        />
+      )}
     </div>
+  );
+}
+
+/** A side sheet for the thread's own account screen. The app frames it; the thread draws what is inside. */
+function AccountSheet({ title, panel, onClose }: { title: string; panel: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <aside aria-label="Manage account" className="agx-sheet agx-enter fixed inset-y-3 right-3 z-50 flex w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-[22px]">
+      <header className="flex items-center justify-between gap-3 border-b border-[var(--agx-hairline)] px-5 py-3.5">
+        <div className="min-w-0">
+          <h2 className="text-[15px] text-[var(--agx-ink)]">Manage account</h2>
+          <p className="truncate text-[12px] text-[var(--agx-ink-3)]">{title}</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 hover:text-[var(--agx-ink)]">
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col px-5 pt-4">{panel}</div>
+    </aside>
   );
 }
 

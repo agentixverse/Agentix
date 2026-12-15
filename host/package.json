@@ -16,10 +16,13 @@
     "@agentix/sandbox": "workspace:*",
     "@agentix/spec": "workspace:*",
     "@agentix/tradespace": "workspace:*",
+    "css-tree": "3.1.0",
+    "parse5": "7.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "@types/css-tree": "2.3.10",
     "typescript": "^6.0.2"
   }
 }

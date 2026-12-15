@@ -275,6 +275,16 @@ export function serveHost(opts: {
           return json(await host.executePaperOrder(orbId, body));
         }
 
+        const trustMatch = /^\/api\/threads\/([0-9a-f]{64})\/trust$/.exec(path);
+        if (method === "POST" && trustMatch) {
+          return json(host.trustThreadRelease(trustMatch[1]!));
+        }
+
+        const threadUiMatch = /^\/api\/threads\/([a-z0-9-]+)\/ui\/(main|orb|card|connect)$/.exec(path);
+        if (method === "GET" && threadUiMatch) {
+          return json(host.threadPanel(threadUiMatch[1]!, threadUiMatch[2]!));
+        }
+
         const orbMissionsMatch = /^\/api\/orbs\/([^/]+)\/missions$/.exec(path);
         if (method === "GET" && orbMissionsMatch) {
           const orbId = Number(decodeURIComponent(orbMissionsMatch[1]!));

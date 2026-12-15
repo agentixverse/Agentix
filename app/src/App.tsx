@@ -920,7 +920,21 @@ export function App() {
           />
         )}
 
-        {view === "threads" && <ThreadsPage threads={boot?.threads ?? []} />}
+        {view === "threads" && (
+          <ThreadsPage
+            threads={boot?.threads ?? []}
+            onInstall={async (t) => {
+              if (!t.update) return;
+              try {
+                const r = await api.trustThread(t.update.hash);
+                await refreshBoot();
+                say(`${r.name} ${r.version} is installed.`);
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not install the update", true);
+              }
+            }}
+          />
+        )}
 
         {view === "guards" && (
           <GuardrailsPage
