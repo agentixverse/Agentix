@@ -136,7 +136,6 @@ import type { Config } from "./infrastructure/config";
 import { assertChecksMatch, migrate, openDatabase } from "./infrastructure/database/connection";
 import { acquireLock } from "./infrastructure/lock";
 import { loadToken } from "./infrastructure/token";
-import { createPureIndicatorInvoker } from "./indicators-wasm";
 import { serveReleasePanel } from "./threads-ui";
 
 export type SseEvent = {
@@ -361,7 +360,6 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   const orbMarkPrices = new Map<string, number>();
   const lastMismatchSig = new Map<number, string>();
   const sseListeners = new Set<(event: SseEvent) => void>();
-  const pureInvoker = createPureIndicatorInvoker();
 
   function runComposerTick(): Promise<void> {
     const cm = composer;
@@ -931,6 +929,21 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       })),
       protection: raw.protection ?? [],
     };
+  }
+
+  /** One replay batch on its own worker (host/src/replay-worker.ts), so the host keeps answering while it runs. */
+  function replayOffThread(batch: Parameters<typeof replayBatch>[0]): ReturnType<typeof replayBatch> {
+    return new Promise((resolve, reject) => {
+      const w = new Worker(new URL("./replay-worker.ts", import.meta.url));
+      const done = (fn: () => void) => {
+        w.terminate();
+        fn();
+      };
+      w.onmessage = (e: MessageEvent<{ reports?: Awaited<ReturnType<typeof replayBatch>>; error?: string }>) =>
+        done(() => (e.data.error ? reject(new Error(e.data.error)) : resolve(e.data.reports ?? [])));
+      w.onerror = (e) => done(() => reject(new Error(`the replay worker failed: ${e.message ?? "unknown"}`)));
+      w.postMessage({ batch });
+    });
   }
 
   async function resolvePoolViaWorkerd(query: string, days: 7 | 30 | 90 = 30): Promise<PoolResolution> {
@@ -1748,8 +1761,51 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       costs: [baseCosts, doubleSlipCosts, highCostStress],
     });
 
+
+    // the sweep starts with the main replay: each runs on its own worker, so they run side by side
+    const sweeping = (async () => {
+    if (!(input.sweep !== false && bars.length >= 20)) return [];
+    {
+      const spec = extractSpecFromStrategy(strategyForReplay);
+      const { paramKey, values } = buildSweepCandidates(spec);
+      const currentVal = Number(strategyForReplay.inputs?.[paramKey]?.default);
+      if (Number.isFinite(currentVal) && !values.includes(currentVal)) values.push(currentVal);
+      const sweepResults = await Promise.all(
+        values.filter(val => Number.isFinite(currentVal) && (paramKey !== "fast_period" || val < spec.slowMaPeriod)).sort((left, right) => left - right).map(async (val) => {
+          const patched = patchStrategyFromNodeEdit(strategyForReplay, { inputKey: paramKey, value: val }).strategy;
+          const b = makeReplayBatch({
+            d,
+            strategy: patched,
+            threadName: orbThread,
+            assets: pair,
+            interval,
+            bars,
+            instrument,
+            capitalUsdc,
+            costs: [baseCosts],
+          });
+          const [rep] = await replayOffThread(b);
+          const st = summarizeReplayReport(rep!, capitalUsdc, instrument, bars);
+          return {
+            label: `${paramKey} = ${val}`,
+            paramKey,
+            paramValue: val,
+            totalReturnPct: st.totalReturnPct,
+            maxDrawdownPct: st.maxDrawdownPct,
+            winRatePct: st.winRatePct,
+            trades: st.trades,
+            isCurrent: val === currentVal,
+          };
+        }),
+      );
+      return sweepResults;
+    }
+    })();
+    // if the main replay fails first, that is the failure to report
+    sweeping.catch(() => {});
+
     const [reports, benchmarkPts] = await Promise.all([
-      replayBatch(batch, { pureInvoke: pureInvoker }),
+      replayOffThread(batch),
       baseSymbol === "SOL" ? bars.map(bar => ({ time: bar[0] + intervalMs(interval), price: bar[4] })) : fetchBenchmarkViaWorkerd(days),
     ]);
 
@@ -1843,7 +1899,6 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       };
     });
 
-    // Parameter sweep (fast parallel replay over adjacent valid parameter values)
     const sweepRows: {
       label: string;
       paramKey: string;
@@ -1854,43 +1909,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       trades: number;
       isCurrent: boolean;
     }[] = [];
-
-    if (input.sweep !== false && bars.length >= 20) {
-      const spec = extractSpecFromStrategy(strategyForReplay);
-      const { paramKey, values } = buildSweepCandidates(spec);
-      const currentVal = Number(strategyForReplay.inputs?.[paramKey]?.default);
-      if (Number.isFinite(currentVal) && !values.includes(currentVal)) values.push(currentVal);
-      const sweepResults = await Promise.all(
-        values.filter(val => Number.isFinite(currentVal) && (paramKey !== "fast_period" || val < spec.slowMaPeriod)).sort((left, right) => left - right).map(async (val) => {
-          const patched = patchStrategyFromNodeEdit(strategyForReplay, { inputKey: paramKey, value: val }).strategy;
-          const b = makeReplayBatch({
-            d,
-            strategy: patched,
-            threadName: orbThread,
-            assets: pair,
-            interval,
-            bars,
-            instrument,
-            capitalUsdc,
-            costs: [baseCosts],
-          });
-          const [rep] = await replayBatch(b, { pureInvoke: pureInvoker });
-          const st = summarizeReplayReport(rep!, capitalUsdc, instrument, bars);
-          return {
-            label: `${paramKey} = ${val}`,
-            paramKey,
-            paramValue: val,
-            totalReturnPct: st.totalReturnPct,
-            maxDrawdownPct: st.maxDrawdownPct,
-            winRatePct: st.winRatePct,
-            trades: st.trades,
-            isCurrent: val === currentVal,
-          };
-        }),
-      );
-      sweepRows.push(...sweepResults);
-    }
-    took.sweep_ms = Date.now() - t0 - took.pool_ms - took.bars_ms - took.replay_ms;
+    sweepRows.push(...(await sweeping));
+    took.sweep_ms = Date.now() - t0 - took.pool_ms - took.bars_ms - took.replay_ms; // what the sweep added after the main replay
     log("replay.timing", { thread: orbThread, days, bars: bars.length, sweep_rows: sweepRows.length, ...took });
 
     const firstPrice = bars[0]?.[4];
@@ -2456,6 +2476,33 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return out;
   }
 
+  /**
+   * One of a thread's own tools, called for its panel (docs/reference/threads/panels.mdx "Asks", rule 11): only a
+   * name in `manifest.tools` (404 otherwise, so `trade`, `transfer`, `cancel` can't be reached this way). With an orb,
+   * it runs on that orb's instance of the thread; without one, on the thread's public instance. The answer is
+   * `{ output }`; a thread's error comes back as a refusal carrying it.
+   */
+  async function threadTool(name: string, tool: string, input: unknown, orbId?: number) {
+    const d = requireDb();
+    const sb = requireSandboxes();
+    const r = sandboxInstalledRelease(d, name);
+    if (!r) throw new Refusal(404, `no installed thread named ${name}`);
+    if (!Object.keys(r.manifest.tools ?? {}).includes(tool)) throw new Refusal(404, `${name} has no tool named ${tool}`);
+    let scope: Scope = publicScopeFor(d, name);
+    if (orbId !== undefined) {
+      const orb = getOrb(d, orbId);
+      if (orb.state !== "connected" || !orb.instance_id) throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
+      const inst = d.query<{ id: number; release_hash: string; thread: string }, [number]>("SELECT id, release_hash, thread FROM instances WHERE id = ?").get(orb.instance_id);
+      if (!inst || inst.thread !== name) throw new Refusal(409, `orb ${orb.id} doesn't run ${name}`);
+      scope = { kind: "instance", instance_id: inst.id, release_hash: inst.release_hash, thread: inst.thread, orb_id: orb.id, sector_id: sectorId };
+    }
+    try {
+      return { output: await sb.call(scope, tool, input ?? {}, 30_000) };
+    } catch (err) {
+      throw new Refusal(502, `${name}.${tool} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   /** A thread's own panel for one slot (main, orb, card, connect): checked HTML as a sandboxed srcdoc. */
   function threadPanel(name: string, slot: string) {
     const d = requireDb();
@@ -2578,6 +2625,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     orbMissions,
     strategyRuns,
     threadPanel,
+    threadTool,
     trustThreadRelease,
     readRecentJournal,
     refreshOrbStatement,

@@ -228,8 +228,16 @@ export const api = {
     });
   },
 
-  threadPanel(thread: string, slot: string): Promise<{ title: string; slot: string; srcdoc: string; hash: string; help_url?: string }> {
+  threadPanel(thread: string, slot: string): Promise<{ title: string; slot: string; srcdoc: string; hash: string; help_url?: string; init?: string }> {
     return request(`/api/threads/${encodeURIComponent(thread)}/ui/${encodeURIComponent(slot)}`);
+  },
+
+  /** One of a thread's own tools, for its panel; on an orb's instance when `orbId` is given. */
+  threadTool(thread: string, tool: string, input: unknown = {}, orbId?: string | number): Promise<{ output: unknown }> {
+    return request(`/api/threads/${encodeURIComponent(thread)}/tools/${encodeURIComponent(tool)}`, {
+      method: "POST",
+      body: JSON.stringify({ input, ...(orbId !== undefined ? { orbId: Number(orbId) } : {}) }),
+    });
   },
 
   trustThread(hash: string): Promise<{ name: string; version: string }> {

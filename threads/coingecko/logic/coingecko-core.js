@@ -184,11 +184,13 @@ export function resolveSourceConfig(threadEnv = null) {
       dexBaseUrl: `${root}/onchain`,
       dexHeaders: {
         Accept: "application/json",
+        "User-Agent": USER_AGENT,
         [headerName]: apiKey,
       },
       benchmarkBaseUrl: root,
       benchmarkHeaders: {
         Accept: "application/json",
+        "User-Agent": USER_AGENT,
         [headerName]: apiKey,
       },
       secrets: [apiKey],
@@ -208,10 +210,12 @@ export function resolveSourceConfig(threadEnv = null) {
     dexBaseUrl: GECKOTERMINAL_BASE,
     dexHeaders: {
       Accept: "application/json;version=20230302",
+      "User-Agent": USER_AGENT,
     },
     benchmarkBaseUrl: COINGECKO_PUBLIC_BASE,
     benchmarkHeaders: {
       Accept: "application/json",
+      "User-Agent": USER_AGENT,
     },
     secrets: apiKey ? [apiKey] : [],
     configWarnings,
@@ -296,6 +300,9 @@ export class HttpStatusError extends Error {
     this.provider = provider;
   }
 }
+
+// CoinGecko refuses anonymous clients ("Please add a descriptive User-Agent", HTTP 403); a plain product name is enough.
+const USER_AGENT = "Agentix market-data thread (coingecko)";
 
 async function fetchJson(url, { fetchImpl, headers, timeoutMs, maxRetries, retryDelayMs, provider, secrets }) {
   let attempt = 0;

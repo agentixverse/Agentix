@@ -391,6 +391,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
           onClose={() => setManaging(false)}
           panel={
             <ThreadPanel
+              orbId={o.id}
               thread={o.thread ?? ""}
               slot={panelSlot ?? "orb"}
               data={{

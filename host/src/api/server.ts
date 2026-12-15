@@ -289,6 +289,15 @@ export function serveHost(opts: {
           return json(host.threadPanel(threadUiMatch[1]!, threadUiMatch[2]!));
         }
 
+        // a panel's tool ask: one of the thread's own tools, on an orb's instance when the body names one
+        const threadToolMatch = /^\/api\/threads\/([a-z0-9-]+)\/tools\/([a-zA-Z0-9_-]+)$/.exec(path);
+        if (method === "POST" && threadToolMatch) {
+          const body = await readJson<{ input?: unknown; orbId?: number | string }>(req);
+          const orbId = body.orbId === undefined ? undefined : Number(body.orbId);
+          if (orbId !== undefined && !Number.isInteger(orbId)) throw new Refusal(400, "invalid orb id");
+          return json(await host.threadTool(threadToolMatch[1]!, threadToolMatch[2]!, body.input ?? {}, orbId));
+        }
+
         const runsMatch = /^\/api\/strategies\/(\d+)\/runs$/.exec(path);
         if (method === "GET" && runsMatch) {
           return json(await host.strategyRuns(Number(runsMatch[1])));
