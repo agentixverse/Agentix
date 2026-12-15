@@ -232,8 +232,7 @@ function Column({
               ) : (
                 <>Never deployed</>
               )}
-              {c.saved ? ` · Rules v${c.saved.versionCount ?? 1}` : " · Not saved"}
-              {d ? "" : c.saved ? ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : ""}
+              {!c.saved ? " · Not saved" : d ? "" : ` · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}`}
               {c.runs.length > 1 ? ` · ${c.runs.length} runs` : ""}
             </p>
             <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
@@ -303,7 +302,7 @@ function Column({
                   type="button"
                   onClick={() => setPicking((v) => !v)}
                   aria-expanded={picking}
-                  className="inline-flex items-center gap-1.5 rounded-[4px] text-[12px] text-[var(--agx-ink)] hover:underline hover:underline-offset-4"
+                  className="-mx-2 -my-1 inline-flex items-center gap-1.5 rounded-[8px] px-2 py-1 text-[12px] text-[var(--agx-ink)] transition-colors hover:bg-black/[0.045]"
                 >
                   <CalendarDays className="h-3.5 w-3.5 text-[var(--agx-ink-2)]" />
                   {viewLabel}
