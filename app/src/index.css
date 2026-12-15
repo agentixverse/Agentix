@@ -265,6 +265,17 @@
 .agx-col-bar-stuck::after {
   opacity: 1;
 }
+/* the bar's second tone: clear at rest, the orb card's tinted strip once scrolled */
+.agx-col-strip {
+  border-color: transparent;
+  transition:
+    background-color 220ms var(--agx-ease),
+    border-color 220ms var(--agx-ease);
+}
+.agx-col-bar-stuck .agx-col-strip {
+  background: rgba(0, 0, 0, 0.025);
+  border-color: var(--agx-hairline);
+}
 /* the pinned column scroll fades only at the bottom: its top edge is the bar */
 .agx-col-scroll.agx-fade-y {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent), linear-gradient(#000 0 0);

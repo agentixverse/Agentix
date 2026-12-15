@@ -183,31 +183,31 @@ function Column({
       {/* The card's top scrolls away with its activity. The name stays pinned; once the details have
           gone under it, the pinned bar swaps the rules line for the essentials and the actions. */}
       <div ref={scrollRef} onScroll={onScroll} className="agx-fade-y agx-col-scroll relative min-h-0 flex-1 overflow-y-auto" style={{ "--agx-stick": `${barH}px` } as React.CSSProperties}>
-        <div ref={barRef} className={`agx-col-bar sticky top-0 z-[2] flex items-start justify-between gap-2 px-4 pb-2.5 pt-4 ${stuck ? "agx-col-bar-stuck" : ""}`}>
-          <div className="min-w-0">
-            <button type="button" onClick={() => onOpen(c)} className="block min-w-0 max-w-full text-left">
+        {/* Pinned bar. Scrolled, it turns two-tone like an orb card: the name and actions on the card,
+            the run's state in a tinted strip under a hairline. Same height either way, so nothing jumps. */}
+        <div ref={barRef} className={`agx-col-bar sticky top-0 z-[2] ${stuck ? "agx-col-bar-stuck" : ""}`}>
+          <div className="relative px-4 pt-4">
+            <button type="button" onClick={() => onOpen(c)} className={`block min-w-0 max-w-full text-left transition-[padding] duration-200 ${stuck ? "pr-28" : ""}`}>
               <h2 className="truncate text-[15px] text-[var(--agx-ink)] hover:underline">{strategyTitle(c.strategy)}</h2>
             </button>
-            <div className="mt-0.5 grid text-[12px]">
-              <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
-                {c.saved ? `Rules v${c.saved.versionCount ?? 1} · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : "Not saved"}
-                {c.runs.length > 0 ? ` · ${c.runs.length} ${c.runs.length === 1 ? "run" : "runs"}` : ""}
-              </p>
-              <p className={`agx-swap col-start-1 row-start-1 flex min-w-0 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-                <span className="truncate">
-                  <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
-                  {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
-                </span>
-              </p>
+            <div className={`agx-swap absolute right-4 top-2.5 flex items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+              {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
+              {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
+              {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
+              <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
+                Open
+              </button>
             </div>
           </div>
-          <div className={`agx-swap flex shrink-0 items-center gap-1 ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
-            {isLatest && live && d && <MiniButton label="Pause" tab={stuck} onClick={() => onPause(d)} icon={<Pause className="h-3.5 w-3.5" />} />}
-            {isLatest && paused && d && <MiniButton label="Resume" tab={stuck} onClick={() => onResume(d)} icon={<Play className="h-3.5 w-3.5" />} />}
-            {isLatest && current && d && <MiniButton label="Stop" danger tab={stuck} onClick={() => onStop(d)} icon={<Square className="h-3 w-3" />} />}
-            <button type="button" tabIndex={stuck ? 0 : -1} onClick={() => onOpen(c)} className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[12px] font-medium">
-              Open
-            </button>
+          <div className="agx-col-strip mt-1.5 grid border-y px-4 py-1 text-[12px]">
+            <p className={`agx-swap col-start-1 row-start-1 -translate-y-[7px] truncate text-[var(--agx-ink-3)] ${stuck ? "agx-swap-out" : ""}`} aria-hidden={stuck}>
+              {c.saved ? `Rules v${c.saved.versionCount ?? 1} · edited ${timeAgo(c.saved.updatedAt ?? c.saved.createdAt, now)}` : "Not saved"}
+              {c.runs.length > 0 ? ` · ${c.runs.length} ${c.runs.length === 1 ? "run" : "runs"}` : ""}
+            </p>
+            <p className={`agx-swap col-start-1 row-start-1 truncate text-[var(--agx-ink-2)] ${stuck ? "" : "agx-swap-out"}`} aria-hidden={!stuck}>
+              <span className="font-medium text-[var(--agx-ink)]">{isLatest ? state : `Earlier run, ${state.toLowerCase()}`}</span>
+              {d ? ` · ${d.fillsCount ?? 0} orders · ${missions} ${missions === 1 ? "mission" : "missions"}` : ""}
+            </p>
           </div>
         </div>
 
