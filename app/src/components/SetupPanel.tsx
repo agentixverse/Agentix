@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { AgentixCapability, AgentixInputSpec, AgentixRoomSpec, AgentixStrategyFile, CheckStrategyResult, PaperOrb, ThreadStatus } from "../types";
 import { plainProblem } from "../lib/plain";
 
 /**
- * The Setup tab: what a strategy is connected to (`uses`), the values it reads (`inputs`) and the streams it
+ * The Setup card's editor: what a strategy is connected to (`uses`), the values it reads (`inputs`) and the streams it
  * listens to (`rooms`), per docs/reference/composer/uses-inputs-rooms.mdx. Like agentix-full's wiring inspector,
  * each connector says what it's bound to and whether that is there; every change is a new file, checked by the host.
  */
@@ -83,17 +83,26 @@ export function SetupPanel({
   orbs,
   check,
   onEdit,
-  json,
+  focus,
 }: {
   strategy: AgentixStrategyFile;
   threads: ThreadStatus[];
   orbs: PaperOrb[];
   check: CheckStrategyResult | null;
   onEdit: (next: AgentixStrategyFile) => void;
-  /** the whole-file JSON editor, opened from the bottom of this tab */
-  json?: React.ReactNode;
+  /** one row to bring into view and mark, as "uses/main", "inputs/pair" or "rooms/bars" (clicked on the Setup card) */
+  focus?: string | null;
 }) {
-  const [raw, setRaw] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const el = box.current?.querySelector<HTMLElement>(`[data-setup="${CSS.escape(focus)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el.classList.remove("agx-flash");
+    void el.offsetWidth;
+    el.classList.add("agx-flash");
+  }, [focus]);
   const uses = strategy.uses ?? {};
   const inputs = strategy.inputs ?? {};
   const rooms = strategy.rooms ?? {};
@@ -105,7 +114,7 @@ export function SetupPanel({
   const assetInputs = Object.entries(inputs).filter(([, s]) => inputType(s) === "assets").map(([k]) => k);
 
   return (
-    <div className="space-y-4">
+    <div ref={box} className="space-y-4">
       {fileProblems.length > 0 && (
         <ul className="space-y-1 rounded-[10px] bg-[var(--agx-negative-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--agx-negative)]">
           {fileProblems.map((p, i) => (
@@ -142,7 +151,7 @@ export function SetupPanel({
                 : { ok: false, text: onThis.length ? "its orb isn't connected" : "no orb runs this market yet" }
               : { ok: true, text: `installed · v${t.version}` };
           return (
-            <div key={handle} className="rounded-[12px] bg-white/60 px-2.5 py-2 ring-1 ring-[var(--agx-hairline)]">
+            <div key={handle} data-setup={`uses/${handle}`} className="rounded-[12px] bg-white/60 px-2.5 py-2 ring-1 ring-[var(--agx-hairline)]">
               <div className="flex items-center gap-1.5">
                 <NameField label="Handle" value={handle} taken={Object.keys(uses)} onRename={(v) => put({ uses: rekey(uses, handle, v) })} />
                 <select
@@ -229,7 +238,7 @@ export function SetupPanel({
       >
         {Object.keys(inputs).length === 0 && <p className="text-[12.5px] text-[var(--agx-ink-3)]">None yet. A strategy that trades needs a pair.</p>}
         {Object.entries(inputs).map(([name, spec]) => (
-          <div key={name} className="flex items-center gap-1.5">
+          <div key={name} data-setup={`inputs/${name}`} className="flex items-center gap-1.5 rounded-[10px]">
             <NameField label="Input name" value={name} taken={Object.keys(inputs)} onRename={(v) => put({ inputs: rekey(inputs, name, v) })} />
             <select
               aria-label={`${name} type`}
@@ -298,7 +307,7 @@ export function SetupPanel({
           const offered = threads.find((t) => t.name === target)?.rooms ?? [];
           const setRoom = (part: Partial<AgentixRoomSpec>) => put({ rooms: { ...rooms, [name]: { ...spec, ...part } } });
           return (
-            <div key={name} className="rounded-[12px] bg-white/60 px-2.5 py-2 ring-1 ring-[var(--agx-hairline)]">
+            <div key={name} data-setup={`rooms/${name}`} className="rounded-[12px] bg-white/60 px-2.5 py-2 ring-1 ring-[var(--agx-hairline)]">
               <div className="flex items-center gap-1.5">
                 <NameField label="Room name" value={name} taken={Object.keys(rooms)} onRename={(v) => put({ rooms: rekey(rooms, name, v) })} />
                 <span className="text-[11.5px] text-[var(--agx-ink-3)]">from</span>
@@ -364,14 +373,6 @@ export function SetupPanel({
         })}
       </Section>
 
-      {json && (
-        <section className="border-t border-[var(--agx-hairline)] pt-3">
-          <button type="button" aria-expanded={raw} onClick={() => setRaw((v) => !v)} className="-mx-1.5 rounded-[7px] px-1.5 py-0.5 text-[12px] text-[var(--agx-ink-2)] hover:bg-black/[0.045] hover:text-[var(--agx-ink)]">
-            {raw ? "Hide the JSON" : "Edit the whole file as JSON"}
-          </button>
-          {raw && <div className="mt-2 flex flex-col">{json}</div>}
-        </section>
-      )}
     </div>
   );
 }

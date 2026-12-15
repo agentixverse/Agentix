@@ -8,8 +8,8 @@ import { useSpotFrame } from "../lib/frame";
 import { oneOf, useUrlState } from "../lib/urlState";
 import { ChatPanel, type ChatMessage } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
-import { TreeCanvas } from "./TreeCanvas";
-import { ReplaySummary, TradesList } from "./ResultsDeck";
+import { SETUP_ID, TreeCanvas } from "./TreeCanvas";
+import { BacktestView } from "./BacktestView";
 import { BlockPanel, JsonPanel, KindMenu } from "./BlockPanel";
 import { SetupPanel } from "./SetupPanel";
 import { RunsPanel } from "./RunsPanel";
@@ -63,28 +63,27 @@ interface StrategyViewProps {
   onUndo: () => void;
 }
 
-const TABS = ["block", "setup", "replay", "runs", "ai"] as const;
+const TABS = ["details", "runs", "ai"] as const;
+const VIEWS = ["tree", "summary", "backtest"] as const;
+type View = (typeof VIEWS)[number];
 type Tab = (typeof TABS)[number];
 
 export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
   const [aiOpen, setAiOpen] = useState(true);
-  // the Replay tab shows its summary or its trades
-  const [replayView, setReplayView] = useState<"summary" | "trades">("summary");
-  const stepless0 = "children" in strategy.tree && strategy.tree.children.length === 0;
   // the canvas view, the panel's tab and the step being edited live in the address, so each can be linked and Back works
-  const [tab, setTab] = useUrlState<Tab>("panel", stepless0 ? "block" : "replay", oneOf(TABS));
+  const [tab, setTab] = useUrlState<Tab>("panel", "details", oneOf(TABS));
   // the block being edited; clicking one on the canvas opens the Block tab
-  const [selected, setSelected] = useUrlState<string | null>("step", null, (v) => Boolean(find(strategy.tree, v)), "replace");
+  const [selected, setSelected] = useUrlState<string | null>("step", null, (v) => v.startsWith(SETUP_ID) || Boolean(find(strategy.tree, v)), "replace");
   const select = (id: string | null) => {
     setSelected(id);
     if (id) {
       setAiOpen(true);
-      setTab("block");
+      setTab("details");
     }
   };
-  const [canvas, setCanvas] = useUrlState<"tree" | "summary">("view", "tree", oneOf(["tree", "summary"] as const));
+  const [canvas, setCanvas] = useUrlState<View>("view", "tree", oneOf(VIEWS));
   const base = baseSymbolOf(graph);
   const spotRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -197,13 +196,14 @@ export function StrategyView(props: StrategyViewProps) {
                 : { inset: 0 }
             }
           >
-            {!frame ? null : canvas === "tree" ? (
+            {!frame || canvas === "backtest" ? null : canvas === "tree" ? (
               <TreeCanvas
                 strategy={strategy}
                 backtest={backtest}
                 frame={frame}
                 selected={selected}
                 onSelect={select}
+                orbs={props.orbs}
                 empty={
                   <div className="text-center">
                     <p className="mb-3 text-[13.5px] text-[var(--agx-ink-2)]">No steps yet.</p>
@@ -223,17 +223,34 @@ export function StrategyView(props: StrategyViewProps) {
               <FlowCanvas graph={graph} backtest={backtest} days={props.days} busy={props.patching || props.backtesting} failed={Boolean(props.backtestError) && !props.backtesting} onPatch={props.onPatch} frame={frame} />
             )}
           </div>
+          {canvas === "backtest" && (
+            <BacktestView
+              backtest={backtest}
+              loading={props.backtesting}
+              error={props.backtestError}
+              at={props.backtestAt}
+              days={props.days}
+              base={base}
+              stepless={stepless}
+              onChangeDays={props.onChangeDays}
+              onReplay={props.onReplay}
+              onOpenReport={props.onOpenReport}
+              onExplain={props.onExplain}
+            />
+          )}
           <div className="absolute left-0 top-0 z-10">
-            <Segmented value={canvas} options={["tree", "summary"] as ("tree" | "summary")[]} labels={{ tree: "Full tree", summary: "Summary" }} onChange={setCanvas} />
+            <Segmented value={canvas} options={[...VIEWS]} labels={{ tree: "Full tree", summary: "Summary", backtest: "Backtest" }} onChange={setCanvas} />
           </div>
           <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
             {props.patching && (
               <span className="pointer-events-none rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">Replaying the new rules…</span>
             )}
           </div>
-          <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-            {canvas === "tree" ? "Click a step to change it" : "Click any number to change it"}
-          </div>
+          {canvas !== "backtest" && (
+            <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
+              {canvas === "tree" ? "Click a step to change it" : "Click any number to change it"}
+            </div>
+          )}
         </div>
 
         {aiOpen && (
@@ -242,42 +259,23 @@ export function StrategyView(props: StrategyViewProps) {
               <Segmented
                 value={tab}
                 options={[...TABS]}
-                labels={{ block: "Block", setup: "Setup", replay: "Replay", runs: "Runs", ai: "Agent" }}
+                labels={{ details: "Details", runs: "Runs", ai: "Agent" }}
                 onChange={setTab}
               />
             </div>
-            {tab === "replay" && (
-              <div className="mb-3 flex items-center gap-2">
-                <Segmented value={props.days} options={[7, 30, 90] as TimeHorizonDays[]} suffix="d" onChange={props.onChangeDays} />
-                <IconButton label="Replay again" onClick={props.onReplay} disabled={props.backtesting || stepless}>
-                  <RefreshCw className={`h-4 w-4 ${props.backtesting ? "animate-spin" : ""}`} />
-                </IconButton>
-                <span className="ml-auto truncate text-[11.5px] text-[var(--agx-ink-3)]">
-                  {props.backtesting ? "Replaying…" : props.backtestAt ? `Replayed ${timeAgo(props.backtestAt, now)}` : ""}
-                </span>
-              </div>
-            )}
             <div className="agx-fade-y agx-tile-scroll -mx-4 -mb-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 pt-2">
-              {tab === "replay" && !stepless && backtest && (
-                <div className="mb-3">
-                  <Segmented
-                    value={replayView}
-                    options={["summary", "trades"] as ("summary" | "trades")[]}
-                    labels={{ summary: "Summary", trades: `Trades ${backtest.fills.length}` }}
-                    onChange={setReplayView}
-                  />
-                </div>
-              )}
-              {tab === "replay" && replayView === "trades" && !stepless && <TradesList backtest={backtest} days={props.days} base={base} onExplain={props.onExplain} />}
-              {tab === "replay" && (replayView === "summary" || stepless) && (
-                stepless ? (
-                  <p className="text-[13px] leading-relaxed text-[var(--agx-ink-3)]">Add a first step, then replay it on past prices.</p>
+              {tab === "details" &&
+                (selected && !selected.startsWith(SETUP_ID) ? (
+                  <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />
                 ) : (
-                  <ReplaySummary backtest={backtest} loading={props.backtesting} error={props.backtestError} days={props.days} base={base} onOpenReport={props.onOpenReport} />
-                )
-              )}
-              {tab === "block" && <BlockPanel strategy={strategy} selected={selected} check={props.check} threads={props.threads} onEdit={props.onEdit} onSelect={select} />}
-              {tab === "setup" && <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} json={<JsonPanel strategy={strategy} onEdit={props.onEdit} />} />}
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-[11px] text-[var(--agx-ink-3)]">Setup</p>
+                      <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--agx-ink-3)]">What this strategy connects to, the values it reads and the streams it listens to. Click a step on the canvas to change it.</p>
+                    </div>
+                    <SetupPanel strategy={strategy} threads={props.threads} orbs={props.orbs} check={props.check} onEdit={props.onEdit} focus={selected?.startsWith(`${SETUP_ID}/`) ? selected.slice(SETUP_ID.length + 1) : null} />
+                  </div>
+                ))}
               {tab === "runs" && <RunsPanel strategyId={props.strategyId} journal={props.journal} />}
               {tab === "ai" && <ChatPanel messages={props.chat} busy={props.chatBusy} onSend={props.onAsk} onUndo={props.onUndo} />}
             </div>

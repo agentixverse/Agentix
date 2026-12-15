@@ -545,3 +545,16 @@
   color: var(--agx-ink-inverse);
 }
 
+
+/* a row you were sent to (a chip clicked on the Setup card): one soft ring that fades */
+@keyframes agx-flash {
+  from {
+    box-shadow: 0 0 0 2px var(--agx-ink);
+  }
+  to {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.agx-flash {
+  animation: agx-flash 1.4s var(--agx-ease) both;
+}

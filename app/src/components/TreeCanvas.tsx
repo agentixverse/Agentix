@@ -32,7 +32,8 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
-import type { AgentixNode, AgentixStrategyFile, BacktestResponse } from "../types";
+import type { AgentixNode, AgentixStrategyFile, BacktestResponse, PaperOrb } from "../types";
+import { Plug } from "lucide-react";
 
 /** Step kinds in plain words. */
 const KIND_WORDS: Record<string, string> = { call: "action", let: "value", set: "update", wait: "wait", if: "if", line: "steps", race: "first wins", all: "all at once", watch: "watch" };
@@ -203,9 +204,120 @@ const TreeFrame = memo(function TreeFrame({ data }: NodeProps<Node<FrameData>>) 
   );
 });
 
-const nodeTypes = { card: TreeCard, frame: TreeFrame };
+/*
+ * The Setup card sits above the first step: what the strategy is connected to, the values it reads and the
+ * streams it listens to (the file's uses, inputs, rooms). The tree reads these by name (`bars`, `main.trade`),
+ * so the card shows where each comes from. Click it to edit them; click one item to go straight to it.
+ */
+const SETUP_W = CARD_W * 2 + GAP_X;
+const SETUP_H = 122;
+export const SETUP_ID = "@setup";
 
-function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined): { nodes: Node[]; edges: Edge[] } {
+type SetupItem = { key: string; name: string; says: string };
+type SetupData = { rows: { label: string; items: SetupItem[] }[]; sel?: boolean; onPick?: (key: string) => void };
+
+/** A short, plain reading of an input's default: pairs as BASE/QUOTE, numbers as they are. */
+function shortValue(v: unknown): string {
+  if (Array.isArray(v)) return v.map((x) => String(x).split(":").pop()!.toUpperCase()).join("/");
+  if (v === undefined) return "";
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+function setupRows(file: AgentixStrategyFile, orbs: PaperOrb[]): SetupData["rows"] {
+  const uses = Object.entries(file.uses ?? {}).map(([h, c]) => {
+    if ("orb" in c) {
+      const on = orbs.filter((o) => o.thread === c.orb);
+      return { key: `uses/${h}`, name: h, says: on.length === 1 ? on[0]!.name : on.length ? `${on.length} orbs on ${c.orb}` : `${c.orb} (no orb yet)` };
+    }
+    return { key: `uses/${h}`, name: h, says: c.thread };
+  });
+  const inputs = Object.entries(file.inputs ?? {}).map(([k, spec]) => ({
+    key: `inputs/${k}`,
+    name: k,
+    says: spec.default !== undefined ? shortValue(spec.default) : spec.by === "deploy" ? "set at deploy" : "",
+  }));
+  const rooms = Object.entries(file.rooms ?? {}).map(([k, r]) => {
+    const bar = /bar\.(\w+)$/.exec(r.room);
+    const what = bar ? `${bar[1]} bars` : r.room;
+    const of = r.assets?.length ? ` of ${r.assets.map((a) => (typeof a === "string" ? a : shortValue(a))).join("/")}` : "";
+    return { key: `rooms/${k}`, name: k, says: `${what}${of} from ${r.from}` };
+  });
+  return [
+    { label: "Uses", items: uses },
+    { label: "Inputs", items: inputs },
+    { label: "Rooms", items: rooms },
+  ];
+}
+
+const SetupCard = memo(function SetupCard({ data }: NodeProps<Node<SetupData>>) {
+  return (
+    <div
+      className={`flex cursor-pointer flex-col rounded-[14px] border bg-[rgba(250,249,249,0.94)] shadow-[0_1px_2px_rgba(25,23,24,0.05),0_10px_24px_-18px_rgba(25,23,24,0.3)] transition-[border-color,box-shadow] duration-150 ${data.sel ? "border-[var(--agx-ink)] ring-1 ring-[var(--agx-ink)]" : "border-white/80 hover:border-black/15"}`}
+      style={{ width: SETUP_W, height: SETUP_H }}
+    >
+      <div className="flex items-center gap-1.5 px-3 pt-2.5 text-[11px]">
+        <Plug className="h-3 w-3 shrink-0 text-[var(--agx-ink-2)]" strokeWidth={1.8} />
+        <span className="flex-1 font-medium text-[var(--agx-ink)]">Setup</span>
+        <span className="shrink-0 rounded-[5px] bg-black/[0.06] px-1.5 py-px text-[10px] text-[var(--agx-ink-2)]">setup</span>
+      </div>
+      <div className="mt-1.5 space-y-1 px-3">
+        {data.rows.map((row) => (
+          <div key={row.label} className="flex min-w-0 items-center gap-2 text-[11.5px]">
+            <span className="w-[46px] shrink-0 text-[var(--agx-ink-3)]">{row.label}</span>
+            <span className="flex min-w-0 flex-1 gap-1 overflow-hidden">
+              {row.items.length === 0 ? (
+                <span className="text-[var(--agx-ink-3)]">none</span>
+              ) : (
+                row.items.slice(0, row.items.length > 3 ? 2 : 3).map((it) => (
+                  <button
+                    key={it.key}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      data.onPick?.(it.key);
+                    }}
+                    title={`${it.name} · ${it.says}`}
+                    className="min-w-0 max-w-[220px] shrink truncate rounded-[6px] bg-black/[0.045] px-1.5 py-px text-left text-[var(--agx-ink-2)] hover:bg-black/[0.09] hover:text-[var(--agx-ink)]"
+                  >
+                    <span className="font-mono-code text-[10.5px] text-[var(--agx-ink)]">{it.name}</span>
+                    {it.says ? <span> · {it.says}</span> : null}
+                  </button>
+                ))
+              )}
+              {row.items.length > 3 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    data.onPick?.(row.items[2]!.key);
+                  }}
+                  className="shrink-0 rounded-[6px] px-1.5 py-px text-[var(--agx-ink-3)] hover:bg-black/[0.06] hover:text-[var(--agx-ink)]"
+                >
+                  +{row.items.length - 2} more
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+      <Handle type="source" position={Position.Bottom} id="bottom" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" style={{ left: CARD_W / 2 }} />
+    </div>
+  );
+});
+
+/** Where the first step goes, while there is none: holds the "Add a first step" menu. */
+const FirstSlot = memo(function FirstSlot({ data }: NodeProps<Node<{ content: React.ReactNode }>>) {
+  return (
+    <div className="flex items-center justify-center rounded-[14px] border border-dashed border-black/20 bg-white/30" style={{ width: CARD_W, height: CARD_H }}>
+      <Handle type="target" position={Position.Top} id="top" className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" />
+      {data.content}
+    </div>
+  );
+});
+
+const nodeTypes = { card: TreeCard, frame: TreeFrame, setup: SetupCard, first: FirstSlot };
+
+function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined): { nodes: Node[]; edges: Edge[]; first: string | null } {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   let frameZ = 0;
@@ -323,6 +435,7 @@ function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined)
   }
 
   // Top level: a `line` runs left to right; wide groups after the second step drop to a row below.
+  let firstEntry: string | null = null;
   if (tree.kind === "line") {
     let cx = 0;
     let row1H = CARD_H;
@@ -333,6 +446,7 @@ function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined)
       const drop = wide && i >= 2;
       if (drop && row2Y === null) row2Y = row1H + 70;
       const box = place(child, drop ? 0 : cx, drop ? row2Y! : 0, `1.${i + 1}`);
+      if (i === 0) firstEntry = box.entry;
       if (prev) link(prev, box.entry, drop, drop);
       prev = box.exit;
       if (drop) row2Y = row2Y! + box.h + 50;
@@ -342,9 +456,9 @@ function layout(tree: AgentixNode, fills: BacktestResponse["fills"] | undefined)
       }
     });
   } else {
-    place(tree, 0, 0, "1");
+    firstEntry = place(tree, 0, 0, "1").entry;
   }
-  return { nodes, edges };
+  return { nodes, edges, first: firstEntry };
 }
 
 
@@ -355,8 +469,11 @@ export function TreeCanvas({
   selected,
   onSelect,
   empty,
+  orbs = [],
 }: {
   strategy: AgentixStrategyFile;
+  /** this sector's orbs, to name what the Setup card's orb handles trade through */
+  orbs?: PaperOrb[];
   backtest: BacktestResponse | null;
   frame?: Frame | null;
   /** the block being edited in the side panel, outlined on the canvas */
@@ -370,15 +487,32 @@ export function TreeCanvas({
   const [placed, setPlaced] = useState(false);
   const placeOnce = useCallback(() => setPlaced(true), []);
   const view = useViewOwner();
-  const laid = useMemo(() => layout(strategy.tree, backtest?.fills), [strategy.tree, backtest]);
+  const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
+  const laid = useMemo(() => {
+    const out = layout(strategy.tree, backtest?.fills);
+    const nodes = [...out.nodes];
+    const edges = [...out.edges];
+    const style = { stroke: "rgba(25,23,24,0.42)", strokeWidth: 1.4 };
+    const arrow = { type: MarkerType.ArrowClosed, width: 11, height: 11, color: style.stroke };
+    nodes.push({ id: SETUP_ID, type: "setup", position: { x: 0, y: -SETUP_H - 46 }, draggable: false, selectable: false, zIndex: 1, data: { rows: setupRows(strategy, orbs) } });
+    const first = stepless ? "@first" : out.first;
+    if (stepless) nodes.push({ id: "@first", type: "first", position: { x: 0, y: 0 }, draggable: false, selectable: false, zIndex: 2, data: { content: empty } });
+    if (first) edges.push({ id: "e-setup", source: SETUP_ID, sourceHandle: "bottom", target: first, targetHandle: "top", type: "default", markerEnd: arrow, style: { ...style, strokeDasharray: "3 4" } });
+    return { nodes, edges };
+  }, [strategy, backtest, orbs, stepless, empty]);
+  const onPickRef = useRef(onSelect);
+  onPickRef.current = onSelect;
   const nodes = useMemo(
-    () => laid.nodes.map((x) => ((x.data as CardData | FrameData).node?.id === selected && selected ? { ...x, data: { ...x.data, sel: true } } : x)),
+    () =>
+      laid.nodes.map((x) => {
+        if (x.id === SETUP_ID) return { ...x, data: { ...x.data, sel: Boolean(selected?.startsWith(SETUP_ID)), onPick: (k: string) => onPickRef.current?.(`${SETUP_ID}/${k}`) } };
+        return (x.data as CardData | FrameData).node?.id === selected && selected ? { ...x, data: { ...x.data, sel: true } } : x;
+      }),
     [laid.nodes, selected],
   );
   const edges = laid.edges;
-  const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
   return (
-    <div ref={boxRef} className={`relative h-full w-full transition-opacity duration-200 ${placed || stepless ? "opacity-100" : "opacity-0"}`}>
+    <div ref={boxRef} className={`relative h-full w-full transition-opacity duration-200 ${placed ? "opacity-100" : "opacity-0"}`}>
       <ReactFlow
         key={strategy.name}
         style={{ background: "transparent" }}
@@ -398,6 +532,11 @@ export function TreeCanvas({
         zoomOnScroll={false}
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_, x) => {
+          if (x.id === "@first") return;
+          if (x.id === SETUP_ID) {
+            onSelect?.(selected === SETUP_ID ? null : SETUP_ID);
+            return;
+          }
           const id = (x.data as CardData | FrameData).node?.id;
           if (id && onSelect) onSelect(id === selected ? null : id);
         }}
@@ -407,14 +546,6 @@ export function TreeCanvas({
         <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onZoomIn={view.onZoom} onZoomOut={view.onZoom} onFitView={view.onFit} />
         <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} gap={24} touched={view.touched} />
       </ReactFlow>
-      {stepless && empty && (
-        <div
-          className="pointer-events-none absolute flex items-center justify-center"
-          style={frame ? { left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom } : { inset: 0 }}
-        >
-          <div className="pointer-events-auto">{empty}</div>
-        </div>
-      )}
     </div>
   );
 }

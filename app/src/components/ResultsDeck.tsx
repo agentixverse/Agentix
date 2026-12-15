@@ -16,7 +16,7 @@ interface ResultsDeckProps {
 }
 
 /** Replay summary for the side panel. Every number comes from the replay response; nothing shows before it arrives. */
-export function ReplaySummary({ backtest, loading, error, days, base, onOpenReport }: Omit<ResultsDeckProps, "onExplain">) {
+export function ReplaySummary({ backtest, loading, error, days, base, onOpenReport, chartHeight = 120 }: Omit<ResultsDeckProps, "onExplain"> & { chartHeight?: number }) {
   if (error && !backtest) return <p className="text-[13px] leading-relaxed text-[var(--agx-negative)]">Replay failed: {error}</p>;
   if (!backtest && !loading) return <p className="text-[13px] text-[var(--agx-ink-3)]">Not replayed yet.</p>;
   if (!backtest) {
@@ -50,7 +50,7 @@ export function ReplaySummary({ backtest, loading, error, days, base, onOpenRepo
         )}
       </div>
       {chart.length > 1 && (
-        <div className="mt-3 h-[120px]">
+        <div className="mt-3" style={{ height: chartHeight }}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chart} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
               <defs>
