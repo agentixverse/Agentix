@@ -10,10 +10,13 @@ export type Frame = { top: number; right: number; bottom: number; left: number; 
 export function useSpotFrame(spot: React.RefObject<HTMLElement | null>, deps: unknown[] = []): Frame | null {
   const [frame, setFrame] = useState<Frame | null>(null);
   useLayoutEffect(() => {
-    const el = spot.current;
-    if (!el) return;
+    // Always read the live element: the spot can be swapped for a new one without these deps changing,
+    // and a removed element measures as zero, which would throw everything to the window's corner.
     const measure = () => {
+      const el = spot.current;
+      if (!el || !el.isConnected) return;
       const r = el.getBoundingClientRect();
+      if (r.width === 0) return;
       const width = document.documentElement.clientWidth;
       const height = document.documentElement.clientHeight;
       const next = { top: r.top, left: r.left, right: width - r.right, bottom: height - r.bottom, width, height };
@@ -22,8 +25,10 @@ export function useSpotFrame(spot: React.RefObject<HTMLElement | null>, deps: un
       );
     };
     measure();
+    // the body's size follows the window and any layout shift above the spot
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    if (spot.current) ro.observe(spot.current);
+    ro.observe(document.body);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, { passive: true });
     return () => {

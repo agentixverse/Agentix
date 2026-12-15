@@ -244,9 +244,9 @@
 /* Board: columns fill down to the clear space at the bottom: the usual whitespace,
    or on phones the dock's measured height, whichever is bigger. The scrollbar stays on the window's edge. */
 .agx-board {
-  padding-bottom: max(4.5rem, var(--agx-dock-space, 0px));
+  padding-bottom: max(4.4375rem, var(--agx-dock-space, 0px));
   /* a column is never shorter than 27.5rem, plus the clear space and the 6px scrollbar */
-  min-height: calc(27.5rem + max(4.5rem, var(--agx-dock-space, 0px)) + 6px);
+  min-height: calc(27.5rem + max(4.4375rem, var(--agx-dock-space, 0px)) + 6px);
 }
 .agx-fade-y {
   /* the fade stops left of the scrollbar (6px), which stays solid */
