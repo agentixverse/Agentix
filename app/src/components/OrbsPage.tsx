@@ -244,7 +244,7 @@ function OrbView({ o, index, threads, deployments, kills, onReconcile, onOpen, o
               {t.label}
             </button>
           ))}
-          <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-[var(--agx-ink-3)]">
+          <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap text-[12px] text-[var(--agx-ink-3)] sm:inline-flex">
             {rec?.status === "mismatch" ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--agx-negative)]" /> : <Check className="h-3.5 w-3.5" />}
             {!rec ? "Not checked yet" : rec.status === "matched" ? `Balances match · ${timeAgo(rec.at, now)}` : rec.status === "mismatch" ? "Balances don't match" : "Couldn't reach the market"}
           </span>

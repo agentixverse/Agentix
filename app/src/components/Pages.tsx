@@ -177,6 +177,11 @@ export function GuardrailsPage({
   const on = kills[0];
   const sector = sectorName ?? "this sector";
   const paper = (sectorMode ?? "paper") === "paper";
+  // buys refused because a dollar limit had no price to check against (issue 19): safe, but worth saying out loud
+  const unpriced = journal.filter((e) => {
+    const why = String((e.detail as { reason?: string } | undefined)?.reason ?? "");
+    return e.type === "blocked" && /can't be valued|nothing could price/.test(why) && now - new Date(e.at).getTime() < 86_400_000;
+  }).length;
   const history = journal.filter((e) => e.type === "kill" || e.type === "kill.lifted" || e.type === "blocked" || e.type === "policy.changed" || /refus/i.test(e.type)).slice(0, 12);
 
   return (
@@ -233,6 +238,11 @@ export function GuardrailsPage({
             <p className="mt-0.5 text-[12.5px] text-[var(--agx-ink-3)]">Set when the sector was made. It can't be changed later.</p>
           </section>
           <LimitsEditor title="Sector limits" fields={SECTOR_LIMITS} policy={policy ?? {}} onSave={onSaveLimits} />
+          {unpriced > 0 && (
+            <p className="rounded-[10px] bg-[var(--agx-warning-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--agx-warning)]">
+              A dollar limit couldn't be checked {unpriced === 1 ? "once" : `${unpriced} times`} in the last day: there was no fresh price for the trade, so the buy was refused to be safe.
+            </p>
+          )}
         </div>
         <section>
           <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">History · {history.length}</h2>
