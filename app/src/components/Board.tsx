@@ -435,7 +435,7 @@ function zigzag(y0: number, y1: number): string {
 }
 
 /**
- * The margin line of one mission. The one your scroll is on (its name stuck to the top) is a pixel thicker:
+ * The margin line of one mission. The one your scroll is on (its name stuck to the top) turns dark, all of it:
  * straight beside its stuck header (name and when), then a fine zigzag from there to the mission's end.
  * The zigzag rips down the line once, when the mission becomes the one you're on.
  */
@@ -448,8 +448,8 @@ function MissionLine({ height, on, read, rip }: { height: number; on: boolean; r
         <line x1="4.5" x2="4.5" y1="0" y2={height} stroke="var(--agx-hairline-strong)" strokeWidth="1" />
       ) : (
         <>
-          <line x1="4.5" x2="4.5" y1="0" y2={y} stroke="var(--agx-ink)" strokeWidth="2" strokeLinecap="round" />
-          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink-3)" strokeOpacity="0.55" strokeWidth="1" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
+          <line x1="4.5" x2="4.5" y1="0" y2={y} stroke="var(--agx-ink)" strokeWidth="1" />
+          {y < height - 2 && <path key={rip} d={zigzag(y, height)} fill="none" stroke="var(--agx-ink)" strokeWidth="1" strokeLinejoin="round" pathLength={1} className="agx-zig-rip" />}
         </>
       )}
     </svg>
