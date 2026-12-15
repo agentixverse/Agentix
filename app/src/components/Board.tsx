@@ -238,8 +238,7 @@ function Column({
         <div ref={detailsRef} className="border-b border-[var(--agx-hairline)] px-4 pb-3">
           {d && (
             <p className="text-[12px] leading-relaxed text-[var(--agx-ink-2)]">
-              {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · run #{d.id} on {run.orbName ?? "its orb"} · started {timeAgo(d.createdAt, now)}
-              {vWords(d.versionId) ? ` · ${vWords(d.versionId)}` : ""}
+              {isLatest ? state : `Earlier run, ${state.toLowerCase()}`} · created {timeAgo(d.createdAt, now)}
               {current && versionNow !== undefined && d.versionId !== undefined && d.versionId !== versionNow ? (
                 <span className="text-[var(--agx-warning)]"> · v{c.saved?.versionCount} is newer; deploy again to use it</span>
               ) : null}
@@ -427,14 +426,14 @@ function lasted(msDiff: number): string {
  */
 function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: number; open?: { id: string; word: string } }) {
   const missions: { id: string; items: JournalEntry[] }[] = [];
-  for (const e of entries.slice(0, 160)) {
+  for (const e of entries) {
     const id = e.missionId ?? "";
     const m = missions.find((x) => x.id === id);
     if (m) m.items.push(e);
     else missions.push({ id, items: [e] });
   }
   return (
-    <div className="space-y-5">
+    <div className="space-y-7">
       {missions.map(({ id, items }) => {
         const steps = [...items].sort((x, y) => x.seq - y.seq);
         const started = steps.find((e) => e.type === "mission.started");
@@ -447,22 +446,23 @@ function MissionFeed({ entries, now, open }: { entries: JournalEntry[]; now: num
         const status = end !== undefined ? `Done · ran ${lasted(end - start)}` : isRunning ? `${open!.word} · ${lasted(now - start)}` : "Did not finish";
         return (
           <section key={id} aria-label={`Mission ${id}`}>
-            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-1.5 pt-1">
+            <header className="sticky top-[var(--agx-stick,0px)] z-[1] -mx-1 flex items-start justify-between gap-2 bg-[var(--agx-surface-solid)] px-1 pb-2 pt-1.5">
               <div className="min-w-0">
-                <h3 className="text-[12.5px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
-                <p className="truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
+                <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Mission #{id}</h3>
+                <p className="mt-0.5 truncate text-[11px] tabular-nums text-[var(--agx-ink-3)]">
                   {dayLabel(start, now)}
                   {end !== undefined ? ` → ${sameDay ? hm(end) : dayLabel(end, now)}` : ""}
                 </p>
               </div>
               <span className={`shrink-0 pt-px text-[11.5px] tabular-nums ${isRunning ? "font-medium text-[var(--agx-ink)]" : "text-[var(--agx-ink-3)]"}`}>{status}</span>
             </header>
-            <ol className="ml-1 mt-1 space-y-1.5 border-l border-[var(--agx-hairline-strong)] pl-3">
+            {/* With several missions, a line in the left margin ties each one's entries together; one mission needs none */}
+            <ol className={`relative mt-2 space-y-3 ${missions.length > 1 ? "before:absolute before:-left-1.5 before:bottom-1 before:top-1 before:w-px before:bg-[var(--agx-hairline-strong)]" : ""}`}>
               {body.map((e) => (
                 <FeedItem key={e.seq} e={e} />
               ))}
               {closed && (
-                <li className="pt-0.5 text-[11.5px] text-[var(--agx-ink-3)]">
+                <li className="text-[11.5px] text-[var(--agx-ink-3)]">
                   Ended {hm(ms(closed.at))}
                   {closed.by_kind === "policy" ? " by a guardrail" : ""}
                 </li>
@@ -571,12 +571,12 @@ function FeedItem({ e }: { e: JournalEntry }) {
   const chat = e.type === "chat" ? (e.detail as { text?: string } | undefined)?.text : undefined;
   if (chat) {
     return (
-      <li className="rounded-[12px] bg-white/80 px-3 py-2">
+      <li className="rounded-[12px] bg-white/80 px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.by_kind === "user" ? "Your prompt" : e.by ?? "Agent"}</span>
           {time}
         </div>
-        <p className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--agx-ink)]">{chat}</p>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--agx-ink)]">{chat}</p>
       </li>
     );
   }
