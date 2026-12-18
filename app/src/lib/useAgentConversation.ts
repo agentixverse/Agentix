@@ -151,6 +151,7 @@ export function useAgentConversation(
   const convIdRef = useRef<string | null>(null);
   const lastAppliedVersionRef = useRef<number>(-1);
   const hydrateSeqRef = useRef<number>(0);
+  const prevScopeRef = useRef<{ role: AgentRole; targetId: string | null }>({ role, targetId: null });
   const onIdleRef = useRef(options?.onIdle);
   onIdleRef.current = options?.onIdle;
 
@@ -191,15 +192,25 @@ export function useAgentConversation(
   }, [enabled, role, targetId]);
 
   useEffect(() => {
-    convIdRef.current = null;
-    lastAppliedVersionRef.current = -1;
-    setConversationId(null);
-    setEntries([]);
-    setLiveState({});
-    setActiveRunId(null);
+    const prev = prevScopeRef.current;
+    const isDraftPromotion =
+      prev.role === "studio" &&
+      role === "studio" &&
+      Boolean(prev.targetId?.startsWith("draft-")) &&
+      Boolean(targetId?.startsWith("saved-"));
+    prevScopeRef.current = { role, targetId };
+
+    if (!isDraftPromotion) {
+      convIdRef.current = null;
+      lastAppliedVersionRef.current = -1;
+      setConversationId(null);
+      setEntries([]);
+      setLiveState({});
+      setActiveRunId(null);
+    }
     setError(null);
     if (enabled && targetId) {
-      void hydrate();
+      void hydrate(isDraftPromotion);
     }
   }, [enabled, role, targetId, hydrate]);
 

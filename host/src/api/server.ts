@@ -144,6 +144,7 @@ export function serveHost(opts: {
             name?: string;
             strategy: AgentixStrategyFile;
             commandId?: string;
+            draftId?: string;
           }>(req);
           return json(host.saveStrategyRevision(body), 201);
         }
@@ -335,6 +336,7 @@ export function serveHost(opts: {
             orbId?: string;
             name?: string;
             review?: boolean;
+            draftId?: string;
           }>(req);
           return json(await host.deployStrategyToPaperOrb(body), 201);
         }

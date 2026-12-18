@@ -7,6 +7,7 @@ import type { Deployment, JournalEntry, MissionResult } from "../types";
 import { journalSentence, strategyTitle } from "../lib/plain";
 import { useAgentConversation } from "../lib/useAgentConversation";
 import type { HomeStrategy, ReplayState } from "./BuildHome";
+import { MarkdownMessage } from "./MarkdownMessage";
 import { EmptyState, PageTitle, Pill, Segmented, clockTime, timeAgo, useNow } from "./ui";
 
 type Sort = "recent" | "name" | "orders";
@@ -408,9 +409,9 @@ function Column({
                 </div>
               )}
               {missionAgent.partialText ? (
-                <p className="line-clamp-4 whitespace-pre-wrap text-[12px] leading-snug">
-                  {missionAgent.partialText}
-                </p>
+                <div className="max-h-28 overflow-hidden">
+                  <MarkdownMessage content={missionAgent.partialText} compact streaming={missionAgent.busy} />
+                </div>
               ) : (
                 missionAgent.busy && (
                   <p className="flex items-center gap-1.5 text-[11.5px] text-[var(--agx-ink-2)]">
@@ -876,13 +877,25 @@ function FeedItem({ e }: { e: JournalEntry }) {
       ? (e.detail as { text?: string } | undefined)?.text
       : undefined;
   if (chat) {
+    const isAgent = !e.isDirections && e.by_kind !== "user";
+    const speaker = e.isDirections
+      ? "Strategy instructions"
+      : e.by_kind === "user"
+        ? "You"
+        : !e.by || e.by === "scout"
+          ? "Scout"
+          : e.by;
     return (
       <li className="rounded-[12px] bg-white/80 px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{e.isDirections ? "Strategy instructions" : e.by_kind === "user" ? "You" : e.by ?? "Scout"}</span>
+          <span className="text-[11px] font-medium text-[var(--agx-ink-2)]">{speaker}</span>
           {time}
         </div>
-        <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--agx-ink)] [overflow-wrap:anywhere]">{chat}</p>
+        {isAgent ? (
+          <MarkdownMessage content={chat} compact className="mt-1" />
+        ) : (
+          <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--agx-ink)] [overflow-wrap:anywhere]">{chat}</p>
+        )}
       </li>
     );
   }

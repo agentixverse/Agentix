@@ -105,6 +105,17 @@ function readDraftIdFromUrl(): string | null {
   }
 }
 
+function buildStrategyUrl(
+  basePath: string,
+  opts: { preserveSearch?: boolean; draftId?: string } = {},
+): string {
+  const params = opts.preserveSearch ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  if (opts.draftId) params.set("draft", opts.draftId);
+  else params.delete("draft");
+  const q = params.toString();
+  return `${basePath}${q ? `?${q}` : ""}`;
+}
+
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -559,7 +570,16 @@ export function App() {
     (
       s: AgentixStrategyFile,
       g: VisualGraph | null,
-      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse; noReplay?: boolean; draftId?: string } = {},
+      opts: {
+        saved?: SavedStrategyRecord;
+        pool?: string;
+        check?: CheckStrategyResult | null;
+        tested?: BacktestResponse;
+        noReplay?: boolean;
+        draftId?: string;
+        preserveSearch?: boolean;
+        replace?: boolean;
+      } = {},
     ) => {
       testSeq.current++;
       agentRequest.current++;
@@ -578,7 +598,15 @@ export function App() {
       setSavedId(opts.saved?.id ?? null);
       setVersionId(opts.saved?.versionId ?? null);
       setSaveState(opts.saved ? "saved" : "unsaved");
-      navigate(opts.saved ? `/strategies/${opts.saved.id}` : `/strategies/draft?draft=${encodeURIComponent(nextDraftId)}`);
+      const targetUrl = opts.saved
+        ? buildStrategyUrl(`/strategies/${opts.saved.id}`, {
+            preserveSearch: Boolean(opts.preserveSearch && window.location.pathname === `/strategies/${opts.saved.id}`),
+          })
+        : buildStrategyUrl("/strategies/draft", {
+            preserveSearch: Boolean(opts.preserveSearch),
+            draftId: nextDraftId,
+          });
+      navigate(targetUrl, Boolean(opts.replace));
       draftInitPromiseRef.current = syncInitialDraftHead(nextDraftId, s, seq);
       if (opts.tested) {
         setBacktest(opts.tested);
@@ -602,7 +630,7 @@ export function App() {
     if (!boot) return;
     if (route.strategyId !== undefined && route.strategyId !== savedId) {
       const sv = saved.find((x) => x.id === route.strategyId);
-      if (sv) open(sv.strategy, sv.visualGraph ?? null, { saved: sv });
+      if (sv) open(sv.strategy, sv.visualGraph ?? null, { saved: sv, preserveSearch: true, replace: true });
       else navigate(PATH.board, true);
     } else if (route.view === "composer" && route.strategyId === undefined && !strategy && !opening.current) {
       const urlDraftId = readDraftIdFromUrl();
@@ -615,11 +643,19 @@ export function App() {
               open(res.strategy, res.visualGraph ?? null, {
                 check: res.check ?? null,
                 draftId: urlDraftId,
+                preserveSearch: true,
+                replace: true,
               });
             } else {
               const blank = blankStrategy();
               return api.checkStrategy(blank).then((r) =>
-                open(blank, r.visualGraph ?? null, { check: r.check, noReplay: true, draftId: urlDraftId }),
+                open(blank, r.visualGraph ?? null, {
+                  check: r.check,
+                  noReplay: true,
+                  draftId: urlDraftId,
+                  preserveSearch: true,
+                  replace: true,
+                }),
               );
             }
           })
@@ -637,7 +673,7 @@ export function App() {
         const blank = blankStrategy();
         api
           .checkStrategy(blank)
-          .then((r) => open(blank, r.visualGraph ?? null, { check: r.check, noReplay: true }))
+          .then((r) => open(blank, r.visualGraph ?? null, { check: r.check, noReplay: true, preserveSearch: true, replace: true }))
           .catch((err) => say(err instanceof Error ? err.message : "Could not start a new strategy", true))
           .finally(() => {
             opening.current = false;
@@ -874,13 +910,23 @@ export function App() {
     if (!strategy) return;
     setSaveState("saving");
     try {
-      const res = await api.saveStrategy({ ...(savedId ? { id: savedId } : {}), strategy, name: strategy.name });
+      const currentDraftId = draftIdRef.current;
+      const res = await api.saveStrategy({
+        ...(savedId ? { id: savedId } : {}),
+        strategy,
+        name: strategy.name,
+        draftId: currentDraftId,
+      });
       setSavedId(res.strategy.id);
       setVersionId(res.strategy.versionId);
       setSaved((prev) => [res.strategy, ...prev.filter((s) => s.id !== res.strategy.id)]);
       setSaveState("saved");
+      if (res.draftId && res.draftId !== draftIdRef.current) {
+        draftIdRef.current = res.draftId;
+        setDraftId(res.draftId);
+      }
       if (["/draft", "/new", "/strategies/draft", "/strategies/new"].includes(window.location.pathname)) {
-        navigate(`/strategies/${res.strategy.id}`, true);
+        navigate(buildStrategyUrl(`/strategies/${res.strategy.id}`, { preserveSearch: true }), true);
       }
     } catch (err) {
       setSaveState("unsaved");
@@ -898,7 +944,14 @@ export function App() {
     // Many strategies can run side by side, but one strategy never has two runs at once:
     // deploying it again replaces its current run.
     if (thisDeployment) await stopDeployment(thisDeployment);
-    const staged = await api.deploy({ strategy, ...(savedId ? { strategyId: savedId } : {}), orbId: targetOrb.id, name: strategy.name, review: true });
+    const staged = await api.deploy({
+      strategy,
+      ...(savedId ? { strategyId: savedId } : {}),
+      orbId: targetOrb.id,
+      name: strategy.name,
+      review: true,
+      draftId: draftIdRef.current,
+    });
     upsertDeployment(staged.deployment);
     let dep = staged.deployment;
     if (dep.status === "awaiting_approval" && dep.valuesHash) {
@@ -907,10 +960,14 @@ export function App() {
     }
     setShowStart(false);
     // A first deploy makes the container; from now on edits and runs land in it.
+    if (staged.draftId && staged.draftId !== draftIdRef.current) {
+      draftIdRef.current = staged.draftId;
+      setDraftId(staged.draftId);
+    }
     if (dep.strategyId !== undefined) {
       setSavedId(dep.strategyId);
       if (["/draft", "/new", "/strategies/draft", "/strategies/new"].includes(window.location.pathname)) {
-        navigate(`/strategies/${dep.strategyId}`, true);
+        navigate(buildStrategyUrl(`/strategies/${dep.strategyId}`, { preserveSearch: true }), true);
       }
     }
     if (dep.versionId !== undefined) setVersionId(dep.versionId);

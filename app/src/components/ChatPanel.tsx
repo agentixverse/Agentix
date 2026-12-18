@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowUp, Check, Clock, Loader2, RotateCcw, Square, Undo2 } from "lucide-react";
 import type { AgentDisplayMessage } from "../lib/useAgentConversation";
 import type { AgentRunFailure, AgentToolSlot, SubmissionMode } from "../types";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 export type ChatMessage = AgentDisplayMessage;
 
@@ -163,7 +164,7 @@ export function ChatPanel({
                   ))}
                 </div>
               )}
-              <p className="whitespace-pre-wrap">{m.text}</p>
+              <MarkdownMessage content={m.text} />
             </div>
           ),
         )}
@@ -178,10 +179,7 @@ export function ChatPanel({
               </div>
             )}
             {partialText ? (
-              <div className="whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--agx-ink)]">
-                {partialText}
-                {busy && <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-[var(--agx-ink-3)] align-middle" />}
-              </div>
+              <MarkdownMessage content={partialText} streaming={busy} />
             ) : (
               busy && (
                 <div className="flex items-center gap-2 text-[12.5px] text-[var(--agx-ink-2)]">

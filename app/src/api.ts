@@ -89,8 +89,9 @@ export const api = {
     name?: string;
     strategy: AgentixStrategyFile;
     commandId?: string;
-  }): Promise<{ strategy: SavedStrategyRecord; created: boolean }> {
-    return request<{ strategy: SavedStrategyRecord; created: boolean }>("/api/strategies", {
+    draftId?: string;
+  }): Promise<{ strategy: SavedStrategyRecord; created: boolean; draftId?: string }> {
+    return request<{ strategy: SavedStrategyRecord; created: boolean; draftId?: string }>("/api/strategies", {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -271,8 +272,9 @@ export const api = {
     orbId?: string;
     name?: string;
     review?: boolean;
-  }): Promise<{ deployment: Deployment; orb: PaperOrb }> {
-    return request<{ deployment: Deployment; orb: PaperOrb }>("/api/deployments/deploy", {
+    draftId?: string;
+  }): Promise<{ deployment: Deployment; orb: PaperOrb; draftId?: string }> {
+    return request<{ deployment: Deployment; orb: PaperOrb; draftId?: string }>("/api/deployments/deploy", {
       method: "POST",
       body: JSON.stringify(body),
     });

@@ -5,6 +5,7 @@ import type { JournalEntry, MissionDetailData } from "../types";
 import { journalSentence } from "../lib/plain";
 import { useAgentConversation } from "../lib/useAgentConversation";
 import { formatUsd } from "../utils/format";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 /**
  * One mission as a conversation, filling the Missions tile: a compact header (back, pair, state, net P&L), the
@@ -80,7 +81,7 @@ function toItems(entries: JournalEntry[]): Item[] {
       if (e.type === "chat" && e.by_kind === "user") {
         items.push({ kind: "you", key: `s${e.seq}`, at, text: d.text });
       } else {
-        items.push({ kind: "agent", key: `s${e.seq}`, at, text: cleanReply(d.text), name: e.by ?? "Scout" });
+        items.push({ kind: "agent", key: `s${e.seq}`, at, text: cleanReply(d.text), name: !e.by || e.by === "scout" ? "Scout" : e.by });
       }
       continue;
     }
@@ -302,8 +303,8 @@ export function MissionThread({
                     <span className="pl-1 text-[11px] text-[var(--agx-ink-3)]">
                       {it.name} <span className="tabular-nums">· {hm(it.at)}</span>
                     </span>
-                    <div className="max-w-full whitespace-pre-wrap rounded-[16px] rounded-tl-[6px] bg-[var(--agx-surface-elevated)]/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--agx-ink)] shadow-[0_0_0_1px_var(--agx-hairline)]">
-                      {it.text}
+                    <div className="max-w-full rounded-[16px] rounded-tl-[6px] bg-[var(--agx-surface-elevated)]/80 px-3.5 py-2.5 shadow-[0_0_0_1px_var(--agx-hairline)]">
+                      <MarkdownMessage content={it.text} />
                     </div>
                   </div>
                 )}
@@ -323,8 +324,8 @@ export function MissionThread({
                 </div>
               )}
               {missionAgent.partialText ? (
-                <div className="max-w-full whitespace-pre-wrap rounded-[16px] rounded-tl-[6px] bg-[var(--agx-surface-elevated)]/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--agx-ink)] shadow-[0_0_0_1px_var(--agx-hairline)]">
-                  {missionAgent.partialText}
+                <div className="max-w-full rounded-[16px] rounded-tl-[6px] bg-[var(--agx-surface-elevated)]/80 px-3.5 py-2.5 shadow-[0_0_0_1px_var(--agx-hairline)]">
+                  <MarkdownMessage content={missionAgent.partialText} streaming={missionAgent.busy} />
                 </div>
               ) : (
                 <div className="flex items-center gap-2 pl-1 text-[11.5px] text-[var(--agx-ink-3)]">

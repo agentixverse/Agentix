@@ -522,6 +522,88 @@ export class SqliteHarnessStore implements HarnessStoragePort {
     });
   }
 
+  /**
+   * Re-key an idle unsaved Studio draft conversation (`draft-*`) to a saved strategy
+   * conversation (`saved-<id>`) so chat history and draft revisions survive first Save/Deploy.
+   *
+   * Safety guarantees:
+   * - Scoped strictly to matching workspace, principal, sector, and `role = 'studio'`.
+   * - Never steals another saved strategy's conversation (`sourceTargetId` starting with `saved-`).
+   * - Never re-keys while a run or non-terminal task is active (returns `activeRun: true`).
+   * - Replaces an existing empty destination placeholder, but never clobbers non-empty history.
+   */
+  adoptStudioConversation(input: {
+    workspaceId: string;
+    principalId: string;
+    sectorId: number;
+    sourceKey: string;
+    sourceTargetId: string;
+    targetKey: string;
+    targetTargetId: string;
+  }): { adopted: boolean; activeRun?: boolean; conversationId?: string } {
+    const sourceTarget = input.sourceTargetId.trim();
+    const targetTarget = input.targetTargetId.trim();
+    if (!sourceTarget || !targetTarget || sourceTarget === targetTarget || sourceTarget.startsWith("saved-")) {
+      return { adopted: false };
+    }
+
+    return this.transaction(() => {
+      const src = this.db
+        .query<ConversationRow, [string]>("SELECT * FROM agent_conversations WHERE conv_key = ?")
+        .get(input.sourceKey);
+      if (!src) return { adopted: false };
+      if (
+        src.workspace_id !== input.workspaceId ||
+        src.principal_id !== input.principalId ||
+        src.sector_id !== input.sectorId ||
+        src.role !== "studio" ||
+        src.target_id !== sourceTarget
+      ) {
+        return { adopted: false };
+      }
+
+      const liveTaskCount =
+        this.db
+          .query<{ n: number }, [string]>(
+            "SELECT COUNT(*) AS n FROM agent_tasks WHERE conversation_id = ? AND status != 'terminal'",
+          )
+          .get(src.id)?.n ?? 0;
+      if (src.active_run_id !== null || liveTaskCount > 0) {
+        return { adopted: false, activeRun: true, conversationId: src.id };
+      }
+
+      const dst = this.db
+        .query<ConversationRow, [string]>("SELECT * FROM agent_conversations WHERE conv_key = ?")
+        .get(input.targetKey);
+      if (dst) {
+        if (dst.id === src.id) {
+          return { adopted: true, conversationId: src.id };
+        }
+        const hasHistory =
+          dst.active_run_id !== null ||
+          (this.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM agent_entries WHERE conversation_id = ?").get(dst.id)?.n ?? 0) > 0 ||
+          (this.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM agent_submissions WHERE conversation_id = ?").get(dst.id)?.n ?? 0) > 0 ||
+          (this.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM agent_tasks WHERE conversation_id = ?").get(dst.id)?.n ?? 0) > 0 ||
+          (this.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM agent_draft_revisions WHERE conversation_id = ?").get(dst.id)?.n ?? 0) > 0 ||
+          (this.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM agent_operation_receipts WHERE conversation_id = ?").get(dst.id)?.n ?? 0) > 0;
+        if (hasHistory) {
+          return { adopted: false };
+        }
+        this.db.query("DELETE FROM agent_conversations WHERE id = ?").run(dst.id);
+      }
+
+      this.db
+        .query(
+          `UPDATE agent_conversations
+           SET conv_key = ?, target_id = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(input.targetKey, targetTarget, Date.now(), src.id);
+
+      return { adopted: true, conversationId: src.id };
+    });
+  }
+
   private createTx(): HarnessTransaction {
     const db = this.db;
     return {

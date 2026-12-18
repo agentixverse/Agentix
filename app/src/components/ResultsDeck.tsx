@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import type { BacktestFill, BacktestResponse, TradeExplanation } from "../types";
 import { formatPct, formatPrice, formatShortDate, formatUsd } from "../utils/format";
 import { clockTime } from "./ui";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 interface ResultsDeckProps {
   backtest: BacktestResponse | null;
@@ -143,7 +144,11 @@ function TradeRow({ fill, base, onExplain }: { fill: BacktestFill; base: string;
       </button>
       {open && (
         <div className="mt-1.5 rounded-[10px] bg-black/[0.04] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--agx-ink-2)]">
-          {loading ? "Explaining this trade…" : why?.summary ?? fill.reason ?? "No explanation available."}
+          {loading ? (
+            "Explaining this trade…"
+          ) : (
+            <MarkdownMessage content={why?.summary ?? fill.reason ?? "No explanation available."} compact />
+          )}
         </div>
       )}
     </li>

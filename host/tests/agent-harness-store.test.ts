@@ -921,4 +921,132 @@ describe("host/agent-harness-store (M2)", () => {
       db.close();
     }
   });
+
+  it("10. adopts an idle draft Studio conversation into saved-<id> while guarding active runs and existing history", () => {
+    const dbPath = createTempDbPath();
+    const db = openDatabase(dbPath);
+    try {
+      migrate(db);
+      const { sectorId } = seedSectorAndMission(db);
+      const store = new SqliteHarnessStore(db);
+      const runner = new DurableHarnessRunner({
+        storage: store,
+        registry: new HarnessRegistry(),
+        modelProvider: () => null,
+        clock: new DeterministicClock(),
+      });
+
+      const draftScope: ConversationScope = {
+        workspaceId: "default",
+        principalId: "owner",
+        sectorId,
+        role: "studio",
+        targetId: "draft-new-1",
+      };
+      const draftConv = runner.ensureConversation(`studio:${sectorId}:draft-new-1`, draftScope);
+
+      // Record chat history and a draft revision on the unsaved draft
+      store.transaction((tx) => {
+        tx.appendEntry({
+          conversationId: draftConv.id,
+          kind: "user",
+          role: "user",
+          contentJson: JSON.stringify({ text: "Build a SOL RSI strategy" }),
+          createdAt: 1000,
+        });
+        tx.appendEntry({
+          conversationId: draftConv.id,
+          kind: "assistant",
+          role: "assistant",
+          contentJson: JSON.stringify({ text: "Created SOL RSI Reversion." }),
+          createdAt: 1001,
+        });
+      });
+      store.commitDraftRevisionWithReceipt({
+        conversationId: draftConv.id,
+        scope: draftScope,
+        expectedHead: null,
+        revision: {
+          id: "rev-draft-1",
+          conversationId: draftConv.id,
+          parentId: null,
+          operationId: "op-draft-1",
+          sourceGroup: "agent",
+          strategyJson: JSON.stringify({ name: "sol-rsi" }),
+          checkJson: JSON.stringify({ passed: true }),
+          createdAt: 1001,
+        },
+        receipt: { operationId: "op-draft-1", result: { output: "saved" }, createdAt: 1001 },
+      });
+
+      // Guard 1: active run prevents mid-run re-keying
+      store.transaction((tx) => {
+        const c = tx.getConversation(draftConv.id)!;
+        c.activeRunId = "run-live";
+        tx.saveConversation(c);
+      });
+      const blocked = store.adoptStudioConversation({
+        workspaceId: "default",
+        principalId: "owner",
+        sectorId,
+        sourceKey: `studio:${sectorId}:draft-new-1`,
+        sourceTargetId: "draft-new-1",
+        targetKey: `studio:${sectorId}:saved-7`,
+        targetTargetId: "saved-7",
+      });
+      expect(blocked.adopted).toBe(false);
+      expect(blocked.activeRun).toBe(true);
+
+      // Clear active run and seed an empty placeholder at saved-7 (should be replaced cleanly)
+      store.transaction((tx) => {
+        const c = tx.getConversation(draftConv.id)!;
+        c.activeRunId = null;
+        tx.saveConversation(c);
+      });
+      runner.ensureConversation(`studio:${sectorId}:saved-7`, {
+        ...draftScope,
+        targetId: "saved-7",
+      });
+
+      const adopted = store.adoptStudioConversation({
+        workspaceId: "default",
+        principalId: "owner",
+        sectorId,
+        sourceKey: `studio:${sectorId}:draft-new-1`,
+        sourceTargetId: "draft-new-1",
+        targetKey: `studio:${sectorId}:saved-7`,
+        targetTargetId: "saved-7",
+      });
+      expect(adopted.adopted).toBe(true);
+      expect(adopted.conversationId).toBe(draftConv.id);
+
+      // Verify saved-7 now holds all original entries & draft revisions, and draft-new-1 is gone
+      const snapshot = store.transaction((tx) => {
+        const oldConv = tx.getConversationByKey(`studio:${sectorId}:draft-new-1`);
+        const savedConv = tx.getConversationByKey(`studio:${sectorId}:saved-7`);
+        const entries = savedConv ? tx.listEntries(savedConv.id) : [];
+        const head = savedConv ? tx.getDraftHead(savedConv.id) : null;
+        return { oldConv, savedConv, entries, head };
+      });
+      expect(snapshot.oldConv).toBeNull();
+      expect(snapshot.savedConv?.id).toBe(draftConv.id);
+      expect(snapshot.savedConv?.scope.targetId).toBe("saved-7");
+      expect(snapshot.entries.length).toBe(2);
+      expect(snapshot.head).toBe("rev-draft-1");
+
+      // Guard 2: never steal an already-saved strategy's conversation
+      const steal = store.adoptStudioConversation({
+        workspaceId: "default",
+        principalId: "owner",
+        sectorId,
+        sourceKey: `studio:${sectorId}:saved-7`,
+        sourceTargetId: "saved-7",
+        targetKey: `studio:${sectorId}:saved-8`,
+        targetTargetId: "saved-8",
+      });
+      expect(steal.adopted).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
 });

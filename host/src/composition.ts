@@ -1716,6 +1716,7 @@ export function createHost(
     name?: string;
     strategy: AgentixStrategyFile;
     commandId?: string;
+    draftId?: string;
   }) {
     const d = requireDb();
     if (!input.strategy || typeof input.strategy !== "object" || !input.strategy.tree) {
@@ -1738,8 +1739,9 @@ export function createHost(
       templateId = res.template.id;
       created = res.created;
     }
+    const draftId = adoptStudioDraftConversation(input.draftId, templateId);
     const saved = listSavedStrategies().find((s) => s.id === templateId)!;
-    return { strategy: saved, check, created };
+    return { strategy: saved, check, created, draftId };
   }
 
   function deleteSavedStrategy(id: number) {
@@ -1852,6 +1854,29 @@ export function createHost(
       role: "studio",
       targetId: draftId,
     };
+  }
+
+  function adoptStudioDraftConversation(sourceDraftId: string | undefined, templateId: number): string {
+    const targetDraftId = `saved-${templateId}`;
+    const cleanSource = sourceDraftId?.trim();
+    if (!cleanSource || cleanSource === targetDraftId || cleanSource.startsWith("saved-")) {
+      return targetDraftId;
+    }
+    const store = requireHarnessStore();
+    const scope = studioDraftScope(cleanSource, sectorId);
+    const res = store.adoptStudioConversation({
+      workspaceId: scope.workspaceId,
+      principalId: scope.principalId,
+      sectorId: scope.sectorId,
+      sourceKey: `studio:${scope.sectorId}:${cleanSource}`,
+      sourceTargetId: cleanSource,
+      targetKey: `studio:${scope.sectorId}:${targetDraftId}`,
+      targetTargetId: targetDraftId,
+    });
+    if (res.activeRun) {
+      return cleanSource;
+    }
+    return targetDraftId;
   }
 
   function agentPreferencesScope(): ConversationScope {
@@ -2669,6 +2694,7 @@ export function createHost(
     orbId?: string;
     name?: string;
     review?: boolean;
+    draftId?: string;
   }) {
     const d = requireDb();
     const orbThreadReq = Object.values(input.strategy.uses ?? {}).find(
@@ -2693,9 +2719,10 @@ export function createHost(
 
     const fileText = JSON.stringify(input.strategy);
     const tplName = (input.name?.trim() || input.strategy.name || "strategy").slice(0, 64);
+    let templateId: number;
     let versionId: number;
     if (input.strategyId !== undefined && input.strategyId !== null && String(input.strategyId).trim() !== "") {
-      const templateId = Number(input.strategyId);
+      templateId = Number(input.strategyId);
       if (!Number.isInteger(templateId) || templateId <= 0) throw new Refusal(400, "invalid strategy id");
       // A strategy runs once at a time; different strategies run side by side.
       const running = listDeployments(d, { sectorId }).find(
@@ -2713,8 +2740,10 @@ export function createHost(
         name: tplName,
         file: fileText,
       });
+      templateId = createdTpl.template.id;
       versionId = createdTpl.template.version_id;
     }
+    const draftId = adoptStudioDraftConversation(input.draftId, templateId);
     const { interval } = parseStrategyPairAndInterval(input.strategy);
 
     const { deployment: awaiting } = createDeployment(d, {
@@ -2731,7 +2760,7 @@ export function createHost(
       const stagedDep = formatDeployment(d, awaiting.id);
       const formattedOrb = formatOrb(d, getOrb(d, orb.id));
       emitDeploymentSse(d, awaiting.id, stagedDep);
-      return { deployment: stagedDep, orb: formattedOrb };
+      return { deployment: stagedDep, orb: formattedOrb, draftId };
     }
 
     const approved = approveDeployment(d, awaiting.id, awaiting.values_hash);
@@ -2750,7 +2779,7 @@ export function createHost(
     const formattedDep = formatDeployment(d, approved.id);
     const formattedOrb = formatOrb(d, getOrb(d, orb.id));
     emitDeploymentSse(d, approved.id, formattedDep);
-    return { deployment: formattedDep, orb: formattedOrb };
+    return { deployment: formattedDep, orb: formattedOrb, draftId };
   }
 
   async function approvePaperDeployment(id: number, valuesHash: string) {
