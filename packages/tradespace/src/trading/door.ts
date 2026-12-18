@@ -101,7 +101,7 @@ export function threadFor(db: Database, orbId: number, kind: "trade" | "transfer
   return { id: t.id, release_hash: t.release_hash, name: t.name };
 }
 
-export function requireDeclared(db: Database, threadId: number, ask: { type?: OrderType; mode?: string; brackets?: boolean } = {}): void {
+export function requireDeclared(db: Database, threadId: number, ask: { type?: OrderType; mode?: string; brackets?: boolean; side?: string; leverage?: number } = {}): void {
   const r = row(
     z.object({ name: z.string(), orb_id: z.number().nullable(), manifest: z.string() }),
     db
@@ -117,6 +117,14 @@ export function requireDeclared(db: Database, threadId: number, ask: { type?: Or
   const trade = parseStoredManifest(JSON.parse(r.manifest)).capabilities?.trade as import("@agentix/modes").Trade | undefined;
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
   if (ask.mode !== undefined && !trade[ask.mode]) throw new Refused("kind", `${r.name} doesn't declare ${ask.mode}`);
+  // An open stays inside what the thread declared for its mode: the sides it trades and the most leverage it takes.
+  const declared = ask.mode !== undefined ? (trade[ask.mode] as { sides?: readonly string[]; max_leverage?: number } | undefined) : undefined;
+  if (ask.side !== undefined && declared?.sides && !declared.sides.includes(ask.side)) {
+    throw new Refused("kind", `${r.name} doesn't declare ${ask.side} on ${ask.mode}`);
+  }
+  if (ask.leverage !== undefined && declared?.max_leverage !== undefined && ask.leverage > declared.max_leverage) {
+    throw new Refused("kind", `${r.name} declares at most ${declared.max_leverage}x on ${ask.mode}, and this asks ${ask.leverage}x`);
+  }
   if (ask.brackets) {
     const setting = ask.mode !== undefined ? trade[ask.mode] : Object.values(trade).find((s) => s.brackets);
     if (!setting?.brackets) throw new Refused("kind", `${r.name} doesn't declare brackets`);
@@ -338,7 +346,14 @@ export function admitEntry(db: Database, missionId: number, orbId: number, trade
   if (openWhy) throw new Refused("kind", openWhy);
   refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, by.kind));
   const thread = threadFor(db, orbId, "trade");
-  requireDeclared(db, thread.id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
+  const leverage = (trade.ticket as { leverage?: unknown }).leverage;
+  requireDeclared(db, thread.id, {
+    mode: trade.mode.name,
+    type: trade.ticket.type,
+    brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit),
+    ...(trade.ticket.side !== undefined ? { side: trade.ticket.side } : {}),
+    ...(typeof leverage === "number" ? { leverage } : {}),
+  });
   return mint(
     db,
     {

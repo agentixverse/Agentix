@@ -1,0 +1,16 @@
+<style>
+  html, body { margin: 0; background: transparent; }
+  .card { font-family: var(--agx-font-sans, system-ui, sans-serif); font-size: 13px; color: var(--agx-foreground, #191718); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .meta { color: var(--agx-muted-foreground, #8d8a88); font-size: 12px; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--agx-muted, rgba(0,0,0,0.05)); color: var(--agx-muted-foreground, #8d8a88); white-space: nowrap; }
+  .card [data-state="ready"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .card [data-state="paused_insufficient_funds"] { background: rgba(188,54,47,0.1); color: #bc362f; }
+  .card [data-state="fiber_offline"] { background: rgba(188,54,47,0.1); color: #bc362f; }
+</style>
+<div class="card">
+  <div>
+    <div>Propstream · <span data-bind="phase">round</span> <span data-bind="countdown"></span></div>
+    <div class="meta"><span data-bind="rank">–</span> · <span data-bind="return_pct">–</span> · <span data-bind="claimable_ckb">0</span> CKB claimable</div>
+  </div>
+  <span class="pill" data-state="wallet_state" data-bind="wallet_label">Starting</span>
+</div>

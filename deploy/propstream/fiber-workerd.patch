@@ -1,0 +1,170 @@
+diff --git a/crates/fiber-store/src/browser_test.rs b/crates/fiber-store/src/browser_test.rs
+index 902fa47..7cc1e0a 100644
+--- a/crates/fiber-store/src/browser_test.rs
++++ b/crates/fiber-store/src/browser_test.rs
+@@ -5,9 +5,57 @@ use crate::backend::{BatchWriter, StorageBackend, TakeWhileFn};
+ use crate::iterator::{IteratorDirection, KVPair};
+ use crate::StoreError;
+ 
++type Map = BTreeMap<Vec<u8>, Vec<u8>>;
++
++// One store per wasm instance. A host with no Worker, SharedArrayBuffer or IndexedDB
++// (workerd) keeps it alive across restarts through these three calls:
++// `import_snapshot` before the first `open_db`, `take_dirty` after writes, and
++// `export_snapshot` for a full copy.
++thread_local! {
++    static PRELOAD: RefCell<Option<Map>> = const { RefCell::new(None) };
++    static LIVE: RefCell<Option<Rc<RefCell<Map>>>> = const { RefCell::new(None) };
++    // Each key written since the last `take_dirty`: `Some` is its new value, `None` a delete.
++    static DIRTY: RefCell<BTreeMap<Vec<u8>, Option<Vec<u8>>>> = const { RefCell::new(BTreeMap::new()) };
++}
++
++fn mark_dirty(key: &[u8], value: Option<&[u8]>) {
++    DIRTY.with(|d| {
++        d.borrow_mut()
++            .insert(key.to_vec(), value.map(|v| v.to_vec()))
++    });
++}
++
++/// Loads a snapshot from `export_snapshot`. Only before the store is first opened.
++pub fn import_snapshot(bytes: &[u8]) -> Result<(), StoreError> {
++    if LIVE.with(|l| l.borrow().is_some()) {
++        return Err(StoreError::RestoreError(
++            "the store is already open; import a snapshot before it is first opened".into(),
++        ));
++    }
++    let map: Map = bincode::deserialize(bytes)
++        .map_err(|e| StoreError::RestoreError(format!("bad snapshot: {e}")))?;
++    PRELOAD.with(|p| *p.borrow_mut() = Some(map));
++    Ok(())
++}
++
++/// Every key and value in the open store.
++pub fn export_snapshot() -> Result<Vec<u8>, StoreError> {
++    LIVE.with(|l| match l.borrow().as_ref() {
++        Some(data) => bincode::serialize(&*data.borrow())
++            .map_err(|e| StoreError::BackupError(e.to_string())),
++        None => Err(StoreError::BackupError("the store is not open".into())),
++    })
++}
++
++/// The writes since the last call, as `BTreeMap<key, Option<value>>`, then forgets them.
++pub fn take_dirty() -> Result<Vec<u8>, StoreError> {
++    let dirty = DIRTY.with(|d| std::mem::take(&mut *d.borrow_mut()));
++    bincode::serialize(&dirty).map_err(|e| StoreError::BackupError(e.to_string()))
++}
++
+ #[derive(Clone)]
+ pub struct Store {
+-    data: Rc<RefCell<BTreeMap<Vec<u8>, Vec<u8>>>>,
++    data: Rc<RefCell<Map>>,
+ }
+ 
+ impl Debug for Store {
+@@ -21,11 +69,19 @@ unsafe impl Send for Store {}
+ unsafe impl Sync for Store {}
+ 
+ impl Store {
+-    /// Open a store (without migration check)
++    /// Open a store (without migration check). Every open in one instance shares the same map,
++    /// seeded from `import_snapshot` on the first.
+     pub fn open_db(_path: &Path) -> Result<Self, String> {
+-        Ok(Self {
+-            data: Default::default(),
+-        })
++        let data = LIVE.with(|l| {
++            l.borrow_mut()
++                .get_or_insert_with(|| {
++                    Rc::new(RefCell::new(
++                        PRELOAD.with(|p| p.borrow_mut().take()).unwrap_or_default(),
++                    ))
++                })
++                .clone()
++        });
++        Ok(Self { data })
+     }
+ 
+     pub fn shutdown(self) {
+@@ -96,11 +152,13 @@ impl StorageBackend for Store {
+ 
+     fn put<K: AsRef<[u8]>, V: AsRef<[u8]>>(&self, key: K, value: V) {
+         let mut guard = self.data.borrow_mut();
++        mark_dirty(key.as_ref(), Some(value.as_ref()));
+         guard.insert(key.as_ref().to_vec(), value.as_ref().to_vec());
+     }
+ 
+     fn delete<K: AsRef<[u8]>>(&self, key: K) {
+         let mut guard = self.data.borrow_mut();
++        mark_dirty(key.as_ref(), None);
+         guard.remove(key.as_ref());
+     }
+ 
+@@ -167,9 +225,11 @@ impl BatchWriter for Batch {
+     fn commit(self) {
+         let mut guard = self.data.borrow_mut();
+         for key in self.delete {
++            mark_dirty(&key, None);
+             guard.remove(&key);
+         }
+         for KV { key, value } in self.puts {
++            mark_dirty(&key, Some(&value));
+             guard.insert(key, value);
+         }
+     }
+diff --git a/crates/fiber-store/src/lib.rs b/crates/fiber-store/src/lib.rs
+index 1c570d9..c306a9b 100644
+--- a/crates/fiber-store/src/lib.rs
++++ b/crates/fiber-store/src/lib.rs
+@@ -40,7 +40,7 @@ pub use browser::{Batch, Store};
+ #[cfg(all(target_arch = "wasm32", feature = "browser-test"))]
+ mod browser_test;
+ #[cfg(all(target_arch = "wasm32", feature = "browser-test"))]
+-pub use browser_test::{Batch, Store};
++pub use browser_test::{export_snapshot, import_snapshot, take_dirty, Batch, Store};
+ 
+ #[cfg(test)]
+ pub mod tests;
+diff --git a/crates/fiber-wasm/Cargo.toml b/crates/fiber-wasm/Cargo.toml
+index 51ff7e4..d83eeb2 100644
+--- a/crates/fiber-wasm/Cargo.toml
++++ b/crates/fiber-wasm/Cargo.toml
+@@ -7,6 +7,9 @@ license.workspace = true
+ [dependencies]
+ console_error_panic_hook = "0.1.7"
+ fnn = { path = "../fiber-lib", default-features = false }
++# The in-memory store (no Worker, SharedArrayBuffer or IndexedDB), for workerd. Feature
++# unification switches fnn's fiber-store to it too.
++fiber-store = { path = "../fiber-store", features = ["browser-test"] }
+ wasm-logger = "0.2.0"
+ ckb-chain-spec = "1"
+ ckb-resource = "1"
+diff --git a/crates/fiber-wasm/src/lib.rs b/crates/fiber-wasm/src/lib.rs
+index 527a7b3..0dfd68c 100644
+--- a/crates/fiber-wasm/src/lib.rs
++++ b/crates/fiber-wasm/src/lib.rs
+@@ -413,3 +413,25 @@ pub async fn stop() -> Result<(), JsValue> {
+         .map_err(|_| JsValue::from_str("Fiber panicked during shutdown"))?;
+     Ok(())
+ }
++
++fn store_error(err: fiber_store::StoreError) -> JsValue {
++    JsValue::from_str(&err.to_string())
++}
++
++/// Loads a snapshot from `export_snapshot`. Call before `fiber()` and `archive_v1_channels`.
++#[wasm_bindgen]
++pub fn import_snapshot(bytes: &[u8]) -> Result<(), JsValue> {
++    fiber_store::import_snapshot(bytes).map_err(store_error)
++}
++
++/// The whole store, for a host to keep and hand back to `import_snapshot`.
++#[wasm_bindgen]
++pub fn export_snapshot() -> Result<Vec<u8>, JsValue> {
++    fiber_store::export_snapshot().map_err(store_error)
++}
++
++/// The writes since the last call: bincode `BTreeMap<key, Option<value>>`.
++#[wasm_bindgen]
++pub fn take_dirty() -> Result<Vec<u8>, JsValue> {
++    fiber_store::take_dirty().map_err(store_error)
++}

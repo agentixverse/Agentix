@@ -1,0 +1,97 @@
+<style>
+  html, body { margin: 0; background: transparent; }
+  .pane { box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; padding: 4px 2px 20px; font-family: var(--agx-font-sans, system-ui, sans-serif); color: var(--agx-foreground, #191718); font-size: 13px; line-height: 1.45; }
+  .eyebrow { font-size: 11px; color: var(--agx-muted-foreground, #8d8a88); text-transform: uppercase; letter-spacing: 0.04em; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .title { font-size: 17px; font-weight: 500; margin: 2px 0 0; letter-spacing: -0.01em; }
+  .card { border-radius: 14px; background: var(--agx-card, rgba(255,255,255,0.7)); border: 1px solid var(--agx-border, rgba(0,0,0,0.07)); padding: 14px 16px; }
+  .banner { border-radius: 12px; padding: 12px 14px; background: var(--agx-muted, rgba(0,0,0,0.04)); }
+  .banner-win { border-radius: 12px; padding: 12px 14px; background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .banner-warn { border-radius: 12px; padding: 12px 14px; background: rgba(176,121,20,0.12); color: #8a5f10; }
+  .banner-error { border-radius: 12px; padding: 12px 14px; background: rgba(188,54,47,0.1); color: var(--agx-destructive, #bc362f); }
+  .big { font-size: 26px; font-weight: 300; letter-spacing: -0.02em; }
+  .muted { color: var(--agx-muted-foreground, #8d8a88); font-size: 12px; }
+  .mono { font-family: var(--agx-font-mono, ui-monospace, monospace); font-size: 11.5px; word-break: break-all; }
+  .grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .stat { flex: 1 1 30%; min-width: 90px; border-radius: 10px; background: var(--agx-muted, rgba(0,0,0,0.035)); padding: 8px 10px; }
+  .stat-v { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; background: var(--agx-muted, rgba(0,0,0,0.05)); color: var(--agx-muted-foreground, #8d8a88); white-space: nowrap; }
+  .pane [data-state="cool_off"] { background: rgba(59,130,246,0.12); color: #2563eb; }
+  .pane [data-state="active"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .pane [data-state="settling"] { background: rgba(176,121,20,0.12); color: #8a5f10; }
+  .pane [data-state="won"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .pane [data-state="claimable"] { background: rgba(176,121,20,0.12); color: #8a5f10; }
+  .pane [data-state="ready"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .pane [data-state="paused_insufficient_funds"] { background: rgba(188,54,47,0.1); color: #bc362f; }
+  .pane [data-state="fiber_offline"] { background: rgba(188,54,47,0.1); color: #bc362f; }
+  .pane [data-state="on"] { background: rgba(29,122,88,0.11); color: #1d7a58; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { font: inherit; font-size: 12.5px; border-radius: 999px; padding: 6px 12px; border: 1px solid var(--agx-border, rgba(0,0,0,0.12)); background: transparent; color: inherit; cursor: pointer; }
+  button:hover { background: var(--agx-muted, rgba(0,0,0,0.05)); }
+  .primary { background: var(--agx-primary, #191718); color: var(--agx-primary-foreground, #ffffff); border-color: transparent; }
+  .primary:hover { background: var(--agx-primary, #191718); }
+</style>
+<div class="pane">
+  <div data-if="has_error">
+    <div class="banner-error" role="status"><strong>Something needs a look. </strong><span data-bind="error_message"></span></div>
+  </div>
+
+  <div data-if="has_last_result">
+    <div class="banner-win">
+      <div class="eyebrow">Last round</div>
+      <div class="row">
+        <strong class="title" data-bind="last_outcome">Finished</strong>
+        <span class="pill" data-state="last_outcome_state" data-bind="last_delta_ckb"></span>
+      </div>
+      <div class="muted">Placed <span data-bind="last_placement">–</span></div>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="eyebrow">Round <span data-bind="round_id"></span></div>
+        <div class="title"><span data-bind="countdown">--:--</span> left</div>
+      </div>
+      <span class="pill" data-state="phase_state" data-bind="phase">waiting</span>
+    </div>
+    <div class="grid">
+      <div class="stat"><div class="muted">Rank</div><div class="stat-v" data-bind="rank">–</div></div>
+      <div class="stat"><div class="muted">Equity</div><div class="stat-v" data-bind="equity_usd">–</div></div>
+      <div class="stat"><div class="muted">Return</div><div class="stat-v" data-bind="return_pct">–</div></div>
+      <div class="stat"><div class="muted">Trades</div><div class="stat-v" data-bind="trades">0</div></div>
+      <div class="stat"><div class="muted">Players</div><div class="stat-v" data-bind="players">0</div></div>
+      <div class="stat"><div class="muted">Buy-in</div><div class="stat-v"><span data-bind="buy_in_ckb"></span> CKB</div></div>
+    </div>
+    <div class="muted" data-if="in_round"><span data-bind="qualified">Not qualified yet</span>: a round pays only players with at least one trade.</div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="eyebrow">Fiber wallet, inside this thread</div>
+        <div class="big"><span data-bind="spendable_ckb">0</span> CKB</div>
+      </div>
+      <span class="pill" data-state="wallet_state" data-bind="wallet_label">Starting</span>
+    </div>
+    <div class="mono" data-bind="node_pubkey"></div>
+    <div class="grid">
+      <div class="stat"><div class="muted">Claimable</div><div class="stat-v"><span data-bind="claimable_ckb">0</span> CKB</div></div>
+      <div class="stat"><div class="muted">Budget left</div><div class="stat-v"><span data-bind="remaining_ckb">0</span> of <span data-bind="budget_cap_ckb">0</span></div></div>
+      <div class="stat"><div class="muted">Auto-renew</div><div class="stat-v"><span class="pill" data-state="auto_renew_state" data-bind="auto_renew">Off</span></div></div>
+    </div>
+    <div data-if="is_insufficient_funds">
+      <div class="banner-warn" role="status">Not joining: the budget left or the Fiber channel can't cover the buy-in plus fees. Winnings already earned stay safe and claimable.</div>
+    </div>
+    <div data-if="is_fiber_not_built">
+      <div class="banner" role="status">This thread's Fiber node isn't built into the release yet, so it can't pay or be paid.</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" data-ask="tool:join_round">Join this round</button>
+      <button type="button" data-ask="tool:toggle_auto_renew">Auto-renew on or off</button>
+      <button type="button" data-ask="tool:claim_winnings">Claim winnings</button>
+      <button type="button" data-ask="tool:pause_participation">Pause</button>
+      <button type="button" data-ask="tool:arena_status">Refresh</button>
+    </div>
+  </section>
+</div>

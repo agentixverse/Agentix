@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The thread's tests run with bun; its types are host's copy (nothing is installed for a thread).
+    "typeRoots": ["../../host/node_modules/@types"],
+    "lib": ["ESNext", "DOM"],
+    "allowJs": true,
+    // `agentix:thread` is the real kit every sandbox is given, typed from its own source.
+    "paths": { "agentix:thread": ["../../packages/sandbox/src/kit/thread.js"] }
+  },
+  "include": ["src", "tests/propstream.test.ts", "tests/e2e-live-arena.test.ts"]
+}

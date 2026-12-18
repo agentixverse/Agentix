@@ -8,17 +8,21 @@ const cmpDec = (a: string, b: string): number => {
   return x < y ? -1 : x > y ? 1 : 0;
 };
 
-const SELL = "sell";
-const BUY = "buy";
+// Each mode's side words, paired with their opposite: spot buys and sells, a perp goes long and short.
+// A selling side (sell, short) meets the bid; a buying side (buy, long) meets the ask.
+const OPPOSITE: Readonly<Record<string, string>> = { buy: "sell", sell: "buy", long: "short", short: "long" };
+const SELLING: ReadonlySet<string> = new Set(["sell", "short"]);
+const sells = (side: string) => SELLING.has(side);
 
-export const exitSideOf = (side: string | undefined): string => (side === SELL ? BUY : SELL);
+/** The side that closes a position opened on `side`. With no side known, a spot sell. */
+export const exitSideOf = (side: string | undefined): string => (side !== undefined && OPPOSITE[side]) || "sell";
 
 export const priceNowFor = (side: string, quote: { bid?: string | null; ask?: string | null }): string | null =>
-  (side === SELL ? quote.bid ?? quote.ask : quote.ask ?? quote.bid) ?? null;
+  (sells(side) ? quote.bid ?? quote.ask : quote.ask ?? quote.bid) ?? null;
 
 export function firesAtOnce(kind: "stop" | "target", side: string, trigger: string, price: string): string | null {
   const c = cmpDec(trigger, price);
-  const below = (kind === "stop") === (side === SELL);
+  const below = (kind === "stop") === sells(side);
   if (below ? c < 0 : c > 0) return null;
   return `a ${side} ${kind === "stop" ? "stop" : "take profit"} at ${trigger} is at or ${below ? "above" : "below"} the price now, ${price}: it would fire at once`;
 }

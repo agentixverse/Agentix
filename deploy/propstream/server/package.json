@@ -1,0 +1,11 @@
+{
+  "name": "@agentix/propstream-arena",
+  "private": true,
+  "type": "module",
+  "description": "Propstream Arena Server: rolling perp::isolated rounds in virtual USD, settled in CKB over Fiber. Built-in Bun APIs only.",
+  "scripts": {
+    "start": "bun run src/main.ts",
+    "test": "bun test tests/",
+    "check": "../../../packages/modes/node_modules/.bin/tsc --noEmit -p tsconfig.json"
+  }
+}

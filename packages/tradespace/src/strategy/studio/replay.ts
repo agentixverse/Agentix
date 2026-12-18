@@ -13,6 +13,7 @@ import {
   checkTestable,
   Exit,
   readTrade,
+  exitSideOf,
   ticketFiresAtOnce,
   type AssetList,
   type Ticket,
@@ -1032,14 +1033,14 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
       try {
         const asked = readTrade({
           [mode.name]: askTradeJson({
-            side: testFills.closeSide,
+            side: exitSideOf(openSide),
             type: parsed.data.price !== undefined ? "stop_loss_limit" : testFills.stopType,
             trigger_price: nextTrig,
             ...(parsed.data.price !== undefined ? { price: parsed.data.price } : {}),
             qty: filledOf(qtyUnits),
           }),
         });
-        const atOnce = ticketFiresAtOnce(asked.ticket, testFills.closeSide, String(currentBar()[4]));
+        const atOnce = ticketFiresAtOnce(asked.ticket, exitSideOf(openSide), String(currentBar()[4]));
         if (atOnce) {
           refused.push({ at: lastEventAt, step: "policy", reason: atOnce });
           return { ask: ask.id, status: "refused", reason: atOnce, error: { kind: "refused", message: atOnce } };
@@ -1195,7 +1196,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
             }
           }
         }
-        const atOnce = ticketFiresAtOnce(asked.ticket, testFills.closeSide, String(currentBar()[4]));
+        const atOnce = ticketFiresAtOnce(asked.ticket, exitSideOf(openSide), String(currentBar()[4]));
         if (atOnce) {
           refused.push({ at: lastEventAt, step: "policy", reason: atOnce });
           return { ask: ask.id, status: "refused", reason: atOnce };

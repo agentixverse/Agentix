@@ -2,9 +2,11 @@ import type { Money, MoneyWire } from "@agentix/kernel";
 import type { Instrument, Quote } from "@agentix/spec";
 import { z } from "zod";
 import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
+import { perpIsolated } from "./perp-isolated";
 import { spot } from "./spot";
 
 export * from "./assets";
+export * from "./perp-isolated";
 export * from "./spot";
 export * from "./triggers";
 
@@ -78,12 +80,12 @@ function modeEntry<T extends Ticket>(m: Mode<T>): [string, Mode] {
   return [m.name, m as unknown as Mode];
 }
 
-export const MODES: Readonly<Record<string, Mode>> = Object.fromEntries([modeEntry(spot)]);
+export const MODES: Readonly<Record<string, Mode>> = Object.fromEntries([modeEntry(spot), modeEntry(perpIsolated)]);
 
 export const SPECCED = [
   "stock", "option", "outcome", "pool",
   "spot::isolated", "spot::cross",
-  "perp::isolated", "perp::cross", "future::isolated", "future::cross", "option::written", "cfd",
+  "perp::cross", "future::isolated", "future::cross", "option::written", "cfd",
   "pool::liquidity", "lend::supply", "lend::borrow", "stake",
 ] as const;
 const SPECCED_SET: ReadonlySet<string> = new Set(SPECCED);

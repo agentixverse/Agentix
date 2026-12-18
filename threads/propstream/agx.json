@@ -1,0 +1,957 @@
+{
+  "name": "propstream",
+  "version": "0.1.0",
+  "author": "agentix",
+  "display_name": "Propstream",
+  "description": "Rolling perp::isolated rounds on the Propstream Arena, paid in CKB from the thread's Fiber node.",
+  "icon": "icon.svg",
+  "categories": [
+    "exchange"
+  ],
+  "license": "MIT",
+  "offline": false,
+  "network": {
+    "id": "propstream",
+    "custody": "thread"
+  },
+  "hosts": [
+    "https://testnet.ckbapp.dev",
+    "http://127.0.0.1:4949"
+  ],
+  "permissions": [
+    "store",
+    "secrets"
+  ],
+  "account": "Makes a Fiber wallet inside the thread, with a key only the thread holds, to pay round buy-ins and collect winnings in CKB. Trading in a round is simulated in virtual USD; only the buy-in and the payout are real money, and the thread never spends past the budget you set.",
+  "capabilities": {
+    "simulated": true,
+    "instruments": {
+      "kinds": [
+        "perp"
+      ]
+    },
+    "market_data": {
+      "intervals": [
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "history_days": 90,
+      "quotes": true,
+      "marks": true,
+      "funding": true,
+      "margin": true
+    },
+    "statement": {
+      "positions": true,
+      "fees": true,
+      "lines": true
+    },
+    "trade": {
+      "perp::isolated": {
+        "order_types": [
+          "market",
+          "limit",
+          "stop_loss",
+          "take_profit"
+        ],
+        "sides": [
+          "long",
+          "short"
+        ],
+        "max_leverage": 5
+      }
+    }
+  },
+  "tools": {
+    "arena_status": {
+      "input": {
+        "type": "object",
+        "description": "The round, this orb's place in it, and the thread's own Fiber wallet. Makes the wallet's seed on first use, and claims anything the Arena owes once the node can be paid.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "wallet_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "paused_insufficient_funds",
+              "channel_opening",
+              "fiber_offline",
+              "fiber_not_built"
+            ]
+          },
+          "wallet_label": {
+            "type": "string"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "is_insufficient_funds": {
+            "type": "boolean"
+          },
+          "is_fiber_not_built": {
+            "type": "boolean"
+          },
+          "is_fiber_offline": {
+            "type": "boolean"
+          },
+          "node_pubkey": {
+            "type": "string"
+          },
+          "spendable_ckb": {
+            "type": "string"
+          },
+          "claimable_ckb": {
+            "type": "string"
+          },
+          "has_claimable": {
+            "type": "boolean"
+          },
+          "budget_cap_ckb": {
+            "type": "string"
+          },
+          "spent_ckb": {
+            "type": "string"
+          },
+          "remaining_ckb": {
+            "type": "string"
+          },
+          "buy_in_ckb": {
+            "type": "string"
+          },
+          "auto_renew": {
+            "type": "string"
+          },
+          "auto_renew_state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "has_round": {
+            "type": "boolean"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_state": {
+            "type": "string"
+          },
+          "countdown": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_round": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "equity_usd": {
+            "type": "string"
+          },
+          "return_pct": {
+            "type": "string"
+          },
+          "trades": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "qualified": {
+            "type": "string"
+          },
+          "is_qualified": {
+            "type": "boolean"
+          },
+          "has_last_result": {
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "type": "string"
+          },
+          "last_outcome_state": {
+            "type": "string"
+          },
+          "last_delta_ckb": {
+            "type": "string"
+          },
+          "last_placement": {
+            "type": "string"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_state",
+          "wallet_label",
+          "is_ready",
+          "is_insufficient_funds",
+          "is_fiber_not_built",
+          "is_fiber_offline",
+          "node_pubkey",
+          "spendable_ckb",
+          "claimable_ckb",
+          "has_claimable",
+          "budget_cap_ckb",
+          "spent_ckb",
+          "remaining_ckb",
+          "buy_in_ckb",
+          "auto_renew",
+          "auto_renew_state",
+          "has_round",
+          "round_id",
+          "phase",
+          "phase_state",
+          "countdown",
+          "players",
+          "in_round",
+          "rank",
+          "equity_usd",
+          "return_pct",
+          "trades",
+          "qualified",
+          "is_qualified",
+          "has_last_result",
+          "last_outcome",
+          "last_outcome_state",
+          "last_delta_ckb",
+          "last_placement",
+          "has_error",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "join_round": {
+      "input": {
+        "type": "object",
+        "description": "Pays this round's buy-in from the thread's Fiber wallet during cool-off, only if the budget left and one ready channel both hold the buy-in plus fees.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "wallet_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "paused_insufficient_funds",
+              "channel_opening",
+              "fiber_offline",
+              "fiber_not_built"
+            ]
+          },
+          "wallet_label": {
+            "type": "string"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "is_insufficient_funds": {
+            "type": "boolean"
+          },
+          "is_fiber_not_built": {
+            "type": "boolean"
+          },
+          "is_fiber_offline": {
+            "type": "boolean"
+          },
+          "node_pubkey": {
+            "type": "string"
+          },
+          "spendable_ckb": {
+            "type": "string"
+          },
+          "claimable_ckb": {
+            "type": "string"
+          },
+          "has_claimable": {
+            "type": "boolean"
+          },
+          "budget_cap_ckb": {
+            "type": "string"
+          },
+          "spent_ckb": {
+            "type": "string"
+          },
+          "remaining_ckb": {
+            "type": "string"
+          },
+          "buy_in_ckb": {
+            "type": "string"
+          },
+          "auto_renew": {
+            "type": "string"
+          },
+          "auto_renew_state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "has_round": {
+            "type": "boolean"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_state": {
+            "type": "string"
+          },
+          "countdown": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_round": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "equity_usd": {
+            "type": "string"
+          },
+          "return_pct": {
+            "type": "string"
+          },
+          "trades": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "qualified": {
+            "type": "string"
+          },
+          "is_qualified": {
+            "type": "boolean"
+          },
+          "has_last_result": {
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "type": "string"
+          },
+          "last_outcome_state": {
+            "type": "string"
+          },
+          "last_delta_ckb": {
+            "type": "string"
+          },
+          "last_placement": {
+            "type": "string"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_state",
+          "wallet_label",
+          "is_ready",
+          "is_insufficient_funds",
+          "is_fiber_not_built",
+          "is_fiber_offline",
+          "node_pubkey",
+          "spendable_ckb",
+          "claimable_ckb",
+          "has_claimable",
+          "budget_cap_ckb",
+          "spent_ckb",
+          "remaining_ckb",
+          "buy_in_ckb",
+          "auto_renew",
+          "auto_renew_state",
+          "has_round",
+          "round_id",
+          "phase",
+          "phase_state",
+          "countdown",
+          "players",
+          "in_round",
+          "rank",
+          "equity_usd",
+          "return_pct",
+          "trades",
+          "qualified",
+          "is_qualified",
+          "has_last_result",
+          "last_outcome",
+          "last_outcome_state",
+          "last_delta_ckb",
+          "last_placement",
+          "has_error",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "toggle_auto_renew": {
+      "input": {
+        "type": "object",
+        "description": "Turns auto-renew on or off: when on, the thread joins each next cool-off by itself, under the same budget guard.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "wallet_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "paused_insufficient_funds",
+              "channel_opening",
+              "fiber_offline",
+              "fiber_not_built"
+            ]
+          },
+          "wallet_label": {
+            "type": "string"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "is_insufficient_funds": {
+            "type": "boolean"
+          },
+          "is_fiber_not_built": {
+            "type": "boolean"
+          },
+          "is_fiber_offline": {
+            "type": "boolean"
+          },
+          "node_pubkey": {
+            "type": "string"
+          },
+          "spendable_ckb": {
+            "type": "string"
+          },
+          "claimable_ckb": {
+            "type": "string"
+          },
+          "has_claimable": {
+            "type": "boolean"
+          },
+          "budget_cap_ckb": {
+            "type": "string"
+          },
+          "spent_ckb": {
+            "type": "string"
+          },
+          "remaining_ckb": {
+            "type": "string"
+          },
+          "buy_in_ckb": {
+            "type": "string"
+          },
+          "auto_renew": {
+            "type": "string"
+          },
+          "auto_renew_state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "has_round": {
+            "type": "boolean"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_state": {
+            "type": "string"
+          },
+          "countdown": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_round": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "equity_usd": {
+            "type": "string"
+          },
+          "return_pct": {
+            "type": "string"
+          },
+          "trades": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "qualified": {
+            "type": "string"
+          },
+          "is_qualified": {
+            "type": "boolean"
+          },
+          "has_last_result": {
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "type": "string"
+          },
+          "last_outcome_state": {
+            "type": "string"
+          },
+          "last_delta_ckb": {
+            "type": "string"
+          },
+          "last_placement": {
+            "type": "string"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_state",
+          "wallet_label",
+          "is_ready",
+          "is_insufficient_funds",
+          "is_fiber_not_built",
+          "is_fiber_offline",
+          "node_pubkey",
+          "spendable_ckb",
+          "claimable_ckb",
+          "has_claimable",
+          "budget_cap_ckb",
+          "spent_ckb",
+          "remaining_ckb",
+          "buy_in_ckb",
+          "auto_renew",
+          "auto_renew_state",
+          "has_round",
+          "round_id",
+          "phase",
+          "phase_state",
+          "countdown",
+          "players",
+          "in_round",
+          "rank",
+          "equity_usd",
+          "return_pct",
+          "trades",
+          "qualified",
+          "is_qualified",
+          "has_last_result",
+          "last_outcome",
+          "last_outcome_state",
+          "last_delta_ckb",
+          "last_placement",
+          "has_error",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "claim_winnings": {
+      "input": {
+        "type": "object",
+        "description": "Collects what the Arena owes this player now, paid to a fresh invoice of the thread's own Fiber node.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "wallet_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "paused_insufficient_funds",
+              "channel_opening",
+              "fiber_offline",
+              "fiber_not_built"
+            ]
+          },
+          "wallet_label": {
+            "type": "string"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "is_insufficient_funds": {
+            "type": "boolean"
+          },
+          "is_fiber_not_built": {
+            "type": "boolean"
+          },
+          "is_fiber_offline": {
+            "type": "boolean"
+          },
+          "node_pubkey": {
+            "type": "string"
+          },
+          "spendable_ckb": {
+            "type": "string"
+          },
+          "claimable_ckb": {
+            "type": "string"
+          },
+          "has_claimable": {
+            "type": "boolean"
+          },
+          "budget_cap_ckb": {
+            "type": "string"
+          },
+          "spent_ckb": {
+            "type": "string"
+          },
+          "remaining_ckb": {
+            "type": "string"
+          },
+          "buy_in_ckb": {
+            "type": "string"
+          },
+          "auto_renew": {
+            "type": "string"
+          },
+          "auto_renew_state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "has_round": {
+            "type": "boolean"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_state": {
+            "type": "string"
+          },
+          "countdown": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_round": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "equity_usd": {
+            "type": "string"
+          },
+          "return_pct": {
+            "type": "string"
+          },
+          "trades": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "qualified": {
+            "type": "string"
+          },
+          "is_qualified": {
+            "type": "boolean"
+          },
+          "has_last_result": {
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "type": "string"
+          },
+          "last_outcome_state": {
+            "type": "string"
+          },
+          "last_delta_ckb": {
+            "type": "string"
+          },
+          "last_placement": {
+            "type": "string"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_state",
+          "wallet_label",
+          "is_ready",
+          "is_insufficient_funds",
+          "is_fiber_not_built",
+          "is_fiber_offline",
+          "node_pubkey",
+          "spendable_ckb",
+          "claimable_ckb",
+          "has_claimable",
+          "budget_cap_ckb",
+          "spent_ckb",
+          "remaining_ckb",
+          "buy_in_ckb",
+          "auto_renew",
+          "auto_renew_state",
+          "has_round",
+          "round_id",
+          "phase",
+          "phase_state",
+          "countdown",
+          "players",
+          "in_round",
+          "rank",
+          "equity_usd",
+          "return_pct",
+          "trades",
+          "qualified",
+          "is_qualified",
+          "has_last_result",
+          "last_outcome",
+          "last_outcome_state",
+          "last_delta_ckb",
+          "last_placement",
+          "has_error",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pause_participation": {
+      "input": {
+        "type": "object",
+        "description": "Stops joining new rounds. A round already joined plays out, and anything won stays claimable.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "wallet_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "paused_insufficient_funds",
+              "channel_opening",
+              "fiber_offline",
+              "fiber_not_built"
+            ]
+          },
+          "wallet_label": {
+            "type": "string"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "is_insufficient_funds": {
+            "type": "boolean"
+          },
+          "is_fiber_not_built": {
+            "type": "boolean"
+          },
+          "is_fiber_offline": {
+            "type": "boolean"
+          },
+          "node_pubkey": {
+            "type": "string"
+          },
+          "spendable_ckb": {
+            "type": "string"
+          },
+          "claimable_ckb": {
+            "type": "string"
+          },
+          "has_claimable": {
+            "type": "boolean"
+          },
+          "budget_cap_ckb": {
+            "type": "string"
+          },
+          "spent_ckb": {
+            "type": "string"
+          },
+          "remaining_ckb": {
+            "type": "string"
+          },
+          "buy_in_ckb": {
+            "type": "string"
+          },
+          "auto_renew": {
+            "type": "string"
+          },
+          "auto_renew_state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "has_round": {
+            "type": "boolean"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_state": {
+            "type": "string"
+          },
+          "countdown": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_round": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "equity_usd": {
+            "type": "string"
+          },
+          "return_pct": {
+            "type": "string"
+          },
+          "trades": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "qualified": {
+            "type": "string"
+          },
+          "is_qualified": {
+            "type": "boolean"
+          },
+          "has_last_result": {
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "type": "string"
+          },
+          "last_outcome_state": {
+            "type": "string"
+          },
+          "last_delta_ckb": {
+            "type": "string"
+          },
+          "last_placement": {
+            "type": "string"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_state",
+          "wallet_label",
+          "is_ready",
+          "is_insufficient_funds",
+          "is_fiber_not_built",
+          "is_fiber_offline",
+          "node_pubkey",
+          "spendable_ckb",
+          "claimable_ckb",
+          "has_claimable",
+          "budget_cap_ckb",
+          "spent_ckb",
+          "remaining_ckb",
+          "buy_in_ckb",
+          "auto_renew",
+          "auto_renew_state",
+          "has_round",
+          "round_id",
+          "phase",
+          "phase_state",
+          "countdown",
+          "players",
+          "in_round",
+          "rank",
+          "equity_usd",
+          "return_pct",
+          "trades",
+          "qualified",
+          "is_qualified",
+          "has_last_result",
+          "last_outcome",
+          "last_outcome_state",
+          "last_delta_ckb",
+          "last_placement",
+          "has_error",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "ui": {
+    "orb": {
+      "html": "ui/orb.html",
+      "title": "Propstream Arena",
+      "init": "arena_status"
+    },
+    "card": {
+      "html": "ui/card.html",
+      "title": "Propstream",
+      "init": "arena_status"
+    }
+  },
+  "listens": [
+    {
+      "room": "clock.5s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    }
+  ]
+}

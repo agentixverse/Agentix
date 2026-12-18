@@ -4,11 +4,14 @@ export type ScanReport = { flags: string[]; checked: string[]; not_checked: stri
 
 // What a release shows and never runs: its README, CHANGELOG and icon.
 export const SHOWN_ONLY = /\.(md|svg|png)$/i;
+// Compiled WebAssembly: it runs, but its bytes aren't source, so text patterns only raise false flags.
+export const COMPILED = /\.wasm$/i;
+const notScanned = (path: string) => SHOWN_ONLY.test(path) || COMPILED.test(path);
 
 export function scan(manifest: Manifest, files: Record<string, string>): ScanReport {
   const flags: string[] = [];
   for (const [path, text] of Object.entries(files)) {
-    if (SHOWN_ONLY.test(path)) continue;
+    if (notScanned(path)) continue;
     if (/\beval\s*\(/.test(text)) flags.push(`${path}: eval`);
     if (/\bnew\s+Function\s*\(/.test(text)) flags.push(`${path}: new Function`);
     if (/\bimport\s*\(/.test(text)) flags.push(`${path}: dynamic import`);
@@ -28,12 +31,11 @@ export function scan(manifest: Manifest, files: Record<string, string>): ScanRep
       "addresses in the code against the manifest",
       "what each declared address means for you",
     ],
-    ...(Object.keys(files).some((p) => SHOWN_ONLY.test(p))
-      ? { skipped: Object.keys(files).filter((p) => SHOWN_ONLY.test(p)) }
-      : {}),
+    ...(Object.keys(files).some(notScanned) ? { skipped: Object.keys(files).filter(notScanned) } : {}),
     not_checked: [
       "dependencies against known-bad lists",
       "obfuscated code",
+      "compiled WebAssembly (.wasm): its imports are what the JS that loads it hands over, and that JS is checked",
       "remote scripts in the UI",
       "addresses a thread builds while it runs: nothing stops one reaching any public address",
     ],
