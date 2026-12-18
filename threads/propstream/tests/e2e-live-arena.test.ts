@@ -18,7 +18,7 @@ import { Report, Statement } from "../../../packages/spec/index";
 import type { Channel, FiberNode } from "../src/fiber-adapter";
 import { SEED_SECRET, type View } from "../src/types";
 import { authKeyOf } from "../src/wallet";
-import { createPropstream } from "../src/worker";
+import { createPropstream } from "../src/core";
 
 const BUY_IN = ckbToShannons("0.6");
 const CONFIG: RoundConfig = {

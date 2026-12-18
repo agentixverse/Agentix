@@ -7,7 +7,7 @@
 //   (deploy/propstream/server/src/http.ts `Ed25519Auth`). Its public half is the player's name at the Arena.
 // - Money guard: a join needs `buy_in + fee_reserve` both under the budget left and in one ready channel.
 //   Otherwise the wallet is `paused_insufficient_funds` and nothing is paid; what was won stays where it is.
-import { hydrate, StoreKeeper, type Channel, type FiberNode, type Store } from "./fiber-adapter";
+import { hydrate, scopedStore, StoreKeeper, type Channel, type FiberNode, type Store } from "./fiber-adapter";
 import { SEED_SECRET, type State, type WalletState } from "./types";
 
 /** env.secrets as the binding gives it (packages/sandbox/src/bindings/host.ts). */
@@ -86,28 +86,30 @@ export function shortfall(state: State, channels: readonly Channel[], buyIn: big
   return null;
 }
 
-export type Booted = { auth: AuthKey } & (
+export type Booted = { auth: AuthKey; store: Store } & (
   | { state: "fiber_not_built" }
   | { state: "fiber_offline"; error: string }
   | { state: "running"; node: FiberNode; pubkey: string; keeper: StoreKeeper }
 );
 
 /**
- * Starts the node: seed from env.secrets (made if missing), store from env.store, then `fiber()`.
+ * Starts the node: seed from env.secrets (made if missing), store from env.store (scoped per auth pubkey so
+ * multiple Propstream instances never collide in thread_store), then `fiber()`.
  * `node` null means the wasm isn't in the release yet; the seed is still made so the identity is fixed.
  */
 export async function bootWallet(opts: { node: FiberNode | null; secrets: Secrets; store: Store; config: string }): Promise<Booted> {
   const seed = await loadSeed(opts.secrets);
   const auth = await authKeyOf(seed);
-  if (!opts.node) return { auth, state: "fiber_not_built" };
+  const store = scopedStore(opts.store, auth.publicKeyHex);
+  if (!opts.node) return { auth, store, state: "fiber_not_built" };
   try {
-    const kept = await hydrate(opts.store);
+    const kept = await hydrate(store);
     if (kept) opts.node.importSnapshot(kept);
     await opts.node.start({ config: opts.config, seed, ckbKey: await ckbKeyOf(seed) });
     const { pubkey } = await opts.node.nodeInfo();
-    return { auth, state: "running", node: opts.node, pubkey, keeper: new StoreKeeper(opts.store) };
+    return { auth, store, state: "running", node: opts.node, pubkey, keeper: new StoreKeeper(store) };
   } catch (e) {
-    return { auth, state: "fiber_offline", error: e instanceof Error ? e.message : String(e) };
+    return { auth, store, state: "fiber_offline", error: e instanceof Error ? e.message : String(e) };
   }
 }
 

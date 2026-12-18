@@ -21,11 +21,6 @@ FIBER_REPO = "https://github.com/nervosnetwork/fiber"
 FIBER_REV = "1705ddcb84e015b353c2271bcbe4bd5b988c4061"
 RUST_TOOLCHAIN = "1.95.0"
 WASM_BINDGEN = "0.2.130"
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-PATCH = REPO_ROOT / "deploy" / "propstream" / "fiber-workerd.patch"
-OUT_DIR = REPO_ROOT / "threads" / "propstream" / "logic"
-
 CARGO = "/root/.cargo/bin"
 
 image = (
@@ -39,43 +34,71 @@ image = (
 )
 
 app = modal.App("agentix-fiber-build", image=image)
+cache_vol = modal.Volume.from_name("agentix-fiber-cargo-cache", create_if_missing=True)
 
 
-@app.function(cpu=8.0, memory=32768, timeout=3600)
+@app.function(cpu=8.0, memory=32768, timeout=3600, volumes={"/w/cache": cache_vol})
 def build(patch: bytes, rev: str = FIBER_REV) -> dict[str, bytes]:
     import os
     import subprocess
 
-    env = {**os.environ, "PATH": f"{CARGO}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    target_dir = "/w/cache/target"
+    env = {
+        **os.environ,
+        "PATH": f"{CARGO}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "CARGO_TARGET_DIR": target_dir,
+    }
 
     def sh(cmd: str, cwd: str = "/w/fiber") -> None:
         print(f"$ {cmd}", flush=True)
         subprocess.run(cmd, shell=True, check=True, cwd=cwd, env=env)
 
     os.makedirs("/w", exist_ok=True)
-    sh(f"git clone --filter=blob:none {FIBER_REPO} /w/fiber", cwd="/w")
-    sh(f"git checkout --detach {rev}")
-    Path("/w/fiber-workerd.patch").write_bytes(patch)
-    sh("git apply --check /w/fiber-workerd.patch")
-    sh("git apply /w/fiber-workerd.patch")
-    # rust-toolchain.toml in the checkout selects 1.95.0; --locked keeps Cargo.lock's wasm-bindgen 0.2.130.
-    sh("cargo build -p fiber-wasm --release --locked --target wasm32-unknown-unknown")
-    sh(
-        "wasm-bindgen --target web --out-name fiber_wasm --out-dir /w/out "
-        "target/wasm32-unknown-unknown/release/fiber_wasm.wasm"
-    )
-    out = Path("/w/out")
-    return {str(p.relative_to(out)): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+    for sub in ("registry", "git", "target"):
+        os.makedirs(f"/w/cache/{sub}", exist_ok=True)
+    for sub in ("registry", "git"):
+        link = Path(f"/root/.cargo/{sub}")
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(f"/w/cache/{sub}")
+
+    try:
+        sh(f"git clone --filter=blob:none {FIBER_REPO} /w/fiber", cwd="/w")
+        sh(f"git checkout --detach {rev}")
+        Path("/w/fiber-workerd.patch").write_bytes(patch)
+        sh("git apply --check /w/fiber-workerd.patch")
+        sh("git apply /w/fiber-workerd.patch")
+        # Adding workspace crate fiber-store to fiber-wasm/Cargo.toml updates that single
+        # lockfile edge, so --locked cannot be used. Cargo still keeps every external crate
+        # pinned to Cargo.lock (including wasm-bindgen 0.2.130).
+        sh("cargo build -p fiber-wasm --release --target wasm32-unknown-unknown")
+        sh("git diff Cargo.lock")
+        sh(
+            "wasm-bindgen --target web --out-name fiber_wasm --out-dir /w/out "
+            f"{target_dir}/wasm32-unknown-unknown/release/fiber_wasm.wasm"
+        )
+        out = Path("/w/out")
+        return {str(p.relative_to(out)): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+    finally:
+        cache_vol.commit()
 
 
 @app.local_entrypoint()
 def main(rev: str = FIBER_REV) -> None:
-    files = build.remote(PATCH.read_bytes(), rev)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    import re
+
+    doc_url_re = re.compile(r"https?://developer\.mozilla\.org[^\s\"'`\\)]*")
+    repo_root = Path(__file__).resolve().parents[2]
+    patch = repo_root / "deploy" / "propstream" / "fiber-workerd.patch"
+    out_dir = repo_root / "threads" / "propstream" / "logic"
+    files = build.remote(patch.read_bytes(), rev)
+    out_dir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         if name.endswith(".d.ts"):
             continue  # types only; the release never runs them
-        dest = OUT_DIR / name
+        if name.endswith(".js"):
+            # wasm-bindgen and tentacle ship MDN comment links that Agentix's release scan flags as undeclared hosts.
+            data = doc_url_re.sub("", data.decode("utf-8")).encode("utf-8")
+        dest = out_dir / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
-        print(f"{dest.relative_to(REPO_ROOT)}  {len(data) / 1024:.1f} KiB")
+        print(f"{dest.relative_to(repo_root)}  {len(data) / 1024:.1f} KiB")

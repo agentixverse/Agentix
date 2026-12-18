@@ -6,8 +6,9 @@ import { Manifest } from "../../../packages/sandbox/src/threads/manifest";
 import { readReleaseFolder } from "../../../packages/sandbox/src/registry/releases";
 import { checkPanelHtml, checkReleaseUi } from "../../../host/src/threads-ui";
 import { buildThread } from "../../../host/src/agx/build";
-import { COMPACT_EVERY, decodeMap, DIRTY_PREFIX, encodeMap, hydrate, SNAPSHOT_KEY, StoreKeeper, toBase64, type Channel, type FiberNode, type Payment } from "../src/fiber-adapter";
+import { COMPACT_EVERY, decodeMap, DIRTY_PREFIX, encodeMap, hydrate, scopedStore, SNAPSHOT_KEY, StoreKeeper, toBase64, type Channel, type FiberNode, type Payment } from "../src/fiber-adapter";
 import { SEED_SECRET, VIEW_KEYS, type ArenaStatus, type View } from "../src/types";
+import { authKeyOf, loadSeed } from "../src/wallet";
 // The Arena server's own verifier (Worker 4, read only): what a signed request must pass.
 import { Ed25519Auth } from "../../../deploy/propstream/server/src/http";
 
@@ -15,10 +16,10 @@ const DIR = join(import.meta.dir, "..");
 const manifestJson = JSON.parse(readFileSync(join(DIR, "agx.json"), "utf8"));
 
 let kit: typeof import("../../../packages/sandbox/src/kit/thread.js");
-let worker: typeof import("../src/worker");
+let worker: typeof import("../src/core");
 beforeAll(async () => {
   kit = await import("../../../packages/sandbox/src/kit/thread.js");
-  worker = await import("../src/worker");
+  worker = await import("../src/core");
 });
 
 // ── Test doubles for what a sandbox and the outside world give the thread. ──
@@ -407,30 +408,37 @@ describe("a round, end to end", () => {
     expect(view.error_message).toContain("payment failed");
   });
 
-  test("the node's store survives a restart: deltas on clock.5s, then a compacted snapshot", async () => {
+  test("the node's store survives a restart: deltas on clock.5s, then a compacted snapshot (scoped per instance)", async () => {
     const store = memoryStore();
     const secrets = memorySecrets();
     const a = setup({ store, secrets });
     await a.tool("join_round");
     await a.def.on("clock.5s", [], a.env);
-    expect((await store.list(DIRTY_PREFIX)).length).toBeGreaterThan(0);
-    const kept = (await hydrate(store))!;
+    const playerScope = (await authKeyOf(await loadSeed(secrets))).publicKeyHex;
+    const scoped = scopedStore(store, playerScope);
+    expect((await scoped.list(DIRTY_PREFIX)).length).toBeGreaterThan(0);
+    const kept = (await hydrate(scoped))!;
     expect(decodeMap(kept, false)).toEqual(new Map([...a.node.map].map(([k, v]) => [k, v])));
+
+    // A second instance sharing the exact same thread_store with a different seed never sees A's Fiber store or state.
+    const other = setup({ store, secrets: memorySecrets() });
+    await other.tool("arena_status");
+    expect(other.node.calls.imported).toHaveLength(0);
 
     const b = setup({ store, secrets });
     await b.tool("arena_status");
     expect(b.node.calls.imported).toHaveLength(1);
     expect(b.node.map.get(Buffer.from("payment/fibt-buyin-r7").toString("hex"))).toEqual(new TextEncoder().encode("sent"));
 
-    const keeper = new StoreKeeper(store);
+    const keeper = new StoreKeeper(scoped);
     for (let i = 0; i < COMPACT_EVERY + 1; i++) {
       b.node.write(`k${i}`, "v");
       await keeper.flush(b.node);
     }
     // It compacted once deltas reached COMPACT_EVERY; later writes are deltas on that snapshot. Together: the whole store.
-    expect(await store.get(SNAPSHOT_KEY)).not.toBeNull();
-    expect((await store.list(DIRTY_PREFIX)).length).toBeLessThan(COMPACT_EVERY);
-    expect(toBase64((await hydrate(store))!)).toBe(toBase64(b.node.exportSnapshot()));
+    expect(await scoped.get(SNAPSHOT_KEY)).not.toBeNull();
+    expect((await scoped.list(DIRTY_PREFIX)).length).toBeLessThan(COMPACT_EVERY);
+    expect(toBase64((await hydrate(scoped))!)).toBe(toBase64(b.node.exportSnapshot()));
   });
 });
 
@@ -583,6 +591,7 @@ describe("clock backoff", () => {
     node.write("during-wait", "x");
     clock.t += 5_000;
     await def.on("clock.5s", [], env);
-    expect((await env.store.list("fiber/dirty/")).length).toBeGreaterThan(0);
+    const playerScope = (await authKeyOf(await loadSeed(env.secrets))).publicKeyHex;
+    expect((await scopedStore(env.store, playerScope).list(DIRTY_PREFIX)).length).toBeGreaterThan(0);
   });
 });

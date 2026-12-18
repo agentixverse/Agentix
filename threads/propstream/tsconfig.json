@@ -8,5 +8,5 @@
     // `agentix:thread` is the real kit every sandbox is given, typed from its own source.
     "paths": { "agentix:thread": ["../../packages/sandbox/src/kit/thread.js"] }
   },
-  "include": ["src", "tests/propstream.test.ts", "tests/e2e-live-arena.test.ts"]
+  "include": ["src", "tests/propstream.test.ts", "tests/e2e-live-arena.test.ts", "tests/sandbox-workerd.test.ts"]
 }

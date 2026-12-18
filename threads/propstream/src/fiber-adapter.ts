@@ -185,6 +185,21 @@ export type Store = {
   list(prefix?: string): Promise<string[]>;
 };
 
+/**
+ * Isolates one player's keys inside Agentix's thread-scoped `env.store` (`thread_store` is keyed by thread name,
+ * not instance_id, whereas `env.secrets` is per instance). Prefixing by the instance's derived auth pubkey lets
+ * multiple Propstream orbs run on one host without colliding on Fiber snapshots or budget state.
+ */
+export function scopedStore(store: Store, scope: string): Store {
+  const head = `p/${scope}/`;
+  return {
+    get: (key) => store.get(head + key),
+    put: (key, value, version) => store.put(head + key, value, version),
+    delete: (key) => store.delete(head + key),
+    list: async (prefix = "") => (await store.list(head + prefix)).map((k) => k.slice(head.length)),
+  };
+}
+
 const seqOf = (key: string) => Number(key.slice(DIRTY_PREFIX.length));
 const dirtyKey = (n: number) => `${DIRTY_PREFIX}${String(n).padStart(12, "0")}`;
 
