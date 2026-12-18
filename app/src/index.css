@@ -88,6 +88,15 @@
     text-wrap: pretty;
   }
 
+  /* Prevent iOS Safari viewport zoom when focusing inputs/textareas/selects on phones */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
   button,
   input,
   select,
@@ -247,9 +256,9 @@ a.agx-pill:active {
 /* Board: columns fill down to the clear space at the bottom: the usual whitespace,
    or on phones the dock's measured height, whichever is bigger. The scrollbar stays on the window's edge. */
 .agx-board {
-  padding-bottom: max(3.4375rem, var(--agx-dock-space, 0px));
-  /* a column is never shorter than 27.5rem, plus the clear space and the 6px scrollbar */
-  min-height: calc(27.5rem + max(3.4375rem, var(--agx-dock-space, 0px)) + 6px);
+  padding-bottom: max(0.75rem, var(--agx-dock-space, 0px));
+  /* a column stays comfortably tall (~544px) on short screens, plus tight clear space and scrollbar */
+  min-height: calc(34rem + max(0.75rem, var(--agx-dock-space, 0px)) + 14px);
 }
 /* A board column's pinned bar: the tile's colour, with a feathered edge below it once content runs under it */
 .agx-col-bar {

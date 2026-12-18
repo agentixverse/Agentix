@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUp, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowUp, Loader2, RotateCcw, Square } from "lucide-react";
 import { api } from "../api";
 import type { JournalEntry, MissionDetailData } from "../types";
 import { journalSentence } from "../lib/plain";
+import { useAgentConversation } from "../lib/useAgentConversation";
 import { formatUsd } from "../utils/format";
 
 /**
@@ -32,8 +33,6 @@ const dayLabel = (t: number) => {
 };
 const atMs = (e: JournalEntry) => (typeof e.at === "number" ? e.at : Date.parse(e.at));
 
-const OFFLINE = /^Offline summary\s*\([^)]*\):\s*/i;
-
 /** Drops a balanced "(rule: …)" aside: the raw rule text lives in the inspector, not the conversation. */
 function dropRuleAsides(s: string): string {
   let out = "";
@@ -55,9 +54,9 @@ function dropRuleAsides(s: string): string {
   return out;
 }
 
-/** An agent reply in plain words: no offline prefix, no raw rules, no page context, local times. */
+/** An agent reply in plain words: no raw rules, no page context, local times. */
 function cleanReply(text: string): string {
-  return dropRuleAsides(text.replace(OFFLINE, ""))
+  return dropRuleAsides(text)
     .replace(/\s*Page:\s[\s\S]*$/, "")
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z/g, (iso) => {
       const t = Date.parse(iso);
@@ -68,7 +67,7 @@ function cleanReply(text: string): string {
 
 type Item =
   | { kind: "you"; key: string; at: number; text: string; pending?: boolean }
-  | { kind: "agent"; key: string; at: number; text: string; offline: boolean; name: string }
+  | { kind: "agent"; key: string; at: number; text: string; name: string }
   | { kind: "activity"; key: string; at: number; lines: { key: string; at: number; text: string }[] };
 
 function toItems(entries: JournalEntry[]): Item[] {
@@ -77,11 +76,11 @@ function toItems(entries: JournalEntry[]): Item[] {
     const at = atMs(e);
     const d = (e.detail ?? {}) as Record<string, unknown>;
     if (e.isDirections) continue; // the strategy's own instructions: the rules, shown in the inspector
-    if (e.type === "chat" && typeof d.text === "string") {
-      if (e.by_kind === "user") items.push({ kind: "you", key: `s${e.seq}`, at, text: d.text });
-      else {
-        const offline = e.by === "Offline summary" || OFFLINE.test(d.text);
-        items.push({ kind: "agent", key: `s${e.seq}`, at, text: cleanReply(d.text), offline, name: offline ? "Offline summary" : e.by ?? "Agent" });
+    if ((e.type === "chat" || e.type === "scout.said") && typeof d.text === "string") {
+      if (e.type === "chat" && e.by_kind === "user") {
+        items.push({ kind: "you", key: `s${e.seq}`, at, text: d.text });
+      } else {
+        items.push({ kind: "agent", key: `s${e.seq}`, at, text: cleanReply(d.text), name: e.by ?? "Scout" });
       }
       continue;
     }
@@ -121,7 +120,8 @@ export function MissionThread({
   const [history, setHistory] = useState<JournalEntry[]>([]);
   const [loadError, setLoadError] = useState("");
   const [text, setText] = useState("");
-  const [pending, setPending] = useState<{ text: string; at: number } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [busyMode, setBusyMode] = useState<"steer" | "followUp">("steer");
   const [sendError, setSendError] = useState("");
   const feed = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -150,12 +150,16 @@ export function MissionThread({
       });
   }, [id]);
 
+  const missionAgent = useAgentConversation("mission", id, {
+    onIdle: () => load(),
+  });
+
   useEffect(() => {
     setDetail(null);
     setHistory([]);
     setLoadError("");
     setSendError("");
-    setPending(null);
+    setSubmitting(false);
     setText("");
     stick.current = true;
     load();
@@ -188,9 +192,8 @@ export function MissionThread({
   for (const e of mine) merged.set(e.seq, e);
   const entries = [...merged.values()].sort((a, b) => a.seq - b.seq);
   const items = toItems(entries);
-  if (pending) items.push({ kind: "you", key: "pending", at: pending.at, text: pending.text, pending: true });
 
-  const lastKey = `${entries.at(-1)?.seq ?? 0}:${pending ? 1 : 0}:${sendError ? 1 : 0}`;
+  const lastKey = `${entries.at(-1)?.seq ?? 0}:${missionAgent.partialText.length}:${missionAgent.tools.length}:${missionAgent.busy ? 1 : 0}:${sendError ? 1 : 0}`;
   useLayoutEffect(() => {
     const el = feed.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -198,19 +201,18 @@ export function MissionThread({
 
   const send = async () => {
     const question = text.trim();
-    if (!question || pending) return;
-    setPending({ text: question, at: Date.now() });
+    if (!question || submitting) return;
+    setSubmitting(true);
     setSendError("");
-    setText("");
     stick.current = true;
     try {
-      const r = await api.chatMission(id, question);
-      setHistory((prev) => [...prev.filter((e) => e.seq !== r.entry.seq && e.seq !== r.reply.seq), r.entry, r.reply]);
+      const mode = missionAgent.busy ? busyMode : "input";
+      await missionAgent.submit(question, mode);
+      setText("");
     } catch (err) {
-      setText(question);
       setSendError(err instanceof Error ? err.message : "Could not send your message.");
     } finally {
-      setPending(null);
+      setSubmitting(false);
     }
   };
 
@@ -308,9 +310,27 @@ export function MissionThread({
               </div>
             );
           })}
-          {pending && (
-            <div className="flex items-center gap-2 pl-1 text-[11.5px] text-[var(--agx-ink-3)]">
-              <Loader2 className="h-3 w-3 animate-spin" /> Thinking…
+          {(submitting || missionAgent.busy || missionAgent.partialText) && (
+            <div className="flex flex-col items-start gap-1.5 pr-6">
+              {missionAgent.tools.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pl-1">
+                  {missionAgent.tools.map((t) => (
+                    <span key={t.callId || t.taskId} className="inline-flex items-center gap-1 rounded-full border border-[var(--agx-hairline)] bg-white/80 px-2 py-0.5 text-[10.5px] text-[var(--agx-ink-2)]">
+                      {(t.status === "pending" || t.status === "running") && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                      {t.toolName.replace(/_/g, " ")}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {missionAgent.partialText ? (
+                <div className="max-w-full whitespace-pre-wrap rounded-[16px] rounded-tl-[6px] bg-[var(--agx-surface-elevated)]/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--agx-ink)] shadow-[0_0_0_1px_var(--agx-hairline)]">
+                  {missionAgent.partialText}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 pl-1 text-[11.5px] text-[var(--agx-ink-3)]">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Thinking…
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -318,9 +338,29 @@ export function MissionThread({
 
       <div className="shrink-0 border-t border-[var(--agx-hairline)] px-3 pb-3 pt-2.5 sm:px-4">
         <div className="mx-auto max-w-[680px]">
+          {(!missionAgent.configured || missionAgent.runFailure?.reason === "no_model") && (
+            <p role="status" className="mb-1.5 rounded-[8px] bg-amber-50/90 px-2.5 py-1.5 text-[11.5px] text-amber-950">
+              No language model configured. Configure <code className="font-mono">AGENTIX_MODEL</code> and{" "}
+              <code className="font-mono">OPENAI_API_KEY</code> to ask the mission agent.
+            </p>
+          )}
+          {missionAgent.runFailure && missionAgent.runFailure.reason !== "no_model" && !missionAgent.busy && (
+            <div role="alert" className="mb-1.5 flex items-center justify-between gap-2 rounded-[8px] bg-red-50/80 px-2.5 py-1.5 text-[11.5px] text-[var(--agx-negative)]">
+              <span>{missionAgent.runFailure.detail ?? `Run failed (${missionAgent.runFailure.reason}).`}</span>
+              {missionAgent.runFailure.retryable && (
+                <button
+                  type="button"
+                  onClick={() => void missionAgent.continueRun()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--agx-ink)] shadow-[0_0_0_1px_var(--agx-hairline)]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" /> Retry
+                </button>
+              )}
+            </div>
+          )}
           {sendError && (
             <p role="alert" className="mb-1.5 px-1 text-[11.5px] text-[var(--agx-negative)]">
-              {sendError} Your message is back in the box; try again.
+              {sendError}
             </p>
           )}
           <form
@@ -328,22 +368,60 @@ export function MissionThread({
               e.preventDefault();
               void send();
             }}
-            className="flex items-center gap-1.5 rounded-[14px] bg-[var(--agx-surface-elevated)]/75 py-1.5 pl-3.5 pr-1.5 shadow-[0_0_0_1px_var(--agx-hairline)] focus-within:shadow-[0_0_0_1px_var(--agx-hairline-strong)]"
+            className="flex flex-col gap-1.5 rounded-[14px] bg-[var(--agx-surface-elevated)]/75 py-1.5 pl-3.5 pr-1.5 shadow-[0_0_0_1px_var(--agx-hairline)] focus-within:shadow-[0_0_0_1px_var(--agx-hairline-strong)]"
           >
-            <input
-              aria-label={`Message Mission #${id}`}
-              placeholder={closed ? `Ask how Mission #${id} went…` : `Ask about Mission #${id}…`}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={!!pending}
-              maxLength={1500}
-              className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
-            />
-            <button type="submit" disabled={!!pending || !text.trim()} aria-label="Send message" className="agx-pill-dark grid size-8 shrink-0 place-items-center rounded-[10px] disabled:opacity-40">
-              {pending ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <input
+                aria-label={`Message Mission #${id}`}
+                placeholder={
+                  missionAgent.busy
+                    ? busyMode === "steer"
+                      ? "Steer the active run…"
+                      : "Queue a follow-up…"
+                    : closed
+                      ? `Ask how Mission #${id} went…`
+                      : `Ask about Mission #${id}…`
+                }
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                disabled={submitting}
+                className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+              />
+              {missionAgent.busy && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setBusyMode(busyMode === "steer" ? "followUp" : "steer")}
+                    className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-medium text-[var(--agx-ink-2)] hover:text-[var(--agx-ink)]"
+                    title="Toggle between Steer and Follow-up"
+                  >
+                    {busyMode === "steer" ? "Steer" : "Follow-up"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void missionAgent.abort()}
+                    aria-label="Stop"
+                    className="flex h-8 items-center gap-1 rounded-[9px] border border-[var(--agx-hairline-strong)] bg-white px-2 text-[11.5px] font-medium text-[var(--agx-ink)]"
+                  >
+                    <Square className="h-3 w-3 fill-current" /> Stop
+                  </button>
+                </>
+              )}
+              <button
+                type="submit"
+                disabled={submitting || !text.trim()}
+                aria-label={missionAgent.busy ? (busyMode === "steer" ? "Steer" : "Queue follow-up") : "Send message"}
+                className="agx-pill-dark grid size-8 shrink-0 place-items-center rounded-[10px] disabled:opacity-40"
+              >
+                {submitting ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
+              </button>
+            </div>
           </form>
-          <p className="mt-1.5 px-1 text-[10.5px] text-[var(--agx-ink-3)]">Questions only. The mission's rules don't change from here.</p>
+          <p className="mt-1.5 px-1 text-[10.5px] text-[var(--agx-ink-3)]">
+            {closed
+              ? "Closed mission · text-only answers over recorded journal history (no live tools)."
+              : "Questions only. The mission's rules don't change from here."}
+          </p>
         </div>
       </div>
     </div>

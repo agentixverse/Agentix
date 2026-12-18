@@ -14,6 +14,22 @@ import { deploymentVersions } from "./store";
 
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
 
+export const DENIED_PROPSTREAM_PANEL_TOOLS = new Set([
+  "arena_status",
+  "join_round",
+  "toggle_auto_renew",
+  "claim_winnings",
+  "pause_participation",
+]);
+
+export function assertComposerToolAllowed(thread: string, toolName: string): void {
+  if (thread === "propstream" && DENIED_PROPSTREAM_PANEL_TOOLS.has(toolName)) {
+    throw new Error(
+      `Tool "propstream.${toolName}" is denied in strategy runtime (stateful Propstream panel tool)`,
+    );
+  }
+}
+
 export type DeploymentRuntimeStatus = {
   runtime: "running" | "starting" | "failed" | "stopped";
   error?: string;
@@ -79,9 +95,12 @@ export function createComposerManager(deps: {
             if (!ro) throw new Error("no bus tool handler configured");
             const dot = call.tool.indexOf(".");
             if (dot <= 0) throw new Error(`tool name "${call.tool}" must be <handle>.<tool>`);
-            const handle = call.connection?.trim() || call.tool.slice(0, dot);
+            const rawPrefix = call.tool.slice(0, dot);
+            const handle = call.connection?.trim() || rawPrefix;
             const toolName = call.tool.slice(dot + 1);
+            assertComposerToolAllowed(rawPrefix, toolName);
             const target = targetOf(d, dep.id, handle);
+            assertComposerToolAllowed(target.thread, toolName);
             return {
               output: await ro.call(
                 `${target.thread}.${toolName}`,

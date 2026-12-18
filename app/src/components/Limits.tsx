@@ -112,7 +112,7 @@ export function LimitsEditor({
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-[12px] font-medium text-[var(--agx-ink-3)]">{title}</h2>
         {!draft && (
-          <button type="button" onClick={begin} className="-mx-1.5 -my-0.5 rounded-[7px] px-1.5 py-0.5 text-[12px] text-[var(--agx-ink-2)] transition-colors hover:bg-black/[0.045] hover:text-[var(--agx-ink)]">
+          <button type="button" onClick={begin} className="-mx-1.5 -my-0.5 inline-flex min-h-[36px] items-center rounded-[7px] px-1.5 py-0.5 text-[12px] text-[var(--agx-ink-2)] transition-colors hover:bg-black/[0.045] hover:text-[var(--agx-ink)] sm:min-h-0">
             {set.length ? "Edit" : "Set limits"}
           </button>
         )}

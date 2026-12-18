@@ -54,6 +54,14 @@
     "packages/composer": {
       "name": "@agentix/composer",
     },
+    "packages/demo-provisioner": {
+      "name": "@agentix/demo-provisioner",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "latest",
+        "typescript": "^6.0.2",
+      },
+    },
     "packages/harness": {
       "name": "@agentix/harness",
       "dependencies": {
@@ -135,6 +143,8 @@
     "@agentix/app": ["@agentix/app@workspace:app"],
 
     "@agentix/composer": ["@agentix/composer@workspace:packages/composer"],
+
+    "@agentix/demo-provisioner": ["@agentix/demo-provisioner@workspace:packages/demo-provisioner"],
 
     "@agentix/harness": ["@agentix/harness@workspace:packages/harness"],
 

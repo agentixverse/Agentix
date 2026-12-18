@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSpotFrame } from "../lib/frame";
-import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
+import { ArrowUp, CalendarDays, ChevronDown, Loader2, Pause, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { RangeCalendar, type DateRange } from "./RangeCalendar";
 import { api } from "../api";
 import type { Deployment, JournalEntry, MissionResult } from "../types";
 import { journalSentence, strategyTitle } from "../lib/plain";
+import { useAgentConversation } from "../lib/useAgentConversation";
 import type { HomeStrategy, ReplayState } from "./BuildHome";
 import { EmptyState, PageTitle, Pill, Segmented, clockTime, timeAgo, useNow } from "./ui";
 
@@ -36,9 +37,7 @@ export function StrategiesBoard(props: {
   sectorId: string;
   loading: boolean;
   replays: Record<string, ReplayState>;
-  asking: string | null;
   onOpen: (c: BoardColumn) => void;
-  onChatMission: (missionId: string, text: string) => Promise<void>;
   onPause: (d: Deployment) => void;
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
@@ -112,7 +111,7 @@ export function StrategiesBoard(props: {
           <div ref={spotRef} className="mt-5" />
           <div className="agx-fade-x agx-board flex gap-8 overflow-x-auto" style={boardBleed(frame, spotRef.current)}>
             {columns.map((c) => (
-              <Column key={c.key} {...props} results={results.filter(m => m.deploymentId === c.runs[0]?.deployment.id)} c={c} now={now} replay={props.replays[c.strategy.name]} asking={props.asking === c.strategy.name} />
+              <Column key={c.key} {...props} results={results.filter(m => m.deploymentId === c.runs[0]?.deployment.id)} c={c} now={now} replay={props.replays[c.strategy.name]} />
             ))}
           </div>
         </>
@@ -141,9 +140,7 @@ function Column({
   results,
   now,
   replay,
-  asking,
   onOpen,
-  onChatMission,
   onPause,
   onResume,
   onStop,
@@ -153,9 +150,7 @@ function Column({
   results: MissionResult[];
   now: number;
   replay: ReplayState | undefined;
-  asking: boolean;
   onOpen: (c: BoardColumn) => void;
-  onChatMission: (missionId: string, text: string) => Promise<void>;
   onPause: (d: Deployment) => void;
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
@@ -163,6 +158,8 @@ function Column({
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [busyMode, setBusyMode] = useState<"steer" | "followUp">("steer");
+  const [sendError, setSendError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -209,6 +206,7 @@ function Column({
   const latestResult = results.find(m => m.state !== "closed") ?? results[0];
   const latestMission = latestResult?.id ?? run?.feed[0]?.missionId;
   const activeMissionId = latestMission;
+  const missionAgent = useAgentConversation("mission", activeMissionId ?? null);
   const traded = results.filter(m => m.hasFills);
   const open = traded.some(m => m.state !== "closed");
   const totals = traded.map(m => m.state === "closed" ? m.realizedUsd : m.unrealizedUsd);
@@ -235,17 +233,19 @@ function Column({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t || !activeMissionId || sending || asking) return;
+    if (!t || !activeMissionId || sending) return;
     setSending(true);
+    setSendError("");
     try {
-      await onChatMission(activeMissionId, t);
+      const mode = missionAgent.busy ? busyMode : "input";
+      await missionAgent.submit(t, mode);
       setText("");
       requestAnimationFrame(() => {
         const el = scrollRef.current;
         if (el) el.scrollTop += left(el);
       });
-    } catch {
-      // The parent shows the error. Keep the question available for retry.
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : "Could not send message.");
     } finally {
       setSending(false);
     }
@@ -389,28 +389,107 @@ function Column({
       )}
 
       {activeMissionId && !range?.from && (
-        <form onSubmit={submit} className="border-t border-[var(--agx-hairline)] p-2.5">
-          <div className="flex items-center gap-1.5 rounded-[12px] bg-white/70 px-2.5 py-1.5">
-            <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={sending}
-              maxLength={1500}
-              placeholder={`Ask about Mission #${activeMissionId}…`}
-              title={`Ask the scout about Mission #${activeMissionId}`}
-              aria-label={`Message Mission #${activeMissionId}`}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!text.trim() || sending || asking}
-              aria-label={`Send message to Mission #${activeMissionId}`}
-              className="agx-pill-dark flex h-7 w-7 items-center justify-center rounded-[8px] disabled:opacity-40"
-            >
-              {sending || asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
-            </button>
-          </div>
-        </form>
+        <div className="border-t border-[var(--agx-hairline)] p-2.5">
+          {(missionAgent.busy || missionAgent.partialText || missionAgent.tools.length > 0) && (
+            <div className="mb-2 space-y-1 rounded-[10px] bg-black/[0.03] px-2.5 py-1.5 text-[12px] text-[var(--agx-ink)]">
+              {missionAgent.tools.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {missionAgent.tools.map((slot) => (
+                    <span
+                      key={slot.callId || slot.taskId}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10.5px] text-[var(--agx-ink-2)]"
+                    >
+                      {(slot.status === "pending" || slot.status === "running") && (
+                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      )}
+                      {slot.toolName.replace(/_/g, " ")}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {missionAgent.partialText ? (
+                <p className="line-clamp-4 whitespace-pre-wrap text-[12px] leading-snug">
+                  {missionAgent.partialText}
+                </p>
+              ) : (
+                missionAgent.busy && (
+                  <p className="flex items-center gap-1.5 text-[11.5px] text-[var(--agx-ink-2)]">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Working…
+                  </p>
+                )
+              )}
+            </div>
+          )}
+          {missionAgent.runFailure && !missionAgent.busy && (
+            <div className="mb-1.5 flex items-center justify-between gap-2 rounded-[8px] bg-red-50/80 px-2 py-1 text-[11px] text-[var(--agx-negative)]">
+              <span className="truncate">
+                {missionAgent.runFailure.detail ?? `Run failed (${missionAgent.runFailure.reason}).`}
+              </span>
+              {missionAgent.runFailure.retryable && (
+                <button
+                  type="button"
+                  onClick={() => void missionAgent.continueRun()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10.5px] font-medium text-[var(--agx-ink)]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" /> Retry
+                </button>
+              )}
+            </div>
+          )}
+          {(sendError || missionAgent.error) && (
+            <p role="alert" className="mb-1.5 px-1 text-[11px] text-[var(--agx-negative)]">
+              {sendError || missionAgent.error}
+            </p>
+          )}
+          <form onSubmit={submit}>
+            <div className="flex items-center gap-1.5 rounded-[12px] bg-white/70 px-2.5 py-1.5">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                disabled={sending}
+                placeholder={
+                  missionAgent.busy
+                    ? busyMode === "steer"
+                      ? "Steer active run…"
+                      : "Queue follow-up…"
+                    : `Ask about Mission #${activeMissionId}…`
+                }
+                title={`Ask the scout about Mission #${activeMissionId}`}
+                aria-label={`Message Mission #${activeMissionId}`}
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--agx-ink)] placeholder:text-[var(--agx-ink-3)] focus-visible:outline-none"
+              />
+              {missionAgent.busy && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setBusyMode(busyMode === "steer" ? "followUp" : "steer")}
+                    className="rounded-full bg-black/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--agx-ink-2)]"
+                    title="Toggle between Steer and Follow-up"
+                  >
+                    {busyMode === "steer" ? "Steer" : "Follow-up"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void missionAgent.abort()}
+                    aria-label="Stop"
+                    title="Stop active run"
+                    className="flex h-7 items-center gap-1 rounded-[8px] border border-[var(--agx-hairline-strong)] bg-white px-1.5 text-[11px] font-medium text-[var(--agx-ink)]"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                  </button>
+                </>
+              )}
+              <button
+                type="submit"
+                disabled={!text.trim() || sending}
+                aria-label={`Send message to Mission #${activeMissionId}`}
+                className="agx-pill-dark flex h-7 w-7 items-center justify-center rounded-[8px] disabled:opacity-40"
+              >
+                {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </section>
   );
@@ -741,7 +820,7 @@ function IconButton({ label, title, icon, onClick, danger }: { label: string; ti
       onClick={onClick}
       aria-label={label}
       title={title ?? label}
-      className={`rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 ${danger ? "hover:text-[var(--agx-negative)]" : "hover:text-[var(--agx-ink)]"}`}
+      className={`inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-[8px] p-2 text-[var(--agx-ink-3)] hover:bg-black/5 sm:min-h-0 sm:min-w-0 ${danger ? "hover:text-[var(--agx-negative)]" : "hover:text-[var(--agx-ink)]"}`}
     >
       {icon}
     </button>
@@ -756,7 +835,7 @@ function MiniButton({ label, icon, onClick, danger, tab }: { label: string; icon
       aria-label={label}
       title={label}
       tabIndex={tab ? 0 : -1}
-      className={`agx-pill flex h-7 w-7 items-center justify-center rounded-[8px] ${danger ? "text-[var(--agx-negative)]" : "text-[var(--agx-ink)]"}`}
+      className={`agx-pill flex h-9 w-9 items-center justify-center rounded-[8px] sm:h-7 sm:w-7 ${danger ? "text-[var(--agx-negative)]" : "text-[var(--agx-ink)]"}`}
     >
       {icon}
     </button>
@@ -792,7 +871,10 @@ function FeedItem({ e }: { e: JournalEntry }) {
       {hm(at)}
     </span>
   );
-  const chat = e.type === "chat" ? (e.detail as { text?: string } | undefined)?.text : undefined;
+  const chat =
+    e.type === "chat" || e.type === "scout.said"
+      ? (e.detail as { text?: string } | undefined)?.text
+      : undefined;
   if (chat) {
     return (
       <li className="rounded-[12px] bg-white/80 px-3 py-2.5">

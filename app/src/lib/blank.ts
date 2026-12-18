@@ -16,6 +16,33 @@ export function blankStrategy(): AgentixStrategyFile {
   };
 }
 
+/**
+ * First-class incomplete draft check matching the host's draft revision contract:
+ * a draft with an empty root line or empty directions is editable in Tree/JSON
+ * without pretending to be deploy-ready or forcing a fabricated summary graph.
+ */
+export function isIncompleteDraft(strategy: AgentixStrategyFile | null | undefined): boolean {
+  if (!strategy || typeof strategy !== "object" || !strategy.tree) return true;
+  if (strategy.tree.kind === "line" && (!Array.isArray(strategy.tree.children) || strategy.tree.children.length === 0)) {
+    return true;
+  }
+  return typeof strategy.directions !== "string" || strategy.directions.trim().length === 0;
+}
+
+export function newOperationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `op-${crypto.randomUUID()}`;
+  }
+  return `op-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function newDraftId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `draft-${crypto.randomUUID()}`;
+  }
+  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /** A name from what someone typed: lower case, words joined by hyphens, as strategy files name themselves. */
 export function slugName(text: string): string {
   return (

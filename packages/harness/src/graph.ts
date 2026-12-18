@@ -102,21 +102,58 @@ export interface NodeEditPatch {
 }
 
 interface WalkedTree {
+  visitSeq: number;
+  firstTriggerWaitOrder?: number;
+  entryCallOrder?: number;
+  firstExitOrder?: number;
   waitNodes: Array<{ id: string; title?: string; expr: string }>;
   ifNodes: Array<{ id: string; title?: string; expr: string }>;
   entryCall?: { id: string; title?: string; input: Record<string, unknown> };
+  entryCallCount: number;
   stopCall?: { id: string; title?: string; input: Record<string, unknown> };
+  stopCallCount: number;
   closeCall?: { id: string; title?: string; input: Record<string, unknown> };
+  closeCallCount: number;
+  unsupportedTradeCount: number;
+  unknownCallCount: number;
+  allNodeCount: number;
+  raceNodeCount: number;
+  nestedRaceCount: number;
+  elseBranchCount: number;
+  nonCleanupIfCount: number;
+  unsupportedWatchCount: number;
   actionBlockIds: string[];
   allCelExpressions: string[];
 }
 
-function walkTree(node: AgentixNode, acc: WalkedTree): void {
+function isTrailStopWatch(children: AgentixNode[]): boolean {
+  if (children.length === 0) return false;
+  return children.every(
+    (child) =>
+      child.kind === "set" ||
+      child.kind === "let" ||
+      (child.kind === "call" && child.tool.endsWith(".amend")),
+  );
+}
+
+function walkTree(
+  node: AgentixNode,
+  acc: WalkedTree,
+  ctx: { insideRace: boolean } = { insideRace: false },
+): void {
   switch (node.kind) {
-    case "wait":
+    case "wait": {
+      const seq = ++acc.visitSeq;
+      if (
+        acc.firstTriggerWaitOrder === undefined &&
+        !(node.if.includes("stop_ord.state") && !node.if.includes("||"))
+      ) {
+        acc.firstTriggerWaitOrder = seq;
+      }
       acc.waitNodes.push({ id: node.id, title: node.title, expr: node.if });
       acc.allCelExpressions.push(node.if);
       break;
+    }
     case "let":
     case "set":
       for (const expr of Object.values(node.values)) {
@@ -133,44 +170,182 @@ function walkTree(node: AgentixNode, acc: WalkedTree): void {
           : undefined;
       if (node.tool.endsWith(".trade") && spot) {
         if (spot.side === "buy" && spot.type !== "close") {
+          const seq = ++acc.visitSeq;
+          acc.entryCallCount += 1;
+          acc.entryCallOrder ??= seq;
           acc.entryCall = { id: node.id, title: node.title, input: node.input };
           acc.actionBlockIds.push(node.id);
         } else if (spot.type === "stop_loss" || spot.type === "oco") {
+          const seq = ++acc.visitSeq;
+          acc.stopCallCount += 1;
+          acc.firstExitOrder ??= seq;
           acc.stopCall = { id: node.id, title: node.title, input: node.input };
           acc.actionBlockIds.push(node.id);
         } else {
+          acc.unsupportedTradeCount += 1;
           acc.actionBlockIds.push(node.id);
         }
+      } else if (node.tool.endsWith(".trade")) {
+        acc.unsupportedTradeCount += 1;
+        acc.actionBlockIds.push(node.id);
       } else if (
         node.tool.endsWith(".close") ||
         node.tool.endsWith(".cancel") ||
         node.tool.endsWith(".amend")
       ) {
         if (node.tool.endsWith(".close")) {
+          const seq = ++acc.visitSeq;
+          acc.firstExitOrder ??= seq;
+          acc.closeCallCount += 1;
           acc.closeCall = { id: node.id, title: node.title, input: node.input };
         }
         acc.actionBlockIds.push(node.id);
+      } else {
+        acc.unknownCallCount += 1;
       }
       break;
     }
     case "if":
       acc.ifNodes.push({ id: node.id, title: node.title, expr: node.if });
       acc.allCelExpressions.push(node.if);
-      for (const child of node.then) walkTree(child, acc);
+      if (!node.if.includes("stop_ord.state")) {
+        acc.nonCleanupIfCount += 1;
+      }
+      if (Array.isArray(node.else) && node.else.length > 0) {
+        acc.elseBranchCount += 1;
+      }
+      for (const child of node.then) walkTree(child, acc, ctx);
       if (node.else) {
-        for (const child of node.else) walkTree(child, acc);
+        for (const child of node.else) walkTree(child, acc, ctx);
       }
       break;
     case "watch":
       if (node.if) acc.allCelExpressions.push(node.if);
-      for (const child of node.children) walkTree(child, acc);
+      if (!ctx.insideRace || !isTrailStopWatch(node.children)) {
+        acc.unsupportedWatchCount += 1;
+      }
+      for (const child of node.children) walkTree(child, acc, ctx);
+      break;
+    case "all":
+      acc.allNodeCount += 1;
+      for (const child of node.children) walkTree(child, acc, ctx);
+      break;
+    case "race":
+      acc.raceNodeCount += 1;
+      if (ctx.insideRace) acc.nestedRaceCount += 1;
+      for (const child of node.children) walkTree(child, acc, { insideRace: true });
       break;
     case "line":
-    case "all":
-    case "race":
-      for (const child of node.children) walkTree(child, acc);
+      for (const child of node.children) walkTree(child, acc, ctx);
       break;
   }
+}
+
+function createWalkedTree(): WalkedTree {
+  return {
+    visitSeq: 0,
+    waitNodes: [],
+    ifNodes: [],
+    entryCallCount: 0,
+    stopCallCount: 0,
+    closeCallCount: 0,
+    unsupportedTradeCount: 0,
+    unknownCallCount: 0,
+    allNodeCount: 0,
+    raceNodeCount: 0,
+    nestedRaceCount: 0,
+    elseBranchCount: 0,
+    nonCleanupIfCount: 0,
+    unsupportedWatchCount: 0,
+    actionBlockIds: [],
+    allCelExpressions: [],
+  };
+}
+
+function hasValidPairInput(strategyJson: AgentixStrategyFile): boolean {
+  const pairRaw = strategyJson.inputs?.pair?.default;
+  return (
+    Array.isArray(pairRaw) &&
+    pairRaw.length >= 2 &&
+    typeof pairRaw[0] === "string" &&
+    pairRaw[0].trim().length > 0 &&
+    typeof pairRaw[1] === "string" &&
+    pairRaw[1].trim().length > 0
+  );
+}
+
+function evaluateLosslessSubset(
+  strategyJson: AgentixStrategyFile,
+  walked: WalkedTree,
+): boolean {
+  if (!strategyJson || typeof strategyJson !== "object" || !strategyJson.tree) {
+    return false;
+  }
+  if (
+    strategyJson.tree.kind !== "line" ||
+    !Array.isArray(strategyJson.tree.children) ||
+    strategyJson.tree.children.length === 0
+  ) {
+    return false;
+  }
+  if (!hasValidPairInput(strategyJson)) {
+    return false;
+  }
+  if (walked.entryCallCount !== 1) return false;
+  if (walked.unsupportedTradeCount > 0) return false;
+  if (walked.unknownCallCount > 0) return false;
+  if (walked.allNodeCount > 0) return false;
+  if (walked.elseBranchCount > 0) return false;
+  if (walked.nonCleanupIfCount > 0) return false;
+  if (walked.unsupportedWatchCount > 0) return false;
+  if (walked.raceNodeCount > 1 || walked.nestedRaceCount > 0) return false;
+
+  const hasTriggerWait = walked.waitNodes.some(
+    (w) => !(w.expr.includes("stop_ord.state") && !w.expr.includes("||")),
+  );
+  if (!hasTriggerWait) return false;
+  if (
+    walked.firstTriggerWaitOrder === undefined ||
+    walked.entryCallOrder === undefined ||
+    walked.firstTriggerWaitOrder >= walked.entryCallOrder
+  ) {
+    return false;
+  }
+  if (
+    walked.firstExitOrder !== undefined &&
+    walked.entryCallOrder >= walked.firstExitOrder
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function collectReferencedInputs(tree: AgentixNode, inputKeys: readonly string[]): Set<string> {
+  const referenced = new Set<string>();
+  const raw = JSON.stringify(tree);
+  for (const key of inputKeys) {
+    if (!key) continue;
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?:\\binputs\\.${escaped}\\b|"[^"]*\\b${escaped}\\b[^"]*")`);
+    if (re.test(raw)) {
+      referenced.add(key);
+    }
+  }
+  return referenced;
+}
+
+/**
+ * Returns true strictly when `strategyJson` belongs to the linear single-entry
+ * spot subset that can be losslessly summarized into the 3-stage Signal -> Trigger -> Action flow.
+ */
+export function isLosslessFlowSubset(strategyJson: AgentixStrategyFile): boolean {
+  if (!strategyJson || typeof strategyJson !== "object" || !strategyJson.tree) {
+    return false;
+  }
+  const walked = createWalkedTree();
+  walkTree(strategyJson.tree, walked);
+  return evaluateLosslessSubset(strategyJson, walked);
 }
 
 function makeField(
@@ -307,15 +482,16 @@ export function assetSymbol(id: string): string {
 export function strategyToVisualGraph(
   strategyJson: AgentixStrategyFile,
   meta?: VisualGraphMeta,
-): VisualGraph {
+): VisualGraph | null {
+  if (!strategyJson || typeof strategyJson !== "object" || !strategyJson.tree) {
+    return null;
+  }
   const inputs = strategyJson.inputs ?? {};
-  const walked: WalkedTree = {
-    waitNodes: [],
-    ifNodes: [],
-    actionBlockIds: [],
-    allCelExpressions: [],
-  };
+  const walked = createWalkedTree();
   walkTree(strategyJson.tree, walked);
+  if (!evaluateLosslessSubset(strategyJson, walked)) {
+    return null;
+  }
 
   // Pair & market metadata
   const pairRaw = inputs.pair?.default;
@@ -338,7 +514,7 @@ export function strategyToVisualGraph(
     strategyJson.rooms?.bars?.room ??
     Object.values(strategyJson.rooms ?? {})[0]?.room ??
     "";
-  const intervalMatch = barsRoom.match(/\.bar\.([0-9]+[mhdw])$/);
+  const intervalMatch = barsRoom.match(/\.bar\.([0-9]+[smhdw])$/);
   const interval = intervalMatch?.[1] ?? "";
 
   const indicators = extractIndicators(walked.allCelExpressions, inputs);
@@ -371,7 +547,7 @@ export function strategyToVisualGraph(
         : "No market stream set",
     badge: orb ? `${orb} · workerd` : undefined,
     position: { x: 0, y: 0 },
-    blockIds: ["root"],
+    blockIds: [strategyJson.tree.id],
     fields: signalFields,
     data: {
       pairLabel,
@@ -466,38 +642,35 @@ export function strategyToVisualGraph(
           ? "Door · Harness Only"
           : "Unprotected";
 
-  const rawQty =
-    typeof inputs.qty?.default === "number"
-      ? inputs.qty.default
-      : typeof inputs.base_qty?.default === "number"
-        ? inputs.base_qty.default
-        : undefined;
-  const orderUsd =
-    typeof inputs.order_usd?.default === "number"
-      ? inputs.order_usd.default
-      : rawQty !== undefined && typeof meta?.latestPrice === "number" && meta.latestPrice > 0
-        ? Math.round(rawQty * meta.latestPrice * 100) / 100
-        : undefined;
-  const stopLossPct =
-    typeof inputs.stop_loss_pct?.default === "number"
-      ? inputs.stop_loss_pct.default
-      : typeof inputs.stop_pct?.default === "number"
-        ? inputs.stop_pct.default <= 1
-          ? Math.round(inputs.stop_pct.default * 10_000) / 100
-          : inputs.stop_pct.default
-        : undefined;
-  const takeProfitPct =
-    typeof inputs.take_profit_pct?.default === "number"
-      ? inputs.take_profit_pct.default
-      : typeof inputs.tp_pct?.default === "number"
-        ? inputs.tp_pct.default <= 1
-          ? Math.round(inputs.tp_pct.default * 10_000) / 100
-          : inputs.tp_pct.default
-        : undefined;
-  const maxHoldMs =
-    typeof inputs.max_hold_ms?.default === "number"
-      ? inputs.max_hold_ms.default
+  const referencedInputs = collectReferencedInputs(strategyJson.tree, Object.keys(inputs));
+  const usedNumber = (key: string): number | undefined =>
+    referencedInputs.has(key) && typeof inputs[key]?.default === "number"
+      ? (inputs[key]!.default as number)
       : undefined;
+
+  const rawQty = usedNumber("qty") ?? usedNumber("base_qty");
+  const orderUsd =
+    usedNumber("order_usd") ??
+    (rawQty !== undefined && typeof meta?.latestPrice === "number" && meta.latestPrice > 0
+      ? Math.round(rawQty * meta.latestPrice * 100) / 100
+      : undefined);
+  const rawStopPct = usedNumber("stop_pct");
+  const stopLossPct =
+    usedNumber("stop_loss_pct") ??
+    (rawStopPct !== undefined
+      ? rawStopPct <= 1
+        ? Math.round(rawStopPct * 10_000) / 100
+        : rawStopPct
+      : undefined);
+  const rawTpPct = usedNumber("tp_pct");
+  const takeProfitPct =
+    usedNumber("take_profit_pct") ??
+    (rawTpPct !== undefined
+      ? rawTpPct <= 1
+        ? Math.round(rawTpPct * 10_000) / 100
+        : rawTpPct
+      : undefined);
+  const maxHoldMs = usedNumber("max_hold_ms");
   const maxHoldHours =
     maxHoldMs !== undefined ? Math.round(maxHoldMs / 3_600_000) : undefined;
 
@@ -516,6 +689,7 @@ export function strategyToVisualGraph(
   ];
   const actionFields: EditableField[] = [];
   for (const key of actionInputKeys) {
+    if (!referencedInputs.has(key)) continue;
     const spec = inputs[key];
     if (!spec) continue;
     const { label, unit } = formatInputLabel(key);
@@ -538,9 +712,9 @@ export function strategyToVisualGraph(
   if (orderUsd !== undefined) actionParts.push(`Buy $${orderUsd}`);
   else if (rawQty !== undefined) actionParts.push(`Buy ${rawQty.toLocaleString("en-US")} ${baseSymbol}`);
   if (stopLossPct !== undefined) actionParts.push(`SL -${stopLossPct}%`);
-  else if (typeof inputs.risk_atr?.default === "number") actionParts.push(`SL ${inputs.risk_atr.default}× ATR`);
+  else if (usedNumber("risk_atr") !== undefined) actionParts.push(`SL ${usedNumber("risk_atr")}× ATR`);
   if (takeProfitPct !== undefined) actionParts.push(`TP +${takeProfitPct}%`);
-  else if (typeof inputs.tp_r?.default === "number") actionParts.push(`TP ${inputs.tp_r.default}R`);
+  else if (usedNumber("tp_r") !== undefined) actionParts.push(`TP ${usedNumber("tp_r")}R`);
 
   const actionNode: VisualGraphNode = {
     id: "node-action",
@@ -610,7 +784,7 @@ export function patchStrategyFromNodeEdit(
   strategyJson: AgentixStrategyFile,
   edit: NodeEditPatch,
   meta?: VisualGraphMeta,
-): { strategy: AgentixStrategyFile; visualGraph: VisualGraph } {
+): { strategy: AgentixStrategyFile; visualGraph: VisualGraph | null } {
   const cloned: AgentixStrategyFile = JSON.parse(JSON.stringify(strategyJson));
   if (!cloned.inputs || !(edit.inputKey in cloned.inputs)) {
     throw new Error(
@@ -646,7 +820,19 @@ export function patchStrategyFromNodeEdit(
   }
 
   inputSpec.default = nextValue;
-  if (cloned.tree.kind === "line" && cloned.tree.children[0]?.id === "entry_signal" && cloned.inputs.order_usd) {
+  const isLegacyBuiltArchetype =
+    isLosslessFlowSubset(cloned) &&
+    cloned.tree.kind === "line" &&
+    cloned.tree.children[0]?.id === "entry_signal" &&
+    Boolean(cloned.inputs.order_usd) &&
+    Boolean(cloned.inputs.stop_loss_pct) &&
+    Boolean(cloned.inputs.take_profit_pct) &&
+    cloned.tree.children.some((c) => c.id === "exit_race" || c.id === "place_stop") &&
+    (Boolean(cloned.inputs.rsi_entry) ||
+      Boolean(cloned.inputs.fast_period) ||
+      Boolean(cloned.inputs.ema_period) ||
+      Boolean(cloned.inputs.dip_lookback));
+  if (isLegacyBuiltArchetype) {
     const spec = extractSpecFromStrategy({ ...cloned, directions: "" });
     if (spec.archetype === "cross" && spec.fastMaPeriod >= spec.slowMaPeriod) throw new Error("The fast period must be shorter than the slow period.");
     if (spec.archetype === "rsi" && spec.rsiEntry >= spec.rsiExit) throw new Error("RSI entry must be lower than RSI exit.");

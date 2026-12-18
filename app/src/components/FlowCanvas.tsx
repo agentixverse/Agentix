@@ -144,7 +144,23 @@ const FlowCard = memo(function FlowCard({ data }: NodeProps<Node<CardData>>) {
   );
 });
 
-const nodeTypes = { card: FlowCard };
+const EmptySummaryNode = memo(function EmptySummaryNode({ data }: NodeProps<Node<{ onOpenTree?: () => void }>>) {
+  return (
+    <div className="agx-tile w-[360px] rounded-[18px] p-5 text-center">
+      <p className="text-[13.5px] font-medium text-[var(--agx-ink)]">Nothing to summarize yet</p>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">
+        Add steps on Full tree — or describe your rules in Agent — and a plain-English summary will build from what you actually wrote.
+      </p>
+      {data.onOpenTree && (
+        <button type="button" onClick={data.onOpenTree} className="nodrag agx-pill-dark mt-4 h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium">
+          Open Full tree
+        </button>
+      )}
+    </div>
+  );
+});
+
+const nodeTypes = { card: FlowCard, empty: EmptySummaryNode };
 
 interface FlowCanvasProps {
   strategy: AgentixStrategyFile;
@@ -369,30 +385,27 @@ export function FlowCanvas({ strategy, graph, backtest, days, busy, failed, onPa
     return { nodes: nodesOut, edges: edgesOut, omitted: Math.max(0, totalSteps - shownStepCount) };
   }, [strategy, graph, backtest, days, busy, failed, onPatch, totalSteps]);
 
-  if (totalSteps === 0 || nodes.length === 0) {
-    return (
-      <div className="flex h-full w-full items-center justify-center px-6">
-        <div className="agx-tile max-w-[380px] rounded-[18px] p-5 text-center">
-          <p className="text-[13.5px] font-medium text-[var(--agx-ink)]">Nothing to summarize yet</p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--agx-ink-3)]">
-            Add steps on Full tree — or describe your rules in Agent — and a plain-English summary will build from what you actually wrote.
-          </p>
-          {onOpenTree && (
-            <button type="button" onClick={onOpenTree} className="agx-pill-dark mt-4 h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium">
-              Open Full tree
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const isEmpty = totalSteps === 0 || nodes.length === 0;
+  const displayNodes: Node[] = useMemo(
+    () =>
+      isEmpty
+        ? [{ id: "@empty", type: "empty", position: { x: 0, y: 0 }, data: { onOpenTree }, draggable: false, selectable: false }]
+        : nodes,
+    [isEmpty, nodes, onOpenTree],
+  );
+  const displayEdges: Edge[] = isEmpty ? [] : edges;
+
+  useEffect(() => {
+    if (!inited || view.touched.current) return;
+    window.dispatchEvent(new Event("agx-refit"));
+  }, [isEmpty, inited, view.touched]);
 
   return (
     <div ref={boxRef} className={`relative h-full w-full transition-opacity duration-200 ${placed ? "opacity-100" : "opacity-0"}`}>
       <ReactFlow
         style={{ background: "transparent" }}
-        nodes={nodes}
-        edges={edges}
+        nodes={displayNodes}
+        edges={displayEdges}
         nodeTypes={nodeTypes}
         fitView={!frame}
         onInit={() => setInited(true)}
@@ -413,7 +426,7 @@ export function FlowCanvas({ strategy, graph, backtest, days, busy, failed, onPa
         <Controls showInteractive={false} position="bottom-left" style={controlsStyle(frame)} onZoomIn={view.onZoom} onZoomOut={view.onZoom} onFitView={view.onFit} />
         <AutoFit box={boxRef} frame={frame} inited={inited} onPlaced={placeOnce} gap={48} touched={view.touched} />
       </ReactFlow>
-      {omitted > 0 && onOpenTree && (
+      {!isEmpty && omitted > 0 && onOpenTree && (
         <button
           type="button"
           onClick={onOpenTree}

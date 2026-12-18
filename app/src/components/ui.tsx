@@ -42,13 +42,14 @@ export function Segmented<T extends string | number>({
   labels?: Record<string, string>;
 }) {
   return (
-    <div className="agx-segmented inline-flex h-9 items-center gap-0.5 rounded-[10px] p-1">
+    <div className="agx-segmented inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-[10px] p-1">
       {options.map((o) => (
         <button
           key={String(o)}
           type="button"
+          aria-pressed={value === o}
           onClick={() => onChange(o)}
-          className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors duration-150 ${
+          className={`min-h-[34px] whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium tabular-nums transition-colors duration-150 sm:h-7 sm:min-h-0 ${
             value === o ? "bg-[var(--agx-ink)] text-white shadow-[0_1px_2px_rgba(25,23,24,0.16)]" : "text-[var(--agx-ink-2)] hover:bg-black/[0.04] hover:text-[var(--agx-ink)]"
           }`}
         >
@@ -106,7 +107,7 @@ export function Pill({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`${dark ? "agx-pill-dark font-medium" : "agx-pill"} inline-flex h-[34px] items-center gap-1.5 rounded-[9px] px-3.5 text-[12.5px]`}
+      className={`${dark ? "agx-pill-dark font-medium" : "agx-pill"} inline-flex min-h-[40px] items-center gap-1.5 rounded-[9px] px-3.5 text-[12.5px] sm:h-[34px] sm:min-h-0`}
       style={!dark ? { color: danger ? "var(--agx-negative)" : "var(--agx-ink)" } : undefined}
     >
       {children}

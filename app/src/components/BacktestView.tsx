@@ -30,7 +30,7 @@ export function BacktestView(props: {
   const step = bars.length > 1 ? bars[bars.length - 1]!.at - bars[bars.length - 2]!.at : 0;
   const newer = step > 0 ? Math.max(0, Math.floor((now - (bars[bars.length - 1]!.at + step)) / step)) : 0;
   return (
-    <div className="absolute inset-0 flex flex-col pt-[52px]">
+    <div className="absolute inset-0 flex flex-col pt-[56px]">
       <div className="absolute right-0 top-0 flex items-center gap-2">
         {(() => {
           const replayNote =

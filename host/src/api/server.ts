@@ -1,9 +1,30 @@
+import { timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { Refusal, Refused } from "@agentix/kernel";
 import { KillRefused } from "@agentix/tradespace";
-import type { AgentixStrategyFile, TradeExplainContext, TradeFill } from "@agentix/harness";
+import {
+  ConversationBusyError,
+  NothingToAnswerError,
+  SubmissionConflictError,
+  type AgentixStrategyFile,
+  type RunKind,
+  type SubmissionMode,
+  type TradeExplainContext,
+  type TradeFill,
+} from "@agentix/harness";
+import { ScopeMismatchError } from "../agent-harness-store";
 import type { AgentixHost } from "../composition";
+
+function authorized(req: Request, expectedToken: string): boolean {
+  const header = req.headers.get("authorization") ?? "";
+  if (!header.startsWith("Bearer ")) return false;
+  const provided = header.slice("Bearer ".length).trim();
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expectedToken, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -25,6 +46,15 @@ function errorResponse(err: unknown): Response {
   if (err instanceof KillRefused) {
     return json({ error: err.message }, 409);
   }
+  if (err instanceof ScopeMismatchError) {
+    return json({ error: err.message }, 403);
+  }
+  if (err instanceof ConversationBusyError || err instanceof SubmissionConflictError) {
+    return json({ error: err.message }, 409);
+  }
+  if (err instanceof NothingToAnswerError) {
+    return json({ error: err.message }, 400);
+  }
   const msg = err instanceof Error ? err.message : String(err);
   return json({ error: msg || "request failed" }, 400);
 }
@@ -40,8 +70,9 @@ export function serveHost(opts: {
   hostname: string;
   port: number;
   appDistDir: string;
+  apiToken?: string;
 }) {
-  const { host, hostname, port, appDistDir } = opts;
+  const { host, hostname, port, appDistDir, apiToken } = opts;
   const hasAppDist = existsSync(join(appDistDir, "index.html"));
 
   const server = Bun.serve({
@@ -59,7 +90,7 @@ export function serveHost(opts: {
           status: 204,
           headers: {
             "access-control-allow-origin": "*",
-            "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+            "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
             "access-control-allow-headers": "content-type,authorization",
           },
         });
@@ -68,6 +99,14 @@ export function serveHost(opts: {
       try {
         if (method === "GET" && (path === "/health" || path === "/api/health")) {
           return json({ ok: host.status().state === "open", ...host.status() });
+        }
+
+        if (apiToken && !authorized(req, apiToken)) {
+          return json({ error: "a valid token is required" }, 401);
+        }
+
+        if (method === "GET" && path === "/api/lifecycle/readiness") {
+          return json(host.lifecycleReadiness());
         }
 
         if (method === "GET" && path === "/api/bootstrap") {
@@ -170,20 +209,7 @@ export function serveHost(opts: {
           });
         }
 
-        // Studio authoring, inline patching, full backtest, and trade explanation
-        if (method === "POST" && path === "/api/studio/author") {
-          const body = await readJson<{
-            prompt: string;
-            previousStrategy?: AgentixStrategyFile;
-            days?: number;
-            poolQuery?: string;
-          }>(req);
-          if (!body.prompt || typeof body.prompt !== "string" || !body.prompt.trim()) {
-            throw new Refusal(400, "Describe your Solana trading idea first.");
-          }
-          return json(await host.authorStudioStrategy(body));
-        }
-
+        // Studio check, inline patching, drafts, durable agent conversations, backtest, and trade explanation
         if (method === "POST" && path === "/api/studio/check") {
           return json(host.checkStudioStrategy(await readJson<{ strategy: AgentixStrategyFile }>(req)));
         }
@@ -196,6 +222,75 @@ export function serveHost(opts: {
             meta?: { latestPrice?: number; priceChangePct?: number };
           }>(req);
           return json(host.patchStudioStrategy(body));
+        }
+
+        // Unified versioned studio draft revisions & grouped Undo
+        const draftMatch = /^\/api\/studio\/drafts\/([^/]+)\/(state|commit|undo)$/.exec(path);
+        if (draftMatch) {
+          const draftId = decodeURIComponent(draftMatch[1]!);
+          const action = draftMatch[2]!;
+          if (method === "GET" && action === "state") {
+            return json(host.getStudioDraftState(draftId));
+          }
+          if (method === "POST" && action === "commit") {
+            const body = await readJson<{
+              expectedHead: string | null;
+              operationId: string;
+              sourceGroup?: string | null;
+              strategy: AgentixStrategyFile;
+            }>(req);
+            const res = host.commitStudioDraft(draftId, body);
+            return json(res.body, res.status);
+          }
+          if (method === "POST" && action === "undo") {
+            const body = await readJson<{
+              expectedHead: string;
+              operationId: string;
+            }>(req);
+            const res = host.undoStudioDraft(draftId, body);
+            return json(res.body, res.status);
+          }
+        }
+
+        // Scoped agent user preferences
+        if (path === "/api/agent/preferences") {
+          if (method === "GET") {
+            return json(host.getAgentPreferences());
+          }
+          if (method === "PUT") {
+            const body = await readJson<{ autoBacktestOnEdit?: unknown; notes?: unknown }>(req);
+            return json(host.putAgentPreferences(body));
+          }
+        }
+
+        // Durable agent conversation endpoints (studio, mission, sector)
+        const agentConvActionMatch = /^\/api\/agent\/conversations\/([^/]+)\/([^/]+)\/(submit|abort)$/.exec(path);
+        if (method === "POST" && agentConvActionMatch) {
+          const role = decodeURIComponent(agentConvActionMatch[1]!);
+          const targetId = decodeURIComponent(agentConvActionMatch[2]!);
+          const action = agentConvActionMatch[3]!;
+          if (action === "submit") {
+            const body = await readJson<{
+              requestId?: string;
+              mode?: SubmissionMode;
+              text?: string;
+              metadata?: Record<string, unknown>;
+              onAbort?: "withdraw" | "keep";
+              runKind?: RunKind;
+            }>(req);
+            return json(host.submitAgentConversation(role, targetId, body));
+          }
+          if (action === "abort") {
+            const body = await readJson<{ runId?: string }>(req);
+            return json(await host.abortAgentConversation(role, targetId, body.runId));
+          }
+        }
+
+        const agentConvGetMatch = /^\/api\/agent\/conversations\/([^/]+)\/([^/]+)$/.exec(path);
+        if (method === "GET" && agentConvGetMatch) {
+          const role = decodeURIComponent(agentConvGetMatch[1]!);
+          const targetId = decodeURIComponent(agentConvGetMatch[2]!);
+          return json(host.getAgentConversation(role, targetId));
         }
 
         if (method === "POST" && path === "/api/studio/backtest") {
@@ -265,6 +360,14 @@ export function serveHost(opts: {
           return json(await host.createFreshPaperOrb(body), 201);
         }
 
+        const orbPatchMatch = /^\/api\/orbs\/([^/]+)$/.exec(path);
+        if (method === "PATCH" && orbPatchMatch) {
+          const orbId = Number(decodeURIComponent(orbPatchMatch[1]!));
+          if (!Number.isInteger(orbId)) throw new Refusal(400, "invalid orb id");
+          const body = await readJson<{ name?: string }>(req);
+          return json(host.renameOrb(orbId, body.name));
+        }
+
         const orbReconcileMatch = /^\/api\/orbs\/([^/]+)\/reconcile$/.exec(path);
         if (method === "POST" && orbReconcileMatch) {
           const orbId = Number(decodeURIComponent(orbReconcileMatch[1]!));
@@ -316,10 +419,6 @@ export function serveHost(opts: {
           return json(await host.strategyRuns(Number(runsMatch[1])));
         }
 
-        if (method === "POST" && path === "/api/assistant/ask") {
-          return json(await host.askAssistant(await readJson<Parameters<typeof host.askAssistant>[0]>(req)));
-        }
-
         if (method === "GET" && path === "/api/missions/results") return json(await host.boardResults());
 
         const missionMatch = /^\/api\/missions\/(\d+)$/.exec(path);
@@ -329,8 +428,8 @@ export function serveHost(opts: {
 
         const missionChatMatch = /^\/api\/missions\/(\d+)\/chat$/.exec(path);
         if (method === "POST" && missionChatMatch) {
-          const body = await readJson<{ text?: string }>(req);
-          return json(await host.chatMission(Number(missionChatMatch[1]), body.text ?? ""));
+          const body = await readJson<{ text?: string; requestId?: string }>(req);
+          return json(await host.chatMission(Number(missionChatMatch[1]), body.text ?? "", body.requestId));
         }
 
         const orbMissionsMatch = /^\/api\/orbs\/([^/]+)\/missions$/.exec(path);

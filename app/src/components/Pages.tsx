@@ -83,7 +83,7 @@ function ThreadRow({ t, first, onInstall }: { t: ThreadStatus; first: boolean; o
                 type="button"
                 onClick={() => setOpen((v) => !v)}
                 aria-expanded={open}
-                className="-mx-1.5 -my-0.5 rounded-[7px] px-1.5 py-0.5 tabular-nums text-[var(--agx-ink)] transition-colors hover:bg-black/[0.045]"
+                className="-mx-1.5 -my-0.5 inline-flex min-h-[36px] items-center rounded-[7px] px-1.5 py-0.5 tabular-nums text-[var(--agx-ink)] transition-colors hover:bg-black/[0.045] sm:min-h-0"
               >
                 {tools.length} {tools.length === 1 ? "tool" : "tools"} <span className="text-[var(--agx-ink-3)]">· {open ? "hide" : "show"}</span>
               </button>

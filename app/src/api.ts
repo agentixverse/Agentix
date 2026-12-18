@@ -1,7 +1,11 @@
 import type {
+  AgentAbortResponse,
+  AgentConversationResponse,
   AgentixStrategyFile,
-  AuthorResponse,
-  AssistantSelection,
+  AgentPreferences,
+  AgentRole,
+  AgentSubmitResponse,
+  MissionChatResponse,
   MissionDetailData,
   MissionResult,
   BacktestFill,
@@ -9,6 +13,9 @@ import type {
   BootstrapResponse,
   CheckStrategyResult,
   Deployment,
+  DraftCommitResponse,
+  DraftConflictPayload,
+  DraftStateResponse,
   JournalEntry,
   KillSwitch,
   PaperOrb,
@@ -16,9 +23,21 @@ import type {
   SavedStrategyRecord,
   SectorSummary,
   StrategyTemplate,
+  SubmissionMode,
   TradeExplanation,
   VisualGraph,
 } from "./types";
+
+export class DraftConflictError extends Error {
+  readonly status = 409;
+  readonly conflict: DraftConflictPayload;
+
+  constructor(conflict: DraftConflictPayload) {
+    super(conflict.error || "Draft was updated elsewhere.");
+    this.name = "DraftConflictError";
+    this.conflict = conflict;
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -90,21 +109,110 @@ export const api = {
     });
   },
 
-  author(body: {
-    prompt: string;
-    previousStrategy?: AgentixStrategyFile;
-    days?: number;
-    poolQuery?: string;
-  }): Promise<AuthorResponse> {
-    return request<AuthorResponse>("/api/studio/author", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+  /** The host's own check of a strategy file as written, plus its summary graph (null when outside lossless subset). */
+  checkStrategy(strategy: AgentixStrategyFile): Promise<{ check: CheckStrategyResult; incomplete?: boolean; visualGraph: VisualGraph | null }> {
+    return request("/api/studio/check", { method: "POST", body: JSON.stringify({ strategy }) });
   },
 
-  /** The host's own check of a strategy file as written, plus its summary graph (absent while too unfinished). */
-  checkStrategy(strategy: AgentixStrategyFile): Promise<{ check: CheckStrategyResult; visualGraph?: VisualGraph }> {
-    return request("/api/studio/check", { method: "POST", body: JSON.stringify({ strategy }) });
+  getAgentConversation(role: AgentRole, targetId: string): Promise<AgentConversationResponse> {
+    return request<AgentConversationResponse>(
+      `/api/agent/conversations/${encodeURIComponent(role)}/${encodeURIComponent(targetId)}`,
+    );
+  },
+
+  submitAgentConversation(
+    role: AgentRole,
+    targetId: string,
+    body: {
+      requestId: string;
+      mode?: SubmissionMode;
+      text?: string;
+      metadata?: Record<string, unknown>;
+      onAbort?: "withdraw" | "keep";
+      runKind?: "chat" | "draft" | "strategy_ask";
+    },
+  ): Promise<AgentSubmitResponse> {
+    return request<AgentSubmitResponse>(
+      `/api/agent/conversations/${encodeURIComponent(role)}/${encodeURIComponent(targetId)}/submit`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+  },
+
+  abortAgentConversation(
+    role: AgentRole,
+    targetId: string,
+    runId?: string,
+  ): Promise<AgentAbortResponse> {
+    return request<AgentAbortResponse>(
+      `/api/agent/conversations/${encodeURIComponent(role)}/${encodeURIComponent(targetId)}/abort`,
+      {
+        method: "POST",
+        body: JSON.stringify(runId ? { runId } : {}),
+      },
+    );
+  },
+
+  getDraftState(draftId: string): Promise<DraftStateResponse> {
+    return request<DraftStateResponse>(`/api/studio/drafts/${encodeURIComponent(draftId)}/state`);
+  },
+
+  async commitDraft(
+    draftId: string,
+    body: {
+      expectedHead: string | null;
+      operationId: string;
+      sourceGroup?: string | null;
+      strategy: AgentixStrategyFile;
+    },
+  ): Promise<DraftCommitResponse> {
+    const res = await fetch(`/api/studio/drafts/${encodeURIComponent(draftId)}/commit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 409) {
+      const payload = (await res.json()) as DraftConflictPayload;
+      throw new DraftConflictError(payload);
+    }
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new Error(errBody.error ?? errBody.message ?? `Draft commit failed (${res.status})`);
+    }
+    return (await res.json()) as DraftCommitResponse;
+  },
+
+  async undoDraft(
+    draftId: string,
+    body: { expectedHead: string; operationId: string },
+  ): Promise<DraftCommitResponse> {
+    const res = await fetch(`/api/studio/drafts/${encodeURIComponent(draftId)}/undo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 409) {
+      const payload = (await res.json()) as DraftConflictPayload;
+      throw new DraftConflictError(payload);
+    }
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new Error(errBody.error ?? errBody.message ?? `Draft undo failed (${res.status})`);
+    }
+    return (await res.json()) as DraftCommitResponse;
+  },
+
+  getAgentPreferences(): Promise<AgentPreferences> {
+    return request<AgentPreferences>("/api/agent/preferences");
+  },
+
+  putAgentPreferences(body: { autoBacktestOnEdit?: boolean; notes?: string | string[] }): Promise<AgentPreferences> {
+    return request<AgentPreferences>("/api/agent/preferences", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   },
 
   patch(body: {
@@ -263,7 +371,7 @@ export const api = {
 
   strategyVersions(strategyId: number): Promise<{
     strategy: SavedStrategyRecord;
-    versions: { versionId: number; versionNumber: number; hash: string; createdAt: number; strategy: AgentixStrategyFile; visualGraph: VisualGraph }[];
+    versions: { versionId: number; versionNumber: number; hash: string; createdAt: number; strategy: AgentixStrategyFile; visualGraph: VisualGraph | null }[];
   }> {
     return request(`/api/strategies/${strategyId}`);
   },
@@ -276,14 +384,10 @@ export const api = {
     return request(`/api/missions/${encodeURIComponent(id)}`);
   },
 
-  ask(body: AssistantSelection & { prompt: string; history: { role: "user" | "assistant"; content: string }[] }): Promise<{ text: string; assistant: boolean }> {
-    return request("/api/assistant/ask", { method: "POST", body: JSON.stringify(body) });
-  },
-
-  chatMission(missionId: string | number, text: string): Promise<{ ok: boolean; entry: JournalEntry; reply: JournalEntry; assistant: boolean }> {
-    return request(`/api/missions/${encodeURIComponent(String(missionId))}/chat`, {
+  chatMission(missionId: string | number, text: string, requestId?: string): Promise<MissionChatResponse> {
+    return request<MissionChatResponse>(`/api/missions/${encodeURIComponent(String(missionId))}/chat`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(requestId ? { text, requestId } : { text }),
     });
   },
 
@@ -297,6 +401,10 @@ export const api = {
 
   setOrbPolicy(orbId: string, policy: Record<string, unknown>): Promise<{ orb: PaperOrb }> {
     return request<{ orb: PaperOrb }>(`/api/orbs/${encodeURIComponent(orbId)}/policy`, { method: "PUT", body: JSON.stringify(policy) });
+  },
+
+  renameOrb(orbId: string, name: string): Promise<{ orb: PaperOrb }> {
+    return request<{ orb: PaperOrb }>(`/api/orbs/${encodeURIComponent(orbId)}`, { method: "PATCH", body: JSON.stringify({ name }) });
   },
 
   liftKill(id: string): Promise<{ lifted: boolean }> {

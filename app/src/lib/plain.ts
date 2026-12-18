@@ -119,8 +119,9 @@ export function journalSentence(entry: JournalEntry): string {
     if (d.to === "listening") return `${what} is watching prices`;
     return `${what}: ${spaced(String(d.from ?? "?"))} → ${spaced(d.to)}`;
   }
-  if (entry.type === "chat" && entry.by === "Offline summary" && typeof d.text === "string") return d.text;
-  if (entry.type === "chat" && typeof d.text === "string") return `${entry.isDirections ? "Strategy instructions" : entry.by_kind === "user" ? "You" : entry.by ?? "Agent"}: ${d.text}`;
+  if ((entry.type === "chat" || entry.type === "scout.said") && typeof d.text === "string") {
+    return `${entry.isDirections ? "Strategy instructions" : entry.type === "chat" && entry.by_kind === "user" ? "You" : entry.by ?? "Scout"}: ${d.text}`;
+  }
   if (entry.type === "reconcile.baseline") return "Orb balances checked";
   if (entry.summary) return entry.summary;
   const words = entry.type.replace(/[._]/g, " ");

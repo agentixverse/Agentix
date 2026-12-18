@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   Amounts,
@@ -20,23 +21,24 @@ import {
   type Rooms,
 } from "@agentix/kernel";
 import {
-  analyzeStrategyPrompt,
-  answerQuestion,
-  authorStrategy,
   buildAgentixStrategy,
-  explainTrade,
-  extractSpecFromStrategy,
+  inspectStrategyForDeniedTools,
   parsePromptToSpec,
   patchStrategyFromNodeEdit,
   strategyToVisualGraph,
   type AgentixStrategyFile,
+  type AgentRole,
+  type ConversationScope,
+  type DraftRevision,
+  type HarnessEvent,
   type ModelConfig as HarnessModelConfig,
-  type ResolvedPoolHint,
-  type StrategySpec,
+  type RunKind,
+  type SubmissionMode,
   type TradeExplainContext,
   type TradeFill,
   type VisualGraph,
 } from "@agentix/harness";
+import { assetsSubject } from "@agentix/modes";
 import {
   autoInstallBundledThreads,
   createBus,
@@ -72,6 +74,8 @@ import {
   append,
   approveDeployment,
   balancesOf,
+  buildArbitrarySweepCandidates,
+  buildReplayReportKey,
   composerCheck,
   connectOrb,
   createComposerManager,
@@ -91,6 +95,7 @@ import {
   followJournal,
   getMission,
   getOrb,
+  hashReplayBars,
   installedSurface,
   installSectorThread,
   isEntry,
@@ -104,6 +109,7 @@ import {
   missionsOfSector,
   missionFigures,
   missionHeartbeat,
+  preflightStrategyReplay,
   queryJournal,
   onAppended,
   pauseDeployment,
@@ -125,6 +131,8 @@ import {
   tradeOf,
   tradesOf,
   undeployDeployment,
+  unsuppliedConnectionsFromRooms,
+  updateOrb,
   type Bar,
   type Batch,
   type ComposerAnswer,
@@ -134,10 +142,17 @@ import {
   type ReplayReport,
   type SandboxPort,
   type SandboxScope,
+  type SweepOverride,
   type ToolsPort,
   type Trading,
 } from "@agentix/tradespace";
-import { Question, strategyContext, type QuestionInput } from "./assistant";
+import {
+  assertAgentRole,
+  createAgentHarnessService,
+  type AgentHarnessService,
+  type ModelOverride,
+} from "./agent-harness-service";
+import { SqliteHarnessStore } from "./agent-harness-store";
 import type { Config } from "./infrastructure/config";
 import { assertChecksMatch, migrate, openDatabase } from "./infrastructure/database/connection";
 import { acquireLock } from "./infrastructure/lock";
@@ -145,8 +160,9 @@ import { loadToken } from "./infrastructure/token";
 import { serveReleasePanel } from "./threads-ui";
 
 export type SseEvent = {
-  type: "journal" | "orb" | "deployment" | "kill" | "ping" | "sector";
+  type: "journal" | "orb" | "deployment" | "kill" | "ping" | "sector" | "draft.updated" | "agent.event" | "preferences.updated";
   sectorId?: string;
+  event?: HarnessEvent;
   data: unknown;
 };
 
@@ -293,47 +309,18 @@ function parseStrategyPairAndInterval(strategy: AgentixStrategyFile): {
   };
 }
 
-function extractQueryFromPrompt(prompt: string): string | null {
-  // Direct Solana base58 pool/mint address (32–44 chars)
-  const addrMatch = /\b([1-9A-HJ-NP-Za-km-z]{32,44})\b/.exec(prompt);
-  if (addrMatch) return addrMatch[1]!;
-
-  // Explicit pair like BONK/USDC or SOL / USDC
-  const pairMatch = /\b(\$?[A-Za-z][A-Za-z0-9._-]{1,10})\s*\/\s*\$?(?:USDC|USDT|SOL|USD)\b/i.exec(prompt);
-  if (pairMatch) return pairMatch[1]!.replace(/^\$/, "").toUpperCase();
-
-  // Known tickers or $-prefixed token symbols
-  const dollarMatch = /\$([A-Za-z][A-Za-z0-9._-]{1,10})\b/.exec(prompt);
-  if (dollarMatch) return dollarMatch[1]!.toUpperCase();
-
-  const known = ["BONK", "WIF", "SOL", "JUP", "RAY", "POPCAT", "JTO", "PYTH", "ORCA", "PENGU", "FARTCOIN", "BOME", "MEW", "TRUMP", "RENDER", "HNT", "MNDE"];
-  const upper = prompt.toUpperCase();
-  for (const sym of known) {
-    if (new RegExp(`\\b${sym}\\b`).test(upper)) return sym;
-  }
-  return null;
-}
-
-function buildSweepCandidates(spec: StrategySpec): { paramKey: string; values: number[] } {
-  switch (spec.archetype) {
-    case "rsi":
-      return { paramKey: "rsi_period", values: [7, 10, 14, 21, 28] };
-    case "ema_pullback":
-      return { paramKey: "ema_period", values: [20, 34, 50, 75, 100] };
-    case "cross": {
-      const slow = spec.slowMaPeriod;
-      const raw = [5, 9, 12, 18, 24].filter((v) => v < slow);
-      return { paramKey: "fast_period", values: raw.length >= 2 ? raw : [Math.max(2, Math.floor(slow / 4)), Math.max(3, Math.floor(slow / 2))] };
-    }
-    case "dip":
-      return { paramKey: "dip_pct", values: [3, 5, 8, 10, 15] };
-  }
-}
-
-export function createHost(config: Config, deps: { log?: (event: string, detail?: Record<string, unknown>) => void } = {}) {
+export function createHost(
+  config: Config,
+  deps: {
+    log?: (event: string, detail?: Record<string, unknown>) => void;
+    modelOverride?: ModelOverride;
+  } = {},
+) {
   const log = deps.log ?? defaultLog;
   let state: HostState = "down";
   let db: Database | null = null;
+  let harnessStore: SqliteHarnessStore | null = null;
+  let agentHarness: AgentHarnessService | null = null;
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
   let sectorId = 1;
@@ -389,12 +376,13 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return composerTicking;
   }
   const harnessModelConfig: HarnessModelConfig | null =
-    config.model && config.model.apiKey
+    config.model && (config.model.apiKey || config.model.url)
       ? {
           providerName: config.model.id.split("/")[0] || "openai",
           modelId: config.model.id.split("/").slice(1).join("/") || config.model.id,
           baseURL: config.model.url || "https://api.openai.com/v1",
-          apiKey: config.model.apiKey,
+          apiKey: config.model.apiKey ?? "",
+          ...(config.model.reasoningEffort ? { reasoningEffort: config.model.reasoningEffort } : {}),
         }
       : null;
 
@@ -436,6 +424,16 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
   function requireDb(): Database {
     if (!db) throw new Refusal(503, "Agentix host database is not ready");
     return db;
+  }
+
+  function requireHarnessStore(): SqliteHarnessStore {
+    if (!harnessStore) throw new Refusal(503, "Agentix harness store is not ready");
+    return harnessStore;
+  }
+
+  function requireAgentHarness(): AgentHarnessService {
+    if (!agentHarness) throw new Refusal(503, "Agentix durable agent harness is not ready");
+    return agentHarness;
   }
 
   function requireSandboxes(): Sandboxes {
@@ -944,7 +942,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       valuesHash: dep.values_hash,
       createdAt: dep.created_at,
       strategy: rawFile,
-      visualGraph: rawFile ? strategyToVisualGraph(rawFile) : undefined,
+      visualGraph: rawFile ? strategyToVisualGraph(rawFile) : null,
       versionId: dep.version_id,
       strategyId: templateOfVersion(d, dep.version_id) ?? undefined,
       fillsCount,
@@ -1051,6 +1049,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { kind: "public" as const, release_hash: rel.hash, thread: rel.name };
   }
 
+  function installedManifestsForSecurity(d: Database) {
+    return sandboxInstalledReleases(d).map((r) => r.manifest);
+  }
+
+  function assertStrategySecurityAllowed(d: Database, strategy: AgentixStrategyFile): void {
+    const security = inspectStrategyForDeniedTools(strategy, installedManifestsForSecurity(d));
+    if (!security.ok) {
+      throw new Refusal(400, security.violations[0]?.reason ?? "Strategy references a denied tool.");
+    }
+  }
+
   function checkStrategyFile(d: Database, strategy: AgentixStrategyFile) {
     const { surface } = installedSurface(d);
     const raw = composerCheck(JSON.stringify(strategy), surface) as {
@@ -1059,14 +1068,26 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       warnings?: { block?: string | null; pointer?: string; code?: string; severity?: string; reason?: string }[];
       protection?: unknown[];
     };
+    const security = inspectStrategyForDeniedTools(strategy, installedManifestsForSecurity(d));
+    const refusals = (raw.refusals ?? []).map((r) => ({
+      block: r.block ?? null,
+      pointer: r.pointer ?? "",
+      code: r.code ?? "refused",
+      reason: r.reason ?? "strategy check refused",
+    }));
+    if (!security.ok) {
+      for (const v of security.violations) {
+        refusals.push({
+          block: null,
+          pointer: v.location,
+          code: "denied_tool",
+          reason: v.reason,
+        });
+      }
+    }
     return {
-      passed: raw.passed === true,
-      refusals: (raw.refusals ?? []).map((r) => ({
-        block: r.block ?? null,
-        pointer: r.pointer ?? "",
-        code: r.code ?? "refused",
-        reason: r.reason ?? "strategy check refused",
-      })),
+      passed: raw.passed === true && security.ok,
+      refusals,
       warnings: (raw.warnings ?? []).map((w) => ({
         block: w.block ?? null,
         pointer: w.pointer,
@@ -1186,6 +1207,9 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     const to = bars.length > 0 ? bars[bars.length - 1]![0] + ivMs : Date.now();
     const { surface } = installedSurface(d);
     const startUnits = scaled(decimalText(capitalUsdc), instrument.quote_decimals);
+    const fileText = JSON.stringify(strategy);
+    const suppliedBarRoom = `market.${threadName}.${assetsSubject(assets)}.bar.${interval}`;
+    const unsupplied = unsuppliedConnectionsFromRooms(fileText, new Set([suppliedBarRoom]), assets);
 
     return {
       assets,
@@ -1230,11 +1254,12 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         delay_ms: "studio",
         volume_share_bps: "studio",
       },
-      file: JSON.stringify(strategy),
+      file: fileText,
       surface,
       interval,
       from,
       to,
+      unsupplied,
       missions: [],
       toolAnswered: {},
       scoutAnswered: {},
@@ -1296,6 +1321,21 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     db = d;
     const ran = migrate(d);
     assertChecksMatch(d);
+    harnessStore = new SqliteHarnessStore(d);
+    agentHarness = createAgentHarnessService({
+      db: d,
+      store: harnessStore,
+      modelConfig: harnessModelConfig,
+      ...(deps.modelOverride !== undefined ? { modelOverride: deps.modelOverride } : {}),
+      emitSse: (ev) => emitSse(ev),
+      resolvePoolViaWorkerd,
+      checkStrategyFile,
+      getStudioDraftState,
+      commitStudioDraft,
+      runStudioBacktest,
+      runStudioSweep,
+      formatJournalEntry,
+    });
     log("schema", { ran });
 
     // Close unfinished previous boots cleanly
@@ -1474,6 +1514,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     }
 
     await tr.recover();
+    await agentHarness.bootRecover();
     tr.startSweep(5_000);
     const clock = startClockRooms({ rooms: rm, tickMs: 1_000 });
     stopClock = clock.stop;
@@ -1508,6 +1549,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     unsubStatementWatch?.();
 
     trading?.closeDoor();
+    await agentHarness?.stop().catch(() => {});
     await composerTicking?.catch(() => {});
     await composer?.stopAll().catch(() => {});
     await trading?.stop().catch(() => {});
@@ -1520,6 +1562,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       } catch {}
     }
     state = "down";
+    agentHarness = null;
+    harnessStore = null;
     try {
       db?.close();
     } catch {}
@@ -1616,7 +1660,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         const strategy = JSON.parse(t.file) as AgentixStrategyFile;
         const graph = strategyToVisualGraph(strategy);
         const pairLabel =
-          graph.nodes[0]?.data && "pairLabel" in graph.nodes[0].data
+          graph?.nodes[0]?.data && "pairLabel" in graph.nodes[0].data
             ? (graph.nodes[0].data as { pairLabel?: string }).pairLabel
             : undefined;
         return [
@@ -1677,6 +1721,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     if (!input.strategy || typeof input.strategy !== "object" || !input.strategy.tree) {
       throw new Refusal(400, "strategy object with a valid tree is required");
     }
+    assertStrategySecurityAllowed(d, input.strategy);
     const file = JSON.stringify(input.strategy);
     const check = checkStrategyFile(d, input.strategy);
     let templateId: number;
@@ -1713,7 +1758,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
         return [
           {
             name: raw.name,
-            displayName: graph.nodes[0]?.data && "pairLabel" in graph.nodes[0].data ? `${raw.name} (${graph.nodes[0].data.pairLabel})` : raw.name,
+            displayName: graph?.nodes[0]?.data && "pairLabel" in graph.nodes[0].data ? `${raw.name} (${graph.nodes[0].data.pairLabel})` : raw.name,
             description: raw.directions ?? "",
             strategy: raw,
             visualGraph: graph,
@@ -1788,90 +1833,396 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     };
   }
 
-  async function authorStudioStrategy(input: {
-    prompt: string;
-    previousStrategy?: AgentixStrategyFile;
-    days?: number;
-    poolQuery?: string;
-  }) {
-    const d = requireDb();
-    if (!input.previousStrategy && !input.poolQuery?.trim() && !analyzeStrategyPrompt(input.prompt).canCompile) {
-      throw new Refusal(
-        400,
-        "Describe the market and entry rule you want (for example, 'Buy SOL on 1h when RSI falls below 30 with an 8% stop'), or open a blank draft to discuss it with the Agent.",
-      );
+  function isIncompleteDraftStrategy(strategy: AgentixStrategyFile | null | undefined): boolean {
+    if (!strategy || typeof strategy !== "object" || !strategy.tree) return true;
+    if (
+      strategy.tree.kind === "line" &&
+      (!Array.isArray(strategy.tree.children) || strategy.tree.children.length === 0)
+    ) {
+      return true;
     }
-    const days = ([7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30) as 7 | 30 | 90;
-    const explicitQuery = input.poolQuery?.trim() || extractQueryFromPrompt(input.prompt);
-    const prevBase = input.previousStrategy ? parseStrategyPairAndInterval(input.previousStrategy).baseSymbol : null;
-    const queryToResolve = explicitQuery || prevBase || "SOL";
+    return typeof strategy.directions !== "string" || strategy.directions.trim().length === 0;
+  }
 
-    let pool: PoolResolution | null = null;
-    let resolvedHint: ResolvedPoolHint | undefined;
-    if (!input.previousStrategy || (explicitQuery && explicitQuery !== prevBase)) try {
-      pool = await resolvePoolViaWorkerd(queryToResolve, days);
-      resolvedHint = {
-        baseSymbol: pool.symbol,
-        quoteSymbol: "USDC",
-        pair: pool.assets,
-        orb: "coingecko",
-        ...(pool.price_usd !== undefined ? { latestPrice: pool.price_usd } : {}),
-      };
-    } catch (err) {
-      log("coingecko.resolve_pool.fallback", { query: queryToResolve, reason: err instanceof Error ? err.message : String(err) });
-    }
-
-    const result = await authorStrategy({
-      prompt: input.prompt,
-      previousStrategy: input.previousStrategy,
-      resolvedPool: resolvedHint,
-      modelConfig: harnessModelConfig,
-      checkStrategy: (file) => checkStrategyFile(d, file),
-    });
-
-    const visualGraph = strategyToVisualGraph(result.strategy, {
-      latestPrice: pool?.price_usd,
-    });
-
+  function studioDraftScope(draftId: string, sectorOverride?: number): ConversationScope {
     return {
-      strategy: result.strategy,
-      spec: result.spec,
-      visualGraph,
-      pool: pool
-        ? {
-            address: pool.pool_address,
-            poolAddress: pool.pool_address,
-            name: pool.display,
-            baseSymbol: pool.symbol,
-            quoteSymbol: "USDC",
-            dex: pool.dex,
-            network: "solana",
-            priceUsd: pool.price_usd,
-            latestPrice: pool.price_usd,
-            liquidityUsd: pool.reserve_usd,
-            volume24hUsd: pool.volume_24h_usd,
-            source: pool.source,
-          }
-        : undefined,
-      check: result.check ?? checkStrategyFile(d, result.strategy),
-      summary: result.summary,
-      steps: result.steps,
-      assistant: result.assistant,
-      edit: result.edit,
+      workspaceId: "default",
+      principalId: "owner",
+      sectorId: sectorOverride ?? sectorId,
+      role: "studio",
+      targetId: draftId,
     };
+  }
+
+  function agentPreferencesScope(): ConversationScope {
+    return {
+      workspaceId: "default",
+      principalId: "owner",
+      sectorId,
+      role: "sector",
+      targetId: "preferences",
+    };
+  }
+
+  function computeCanUndo(revisions: DraftRevision[], headId: string | null): boolean {
+    if (!headId) return false;
+    const byId = new Map(revisions.map((r) => [r.id, r]));
+    const headRev = byId.get(headId);
+    if (!headRev) return false;
+    let cursor: DraftRevision | undefined = headRev;
+    if (headRev.sourceGroup !== null) {
+      while (cursor && cursor.sourceGroup === headRev.sourceGroup) {
+        cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      }
+    } else {
+      cursor = headRev.parentId ? byId.get(headRev.parentId) : undefined;
+    }
+    return cursor !== undefined;
+  }
+
+  function ensureStudioDraftConversation(store: SqliteHarnessStore, draftId: string, sectorOverride?: number) {
+    const cleanId = draftId.trim();
+    if (!cleanId) throw new Refusal(400, "draftId is required");
+    const targetSector = sectorOverride ?? sectorId;
+    const scope = studioDraftScope(cleanId, targetSector);
+    const convKey = `studio:${targetSector}:${cleanId}`;
+    return store.transaction((tx) => {
+      const existing = tx.getConversationByKey(convKey);
+      if (existing) return existing;
+      const now = Date.now();
+      const record = {
+        id: `conv-${randomUUID()}`,
+        key: convKey,
+        scope,
+        role: "studio" as const,
+        activeRunId: null,
+        contextHeadEntryId: null,
+        streamVersion: 0,
+        liveState: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      tx.saveConversation(record);
+      return record;
+    });
+  }
+
+  function decodeRevisionView(d: Database, revision: DraftRevision | null) {
+    if (!revision) {
+      return {
+        strategy: null as AgentixStrategyFile | null,
+        check: null as (ReturnType<typeof checkStrategyFile> & { incomplete: boolean }) | null,
+        incomplete: true,
+        visualGraph: null as VisualGraph | null,
+      };
+    }
+    const strategy = JSON.parse(revision.strategyJson) as AgentixStrategyFile;
+    const incomplete = isIncompleteDraftStrategy(strategy);
+    const rawCheck = revision.checkJson
+      ? (JSON.parse(revision.checkJson) as ReturnType<typeof checkStrategyFile> & { incomplete?: boolean })
+      : checkStrategyFile(d, strategy);
+    const check = { ...rawCheck, incomplete };
+    const visualGraph = strategyToVisualGraph(strategy);
+    return { strategy, check, incomplete, visualGraph };
+  }
+
+  function getStudioDraftState(draftId: string, sectorOverride?: number) {
+    const d = requireDb();
+    const store = requireHarnessStore();
+    const conv = ensureStudioDraftConversation(store, draftId, sectorOverride);
+    const { headId, revisions } = store.transaction((tx) => ({
+      headId: tx.getDraftHead(conv.id),
+      revisions: tx.listDraftRevisions(conv.id),
+    }));
+    const headRev = headId ? (revisions.find((r) => r.id === headId) ?? null) : null;
+    const view = decodeRevisionView(d, headRev);
+    return {
+      draftId: conv.scope.targetId,
+      conversationId: conv.id,
+      revisionId: headId,
+      strategy: view.strategy,
+      check: view.check,
+      incomplete: view.incomplete,
+      visualGraph: view.visualGraph,
+      canUndo: computeCanUndo(revisions, headId),
+      revisionsCount: revisions.length,
+    };
+  }
+
+  function commitStudioDraft(
+    draftId: string,
+    input: {
+      expectedHead: string | null;
+      operationId: string;
+      sourceGroup?: string | null;
+      strategy: AgentixStrategyFile;
+    },
+    sectorOverride?: number,
+  ) {
+    const d = requireDb();
+    const store = requireHarnessStore();
+    if (!input.operationId || typeof input.operationId !== "string" || !input.operationId.trim()) {
+      throw new Refusal(400, "operationId is required");
+    }
+    if (!input.strategy || typeof input.strategy !== "object" || !input.strategy.tree) {
+      throw new Refusal(400, "strategy object with a tree is required");
+    }
+    assertStrategySecurityAllowed(d, input.strategy);
+    const expectedHead =
+      input.expectedHead === null || input.expectedHead === undefined
+        ? null
+        : String(input.expectedHead);
+    const targetSector = sectorOverride ?? sectorId;
+    const conv = ensureStudioDraftConversation(store, draftId, targetSector);
+    const scope = studioDraftScope(conv.scope.targetId, targetSector);
+    const now = Date.now();
+    const incomplete = isIncompleteDraftStrategy(input.strategy);
+    const check = { ...checkStrategyFile(d, input.strategy), incomplete };
+    const revision: DraftRevision = {
+      id: `rev-${randomUUID()}`,
+      conversationId: conv.id,
+      parentId: expectedHead,
+      operationId: input.operationId.trim(),
+      sourceGroup: input.sourceGroup ?? null,
+      strategyJson: JSON.stringify(input.strategy),
+      checkJson: JSON.stringify(check),
+      createdAt: now,
+    };
+
+    const result = store.commitDraftRevisionWithReceipt({
+      conversationId: conv.id,
+      scope,
+      expectedHead,
+      revision,
+      receipt: {
+        operationId: revision.operationId,
+        result: {
+          output: `Committed draft revision ${revision.id}`,
+          structuredOutput: { revisionId: revision.id, incomplete },
+        },
+        createdAt: now,
+      },
+    });
+
+    if (!result.ok) {
+      if (result.reason === "conflict") {
+        const revisions = store.transaction((tx) => tx.listDraftRevisions(conv.id));
+        const headRev = result.currentHead
+          ? (revisions.find((r) => r.id === result.currentHead) ?? null)
+          : null;
+        const currentView = decodeRevisionView(d, headRev);
+        return {
+          status: 409 as const,
+          body: {
+            error: "Draft head mismatch; reload latest revision before committing.",
+            currentHead: result.currentHead,
+            strategy: currentView.strategy,
+            check: currentView.check,
+            incomplete: currentView.incomplete,
+            visualGraph: currentView.visualGraph,
+          },
+        };
+      }
+      return {
+        status: 404 as const,
+        body: { error: `Draft ${draftId} not found.` },
+      };
+    }
+
+    const revisions = store.transaction((tx) => tx.listDraftRevisions(conv.id));
+    const headId = store.transaction((tx) => tx.getDraftHead(conv.id));
+    const view = decodeRevisionView(d, result.revision);
+    if (!result.deduplicated) {
+      emitSse({
+        type: "draft.updated",
+        sectorId: String(targetSector),
+        data: {
+          draftId: conv.scope.targetId,
+          revisionId: result.revision.id,
+          sourceGroup: result.revision.sourceGroup,
+        },
+      });
+    }
+    return {
+      status: 200 as const,
+      body: {
+        deduplicated: result.deduplicated,
+        revisionId: result.revision.id,
+        strategy: view.strategy,
+        check: view.check,
+        incomplete: view.incomplete,
+        visualGraph: view.visualGraph,
+        canUndo: computeCanUndo(revisions, headId),
+      },
+    };
+  }
+
+  function undoStudioDraft(
+    draftId: string,
+    input: { expectedHead: string; operationId: string },
+    sectorOverride?: number,
+  ) {
+    const d = requireDb();
+    const store = requireHarnessStore();
+    if (!input.expectedHead || typeof input.expectedHead !== "string" || !input.expectedHead.trim()) {
+      throw new Refusal(400, "expectedHead is required for undo");
+    }
+    if (!input.operationId || typeof input.operationId !== "string" || !input.operationId.trim()) {
+      throw new Refusal(400, "operationId is required for undo");
+    }
+    const targetSector = sectorOverride ?? sectorId;
+    const conv = ensureStudioDraftConversation(store, draftId, targetSector);
+    const scope = studioDraftScope(conv.scope.targetId, targetSector);
+    const result = store.undoDraftGroup({
+      conversationId: conv.id,
+      scope,
+      expectedHead: input.expectedHead.trim(),
+      operationId: input.operationId.trim(),
+      now: Date.now(),
+    });
+
+    if (!result.ok) {
+      if (result.reason === "conflict") {
+        const revisions = store.transaction((tx) => tx.listDraftRevisions(conv.id));
+        const headRev = result.currentHead
+          ? (revisions.find((r) => r.id === result.currentHead) ?? null)
+          : null;
+        const currentView = decodeRevisionView(d, headRev);
+        return {
+          status: 409 as const,
+          body: {
+            error: "Draft head changed before undo; reload latest revision.",
+            currentHead: result.currentHead,
+            strategy: currentView.strategy,
+            check: currentView.check,
+            incomplete: currentView.incomplete,
+            visualGraph: currentView.visualGraph,
+          },
+        };
+      }
+      if (result.reason === "nothing_to_undo") {
+        return {
+          status: 400 as const,
+          body: { error: "Nothing to undo." },
+        };
+      }
+      return {
+        status: 404 as const,
+        body: { error: `Draft ${draftId} not found.` },
+      };
+    }
+
+    const revisions = store.transaction((tx) => tx.listDraftRevisions(conv.id));
+    const headId = store.transaction((tx) => tx.getDraftHead(conv.id));
+    const view = decodeRevisionView(d, result.revision);
+    if (!result.deduplicated) {
+      emitSse({
+        type: "draft.updated",
+        sectorId: String(targetSector),
+        data: {
+          draftId: conv.scope.targetId,
+          revisionId: result.revision.id,
+          sourceGroup: result.revision.sourceGroup,
+        },
+      });
+    }
+    return {
+      status: 200 as const,
+      body: {
+        deduplicated: result.deduplicated,
+        revisionId: result.revision.id,
+        strategy: view.strategy,
+        check: view.check,
+        incomplete: view.incomplete,
+        visualGraph: view.visualGraph,
+        canUndo: computeCanUndo(revisions, headId),
+      },
+    };
+  }
+
+  function normalizePrefNotes(raw: unknown): string[] {
+    if (Array.isArray(raw)) {
+      return raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim());
+    }
+    if (typeof raw === "string" && raw.trim().length > 0) {
+      return [raw.trim()];
+    }
+    return [];
+  }
+
+  function getAgentPreferences() {
+    const store = requireHarnessStore();
+    const scope = agentPreferencesScope();
+    const key = `prefs:sector:${sectorId}`;
+    const doc = store.readUserPreference(key, scope);
+    return {
+      autoBacktestOnEdit: Boolean(doc?.data.autoBacktestOnEdit ?? false),
+      notes: normalizePrefNotes(doc?.data.notes),
+      version: doc?.version ?? 0,
+      updatedAt: doc?.updatedAt ?? null,
+    };
+  }
+
+  function putAgentPreferences(input: { autoBacktestOnEdit?: unknown; notes?: unknown }) {
+    const store = requireHarnessStore();
+    const scope = agentPreferencesScope();
+    const key = `prefs:sector:${sectorId}`;
+    const existing = store.readUserPreference(key, scope);
+
+    if (input.autoBacktestOnEdit !== undefined && typeof input.autoBacktestOnEdit !== "boolean") {
+      throw new Refusal(400, "autoBacktestOnEdit must be a boolean");
+    }
+    if (
+      input.notes !== undefined &&
+      typeof input.notes !== "string" &&
+      !(Array.isArray(input.notes) && input.notes.every((x) => typeof x === "string"))
+    ) {
+      throw new Refusal(400, "notes must be a string or string[]");
+    }
+
+    const autoBacktestOnEdit =
+      input.autoBacktestOnEdit !== undefined
+        ? input.autoBacktestOnEdit
+        : Boolean(existing?.data.autoBacktestOnEdit ?? false);
+    const notes =
+      input.notes !== undefined
+        ? normalizePrefNotes(input.notes)
+        : normalizePrefNotes(existing?.data.notes);
+
+    const saved = store.writeUserPreference({
+      key,
+      scope,
+      version: 1,
+      updatedBy: "user",
+      provenance: "api",
+      data: {
+        autoBacktestOnEdit,
+        notes,
+      },
+      updatedAt: Date.now(),
+    });
+
+    const prefs = {
+      autoBacktestOnEdit,
+      notes,
+      version: saved.version,
+      updatedAt: saved.updatedAt,
+    };
+    emitSse({
+      type: "preferences.updated",
+      sectorId: String(sectorId),
+      data: { preferences: prefs },
+    });
+    return prefs;
   }
 
   /** Checks any strategy file as written (the composer's own check) and draws its summary graph, for live editing. */
   function checkStudioStrategy(input: { strategy: AgentixStrategyFile }) {
     const d = requireDb();
-    const check = checkStrategyFile(d, input.strategy);
-    let visualGraph: ReturnType<typeof strategyToVisualGraph> | undefined;
-    try {
-      visualGraph = strategyToVisualGraph(input.strategy);
-    } catch {
-      visualGraph = undefined; // a tree too unfinished to summarize still gets checked
-    }
-    return { check, visualGraph };
+    const incomplete = isIncompleteDraftStrategy(input.strategy);
+    const check = { ...checkStrategyFile(d, input.strategy), incomplete };
+    const visualGraph = strategyToVisualGraph(input.strategy);
+    return { check, incomplete, visualGraph };
   }
 
   function patchStudioStrategy(input: {
@@ -1892,6 +2243,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
   type StudioReplayInput = {
     strategy: AgentixStrategyFile;
+    sectorId?: number;
     days?: number;
     capitalUsdc?: number;
     feeBps?: number;
@@ -1900,40 +2252,50 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     volumeShareBps?: number;
     poolAddress?: string;
     sweep?: boolean;
+    sweepOverride?: SweepOverride | null;
   };
 
-  /** A replay and, unless `sweep: false`, its parameter sweep, in one answer. */
-  /** Which saved replay an ask matches: the rules and every setting that changes the answer, normalized as the replay does. */
-  function replayKey(input: StudioReplayInput): string {
-    return canonicalHash({
-      sectorId,
+  /** Which saved replay an ask matches: canonical hash pinning every input that affects replay output. */
+  function replayKey(input: StudioReplayInput, datasetHash = "latest"): string {
+    const targetSector = input.sectorId ?? sectorId;
+    return buildReplayReportKey({
+      sectorId: targetSector,
       strategy: input.strategy,
       days: [7, 30, 90].includes(Number(input.days)) ? Number(input.days) : 30,
       capitalUsdc: Math.max(100, Number(input.capitalUsdc ?? 10_000)),
       feeBps: Math.max(0, Math.min(500, Math.round(Number(input.feeBps ?? 30)))),
       slippageBps: Math.max(0, Math.min(500, Math.round(Number(input.slippageBps ?? 10)))),
+      delayMs: Math.max(0, Math.round(Number(input.delayMs ?? 0))),
+      volumeShareBps: Math.max(10, Math.min(10_000, Math.round(Number(input.volumeShareBps ?? 100)))),
       poolAddress: input.poolAddress?.trim() || null,
+      datasetHash,
+      sweepSpec: input.sweepOverride ?? null,
     });
   }
 
   /** A replay, and it is kept as the latest for these rules and window (see migrations/0005-replays.ts). */
   async function runStudioBacktest(input: StudioReplayInput) {
+    const targetSector = input.sectorId ?? sectorId;
     const r = await studioReplay(input, false);
-    if (!("summary" in r)) throw new Error("the replay came back without a summary");
+    if (!("summary" in r) || !r.summary || !r.reportKey) {
+      throw new Error("the replay came back without a summary");
+    }
     const d = requireDb();
     const at = Date.now();
-    d.query("INSERT INTO replays (key, sector_id, report, at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET report = excluded.report, at = excluded.at").run(
-      replayKey(input),
-      sectorId,
-      JSON.stringify(r),
-      at,
+    const serialized = JSON.stringify(r);
+    const upsert = d.query(
+      "INSERT INTO replays (key, sector_id, report, at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET report = excluded.report, at = excluded.at",
     );
-    return { ...r, replayedAt: at };
+    upsert.run(r.reportKey, targetSector, serialized, at);
+    upsert.run(replayKey(input, "latest"), targetSector, serialized, at);
+    return { ...r, summary: r.summary, replayedAt: at };
   }
 
   /** The latest replay kept for exactly these rules and window, or nothing: the app shows it instead of replaying. */
   function savedStudioReplay(input: StudioReplayInput) {
-    const row = requireDb().query<{ report: string; at: number }, [string]>("SELECT report, at FROM replays WHERE key = ?").get(replayKey(input));
+    const row = requireDb()
+      .query<{ report: string; at: number }, [string]>("SELECT report, at FROM replays WHERE key = ?")
+      .get(replayKey(input, "latest"));
     if (!row) return { report: null };
     return { report: { ...(JSON.parse(row.report) as object), replayedAt: row.at } };
   }
@@ -1944,12 +2306,39 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
    */
   async function runStudioSweep(input: StudioReplayInput) {
     const r = await studioReplay({ ...input, sweep: true }, true);
-    // the kept replay of the same rules and window gets its sweep too
+    // Backfill sweep onto BOTH the latest and datasetHash-pinned cache rows (using base key without sweepOverride)
     const d = requireDb();
-    const key = replayKey(input);
-    const row = d.query<{ report: string }, [string]>("SELECT report FROM replays WHERE key = ?").get(key);
-    if (row) d.query("UPDATE replays SET report = ? WHERE key = ?").run(JSON.stringify({ ...(JSON.parse(row.report) as object), sweep: r.sweep }), key);
+    const baseInput = input.sweepOverride ? { ...input, sweepOverride: null } : input;
+    const keysToBackfill = new Set<string>([replayKey(baseInput, "latest")]);
+    if ("reportKey" in r && typeof r.reportKey === "string") {
+      keysToBackfill.add(r.reportKey);
+    }
+    for (const key of keysToBackfill) {
+      const row = d.query<{ report: string }, [string]>("SELECT report FROM replays WHERE key = ?").get(key);
+      if (row) {
+        d.query("UPDATE replays SET report = ? WHERE key = ?").run(
+          JSON.stringify({ ...(JSON.parse(row.report) as object), sweep: r.sweep }),
+          key,
+        );
+      }
+    }
     return { sweep: r.sweep };
+  }
+
+  function supportedIntervalsForThread(d: Database, threadName: string): string[] | undefined {
+    const rel = sandboxInstalledRelease(d, threadName);
+    if (!rel) return undefined;
+    const manifest = rel.manifest as unknown as {
+      rooms?: Record<string, { intervals?: string[] }>;
+      intervals?: string[];
+    };
+    if (Array.isArray(manifest.intervals) && manifest.intervals.length > 0) {
+      return manifest.intervals;
+    }
+    const fromRooms = Object.values(manifest.rooms ?? {}).flatMap((r) =>
+      Array.isArray(r?.intervals) ? r.intervals : [],
+    );
+    return fromRooms.length > 0 ? Array.from(new Set(fromRooms)) : undefined;
   }
 
   async function studioReplay(input: StudioReplayInput, sweepOnly: boolean) {
@@ -1961,7 +2350,28 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     const delayMs = Math.max(0, Math.round(Number(input.delayMs ?? 0)));
     const volumeShareBps = Math.max(10, Math.min(10_000, Math.round(Number(input.volumeShareBps ?? 100))));
 
+    // Structural check + preflight BEFORE hitting external network endpoints!
+    assertStrategySecurityAllowed(d, input.strategy);
+    const check = checkStrategyFile(d, input.strategy);
+    if (!check.passed) {
+      throw new Refusal(422, check.refusals?.[0]?.reason ?? "Strategy failed validation check.");
+    }
+
     const { pair, interval, orbThread, baseSymbol } = parseStrategyPairAndInterval(input.strategy);
+    const strategyForReplay = input.strategy;
+    const suppliedBarRoom = `market.${orbThread}.${assetsSubject(pair)}.bar.${interval}`;
+    const supportedIntervals = supportedIntervalsForThread(d, orbThread);
+    const structuralPreflight = preflightStrategyReplay({
+      strategy: strategyForReplay,
+      interval,
+      suppliedRooms: [suppliedBarRoom],
+      assets: pair,
+      ...(supportedIntervals ? { supportedIntervals } : {}),
+    });
+    if (!structuralPreflight.ok) {
+      throw new Refusal(422, structuralPreflight.errors.map((e) => e.message).join(" "));
+    }
+
     const warnings: string[] = [];
     // where a replay's time goes (pool lookup, bars, the replay, the sweep), one line in the host log per replay
     const t0 = Date.now();
@@ -1984,9 +2394,27 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     const { bars, instrument } = await fetchBarsViaWorkerd(orbThread, pair, interval, days);
     took.bars_ms = Date.now() - t0 - took.pool_ms;
     if (!instrument || !bars.length) throw new Refusal(422, `No closed ${interval} bars for ${baseSymbol}. Try another window.`);
+
+    const preflight = preflightStrategyReplay({
+      strategy: strategyForReplay,
+      interval,
+      bars,
+      suppliedRooms: [suppliedBarRoom],
+      assets: pair,
+      ...(supportedIntervals ? { supportedIntervals } : {}),
+    });
+    if (!preflight.ok) {
+      throw new Refusal(422, preflight.errors.map((e) => e.message).join(" "));
+    }
+    for (const w of preflight.warnings) {
+      warnings.push(w.message);
+    }
+
+    const datasetHash = hashReplayBars(bars);
+    const reportKey = replayKey(input, datasetHash);
+
     if (bars.length * intervalMs(interval) < days * DAY_MS * 0.98) warnings.push(`Partial history: ${bars.length} closed ${interval} bars in the ${days}-day window.`);
     if (orbThread === "paper-net") warnings.push("Synthetic prices from paper-net. Not historical market data.");
-    const strategyForReplay = input.strategy;
 
     const baseCosts: Costs = {
       fee_bps: feeBps,
@@ -2012,15 +2440,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
 
     // the sweep runs after the main replay, so the main result never waits behind it in the worker queue
     const runSweep = async () => {
-    if (!(input.sweep !== false && bars.length >= 20)) return [];
-    {
-      const spec = extractSpecFromStrategy(strategyForReplay);
-      const { paramKey, values } = buildSweepCandidates(spec);
-      const currentVal = Number(strategyForReplay.inputs?.[paramKey]?.default);
-      if (Number.isFinite(currentVal) && !values.includes(currentVal)) values.push(currentVal);
+      if (!(input.sweep !== false && bars.length >= 20)) return [];
+      const candidatePlan = buildArbitrarySweepCandidates(strategyForReplay, input.sweepOverride ?? null);
+      if (!candidatePlan || candidatePlan.values.length === 0) return [];
+      const { paramKey, values, currentValue } = candidatePlan;
       const sweepResults = await Promise.all(
-        values.filter(val => Number.isFinite(currentVal) && (paramKey !== "fast_period" || val < spec.slowMaPeriod)).sort((left, right) => left - right).map(async (val) => {
-          const patched = patchStrategyFromNodeEdit(strategyForReplay, { inputKey: paramKey, value: val }).strategy;
+        values.map(async (val) => {
+          // Clone strategyForReplay and mutate inputs[paramKey].default directly (never call patchStrategyFromNodeEdit!)
+          const patched = structuredClone(strategyForReplay);
+          if (patched.inputs?.[paramKey]) {
+            patched.inputs[paramKey]!.default = val;
+          }
           const b = makeReplayBatch({
             d,
             strategy: patched,
@@ -2042,18 +2472,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
             maxDrawdownPct: st.maxDrawdownPct,
             winRatePct: st.winRatePct,
             trades: st.trades,
-            isCurrent: val === currentVal,
+            isCurrent: currentValue !== null && val === currentValue,
           };
         }),
       );
       return sweepResults;
-    }
     };
 
     if (sweepOnly) {
       const sweep = await runSweep();
       log("replay.timing", { thread: orbThread, days, bars: bars.length, sweep_rows: sweep.length, sweep_only_ms: Date.now() - t0 });
-      return { sweep };
+      return { sweep, reportKey: replayKey(input.sweepOverride ? { ...input, sweepOverride: null } : input, datasetHash) };
     }
 
     const [reports, benchmarkPts] = await Promise.all([
@@ -2089,7 +2518,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       };
     });
 
-    const graph: VisualGraph = strategyToVisualGraph(input.strategy);
+    const graph: VisualGraph | null = strategyToVisualGraph(input.strategy);
 
     let lastEntryPrice: number | undefined;
     let lastEntryAt: number | undefined;
@@ -2110,7 +2539,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       }
 
       const linkedSet = new Set<string>();
-      if (f.block_id && graph.blockToNodeId[f.block_id]) linkedSet.add(graph.blockToNodeId[f.block_id]!);
+      if (f.block_id && graph?.blockToNodeId[f.block_id]) linkedSet.add(graph.blockToNodeId[f.block_id]!);
 
       return {
         id: `fill-${idx + 1}`,
@@ -2220,6 +2649,8 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
       stress,
       fidelityGaps: mainReport.fidelity_gaps,
       warnings,
+      datasetHash,
+      reportKey,
     };
   }
 
@@ -2228,12 +2659,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     fill: TradeFill;
     context?: TradeExplainContext;
   }) {
-    return explainTrade({
-      strategy: input.strategy,
-      fill: input.fill,
-      context: input.context,
-      modelConfig: harnessModelConfig,
-    });
+    return requireAgentHarness().explainStudioTrade(sectorId, input);
   }
 
   async function deployStrategyToPaperOrb(input: {
@@ -2259,6 +2685,7 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orb.id} in this sector`);
     if (orb.state !== "connected") throw new Refusal(409, `orb ${orb.id} is ${orb.state}`);
 
+    assertStrategySecurityAllowed(d, input.strategy);
     const check = checkStrategyFile(d, input.strategy);
     if (!check.passed) {
       throw new Refusal(400, check.refusals?.[0]?.reason ?? "strategy failed composer_check");
@@ -2870,6 +3297,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { orb: formatOrb(d, getOrb(d, orbId)) };
   }
 
+  /** Renames one orb in the active sector. */
+  function renameOrb(orbId: number, name: unknown) {
+    const d = requireDb();
+    const orb = getOrb(d, orbId);
+    if (orb.sector_id !== sectorId) throw new Refusal(404, `no orb ${orbId} in this sector`);
+    const trimmed = typeof name === "string" ? name.trim() : "";
+    if (!trimmed || trimmed.length > 64) throw new Refusal(400, "Enter an orb name of 1 to 64 characters.");
+    const updated = updateOrb(d, orbId, { name: trimmed });
+    return { orb: formatOrb(d, updated) };
+  }
+
   function liftKillSwitch(id: string) {
     const tr = requireTrading();
     tr.lift(sectorId, id);
@@ -2927,86 +3365,38 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     };
   }
 
-  // A question has no write tools. The only persistent records are the two
-  // conversation turns, saved together after the answer is ready.
-  const pendingQuestions = new Set<number>();
-  async function chatMission(missionId: number, text: string) {
-    const clean = typeof text === "string" ? text.trim() : "";
-    if (!clean || clean.length > 1500) throw new Refusal(400, "Enter a question of up to 1,500 characters.");
-    if (pendingQuestions.has(missionId)) throw new Refusal(409, "A reply is already on its way.");
-    pendingQuestions.add(missionId);
-    try {
-      const d = requireDb();
-      const { entries, ...mission } = await missionDetail(missionId);
-      assertSector(mission.sectorId);
-      const dep = mission.deploymentId ? formatDeployment(d, mission.deploymentId) : undefined;
-      const { sector, kills } = bootstrap();
-      const history = entries.filter(e => e.type === "chat" && !e.isDirections).slice(-8).map(e => ({
-        role: e.by_kind === "user" ? "user" as const : "assistant" as const,
-        content: String(e.detail.text ?? ""),
-      }));
-      const result = await answerQuestion({
-        prompt: clean, history, modelConfig: harnessModelConfig,
-        context: {
-          view: "Mission", sector, mission, kills,
-          strategy: dep?.strategy ? strategyContext(dep.strategy, mission.waitingOn?.id) : undefined,
-          recentActivity: entries.filter(e => e.type !== "chat").slice(-12).map(e => ({ at: e.at, event: e.summary })),
-        },
-      });
-      assertSector(mission.sectorId);
-      const common = { sector_id: Number(mission.sectorId), mission_id: mission.id, deployment_id: mission.deploymentId, type: "chat" as const };
-      return d.transaction(() => {
-        const seq = append(d, { ...common, by: { kind: "user" }, content: { text: clean } });
-        append(d, { ...common, by: { kind: "scout", id: result.assistant ? "Scout" : "Offline summary" }, cause: String(seq), content: { text: result.text } });
-        const [entry, reply] = readJournal(d, common.sector_id, seq - 1, 2).map(formatJournalEntry);
-        return { ok: true, entry, reply, assistant: result.assistant };
-      }).immediate();
-    } finally {
-      pendingQuestions.delete(missionId);
-    }
+  async function chatMission(missionId: number, text: string, requestId?: string) {
+    return requireAgentHarness().chatMission(missionId, sectorId, text, requestId);
   }
 
-  async function askAssistant(input: QuestionInput) {
-    const q = Question.safeParse(input);
-    if (!q.success) throw new Refusal(400, "Check the current view and enter a question of up to 1,500 characters.");
-    const { sectorId: expected, prompt, view, tab, panel, selectedStep, orbId, strategyId, history, draft, backtest } = q.data;
-    assertSector(expected);
-    const boot = bootstrap();
-    const orbs = boot.orbs.filter(o => !orbId || o.id === orbId);
-    if (orbId && !orbs.length) throw new Refusal(404, "Account not found in this sector.");
-    const saved = strategyId ? boot.strategies.find(s => s.id === strategyId) : undefined;
-    if (strategyId && !saved) throw new Refusal(404, "Strategy no longer exists.");
-    const file = draft ?? saved?.strategy;
-    const deployments = boot.deployments.filter(d => (!orbId || d.orbId === orbId) && (!strategyId || d.strategyId === strategyId));
-    const context = {
-      view: ({ home: "Home", board: "Strategies", composer: "Strategy editor", orbs: "Orbs", journal: "Journal", guards: "Guardrails", threads: "Threads" })[view],
-      tab, panel, sector: boot.sector, kills: boot.kills,
-      strategy: file ? strategyContext(file, selectedStep) : undefined,
-      backtest: view === "composer" ? backtest : undefined,
-      orbs: orbs.map(o => ({
-        name: o.name, thread: o.thread, status: o.status, startingUsdc: o.startingUsdc, equityUsd: o.statement.equityUsd,
-        cashUsdc: o.statement.cashUsdc, positions: o.statement.positions, limits: o.policy, reconciliation: o.reconciliation.status,
-      })),
-      deployments: deployments.slice(0, 12).map(d => ({
-        id: d.id, strategy: d.strategyName, status: d.status, fills: d.fillsCount, lastCheck: d.lastEvalAt,
-      })),
-      threads: boot.threads.map(t => ({
-        name: t.name, kind: t.kind, network: t.network, simulated: t.simulated, offline: t.offline,
-      })),
-      capabilities: {
-        mode: "Paper-only (simulated fills against real Solana DEX prices via coingecko, or offline simulated prices via paper-net).",
-        markets: "coingecko trades Solana SPL pools (SOL, BONK, WIF, JUP, RAY vs USDC, plus other liquid Solana SPL pools like wrapped ETH if resolved; no Ethereum mainnet venue). Spot orders: market, limit, stop_loss. Bars: 5m, 15m, 1h, 4h, 1d (up to 90d replay).",
-        schedule: "Recurring passes work natively via explore: { every: '<N><s|m|h|d|w>' } (e.g. { every: '2d' } for every other day) or 'once', plus wait steps on bars/clock rooms.",
-        authoring: "One-shot prompt builder drafts RSI, EMA pullback, MA crossover, or dip strategies. Custom recurring schedules (like DCA every 2 days) are set up in the Strategy editor tree/JSON.",
-        setup: "1) Use your sector's connected paper Orb (or create one in Orbs). 2) Setup -> Uses: bind main to your orb (add indicators only for TA). 3) Setup -> Inputs: pair, order_usd, stop/exit inputs. 4) Setup -> Rooms: bars or clock room if waiting on time/candles. 5) Add steps (main.trade buy + stop_loss/exit) and set explore.every in JSON. 6) Optional limits in Guardrails or Orbs -> Settings, then Backtest and Deploy to paper.",
-      },
-      ...(view === "board" || view === "home" ? { savedStrategies: boot.strategies.map(s => s.name) } : {}),
-      recentActivity: formatJournalEntries(requireDb(), 40).filter(e => e.type !== "chat" && (!strategyId || deployments.some(d => d.id === String(e.deploymentId))))
-        .slice(0, 10).map(e => ({ at: e.at, event: e.summary, missionId: e.missionId })),
-    };
-    const answer = await answerQuestion({ prompt, history, context, modelConfig: harnessModelConfig });
-    assertSector(expected);
-    return answer;
+  function getAgentConversation(roleRaw: string, targetId: string) {
+    const role: AgentRole = assertAgentRole(roleRaw);
+    return requireAgentHarness().getConversation(role, targetId, sectorId);
+  }
+
+  function submitAgentConversation(
+    roleRaw: string,
+    targetId: string,
+    input: {
+      requestId?: string;
+      mode?: SubmissionMode;
+      text?: string;
+      metadata?: Record<string, unknown>;
+      onAbort?: "withdraw" | "keep";
+      runKind?: RunKind;
+    },
+  ) {
+    const role: AgentRole = assertAgentRole(roleRaw);
+    return requireAgentHarness().submit(role, targetId, sectorId, input);
+  }
+
+  async function abortAgentConversation(roleRaw: string, targetId: string, runId?: string) {
+    const role: AgentRole = assertAgentRole(roleRaw);
+    return requireAgentHarness().abort(role, targetId, sectorId, runId);
+  }
+
+  async function waitForAgentIdle(conversationId: string) {
+    return requireAgentHarness().waitForIdle(conversationId);
   }
 
   function readRecentJournal(limit = 60, beforeSeq?: number) {
@@ -3024,11 +3414,106 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     return { sectorId: String(sectorId), entries, missions, hasMore, ...(nextBefore !== undefined ? { nextBefore } : {}) };
   }
 
+  function resolveBuildId(): string {
+    const envBuildId = process.env.AGENTIX_BUILD_ID?.trim();
+    if (envBuildId) return envBuildId;
+    const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "../..", "build-info.json");
+    if (existsSync(manifestPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as { buildId?: unknown };
+        if (typeof parsed.buildId === "string" && parsed.buildId.trim()) {
+          return parsed.buildId.trim();
+        }
+      } catch {
+        // Ignore malformed build-info.json and fall back to "dev".
+      }
+    }
+    return "dev";
+  }
+
+  const buildId = resolveBuildId();
+
+  function lifecycleReadiness() {
+    const d = db;
+    const inFlightReplays = replayRunning + replayWaiting.length;
+    if (!d || state !== "open") {
+      return {
+        version: 1 as const,
+        state,
+        buildId,
+        safeToPause: false,
+        activeDeployments: 0,
+        openMissions: 0,
+        unresolvedActions: 0,
+        activeJobs: inFlightReplays,
+        activeAgentRuns: 0,
+      };
+    }
+
+    const activeDeployments =
+      (
+        d
+          .query<{ n: number }, []>(
+            `SELECT COUNT(*) AS n FROM deployments WHERE state IN ('fitting', 'deployed', 'paused', 'winding_down')`,
+          )
+          .get() ?? { n: 0 }
+      ).n;
+
+    const openMissions =
+      (
+        d
+          .query<{ n: number }, []>(
+            `SELECT COUNT(*) AS n FROM missions WHERE state IN ('exploring', 'live', 'closing')`,
+          )
+          .get() ?? { n: 0 }
+      ).n;
+
+    const unresolvedActions =
+      (
+        d
+          .query<{ n: number }, []>(
+            `SELECT COUNT(*) AS n FROM actions WHERE state IN ('requested', 'sent', 'unknown', 'resting')`,
+          )
+          .get() ?? { n: 0 }
+      ).n;
+
+    const activeTests =
+      (
+        d
+          .query<{ n: number }, []>(
+            `SELECT COUNT(*) AS n FROM tests WHERE state IN ('queued', 'running')`,
+          )
+          .get() ?? { n: 0 }
+      ).n;
+
+    const activeAgentRuns = agentHarness ? agentHarness.activeAgentRunCount() : 0;
+    const activeJobs = activeTests + inFlightReplays;
+    const safeToPause =
+      activeDeployments === 0 &&
+      openMissions === 0 &&
+      unresolvedActions === 0 &&
+      activeJobs === 0 &&
+      activeAgentRuns === 0;
+
+    return {
+      version: 1 as const,
+      state,
+      buildId,
+      safeToPause,
+      activeDeployments,
+      openMissions,
+      unresolvedActions,
+      activeJobs,
+      activeAgentRuns,
+    };
+  }
+
   return {
     start,
     stop,
     token: () => token,
-    status: () => ({ state, sectorId, defaultOrbId }),
+    status: () => ({ state, sectorId, defaultOrbId, buildId }),
+    lifecycleReadiness,
     bootstrap,
     listHostSectors,
     createPaperSector,
@@ -3038,9 +3523,17 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     getSavedStrategy,
     saveStrategyRevision,
     deleteSavedStrategy,
-    authorStudioStrategy,
     patchStudioStrategy,
     checkStudioStrategy,
+    getStudioDraftState,
+    commitStudioDraft,
+    undoStudioDraft,
+    getAgentPreferences,
+    putAgentPreferences,
+    getAgentConversation,
+    submitAgentConversation,
+    abortAgentConversation,
+    waitForAgentIdle,
     runStudioBacktest,
     runStudioSweep,
     savedStudioReplay,
@@ -3056,12 +3549,12 @@ export function createHost(config: Config, deps: { log?: (event: string, detail?
     liftKillSwitch,
     setSectorLimits,
     setOrbLimits,
+    renameOrb,
     orbMissions,
     strategyRuns,
     chatMission,
     boardResults,
     missionDetail,
-    askAssistant,
     threadPanel,
     threadTool,
     trustThreadRelease,

@@ -62,7 +62,7 @@ export function SectorSelector({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-2 rounded-[9px] px-2 text-[13px] text-[var(--agx-ink)] transition-colors hover:bg-white/70"
+        className="inline-flex min-h-[38px] items-center gap-2 rounded-[9px] px-2 text-[13px] text-[var(--agx-ink)] transition-colors hover:bg-white/70 sm:h-8 sm:min-h-0"
       >
         <span className="max-w-[180px] truncate" title={current?.name ?? "Sector"}>
           {current?.name ?? "Sector"}

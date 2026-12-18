@@ -25,6 +25,7 @@ type Props = {
   onResume: (d: Deployment) => void;
   onStop: (d: Deployment) => void;
   onSaveLimits: (o: PaperOrb, policy: Record<string, unknown>) => Promise<void>;
+  onRename: (o: PaperOrb, name: string) => Promise<void>;
 };
 
 const LIVE = ["live", "running", "starting"];
@@ -137,7 +138,7 @@ function OrbCard({ o, index, lanes, thread, halted, onOpen }: { o: PaperOrb; ind
 
 type Tab = "account" | "strategies" | "settings";
 
-function OrbView({ o, index, threads, deployments, kills, onOpenOrb, onReconcile, onOpen, onPause, onResume, onStop, onSaveLimits }: Props & { o: PaperOrb; index: number }) {
+function OrbView({ o, index, threads, deployments, kills, onOpenOrb, onReconcile, onOpen, onPause, onResume, onStop, onSaveLimits, onRename }: Props & { o: PaperOrb; index: number }) {
   const now = useNow(10_000);
   const [tab, setTab] = useUrlState<Tab>("tab", "account", oneOf(["account", "strategies", "settings"] as const));
   const [checking, setChecking] = useState(false);
@@ -206,8 +207,7 @@ function OrbView({ o, index, threads, deployments, kills, onOpenOrb, onReconcile
           <ArrowLeft className="h-3.5 w-3.5" /> All orbs
         </button>
         <PageTitle
-          title={o.name}
-          sub={`Run by the ${o.thread} thread${thread ? ` · ${threadWords(thread)}` : ""}`}
+          title={<OrbTitleEdit value={o.name} onCommit={(name) => void onRename(o, name)} />}
           right={<span className="text-[12px] tabular-nums text-[var(--agx-ink-3)]">{String(index + 1).padStart(2, "0")}</span>}
         />
       </div>
@@ -428,6 +428,51 @@ function OrbView({ o, index, threads, deployments, kills, onOpenOrb, onReconcile
         />
       )}
     </div>
+  );
+}
+
+/** Click the orb's title to rename it in place: Enter or blur saves, Escape cancels. */
+function OrbTitleEdit({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        aria-label={`Orb name: ${value}. Click to rename`}
+        title="Click to rename orb"
+        onClick={() => {
+          setDraft(value);
+          setEditing(true);
+        }}
+        className="agx-inline -mx-1.5 max-w-full truncate rounded-[8px] px-1.5 text-left transition-colors hover:bg-black/[0.045]"
+      >
+        {value}
+      </button>
+    );
+  }
+
+  const done = (keep: boolean) => {
+    setEditing(false);
+    const next = draft.trim();
+    if (keep && next && next !== value) onCommit(next);
+  };
+
+  return (
+    <input
+      autoFocus
+      aria-label="Orb name"
+      maxLength={64}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => done(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done(true);
+        if (e.key === "Escape") done(false);
+      }}
+      className="-mx-1.5 w-full min-w-0 rounded-[8px] bg-black/[0.045] px-1.5 tracking-[-0.03em] outline-none"
+    />
   );
 }
 

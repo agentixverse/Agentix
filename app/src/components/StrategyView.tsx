@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, FlaskConical, Loader2, PanelRight, Pause, Play, Square } from "lucide-react";
 import { api } from "../api";
-import type { AssistantSelection, AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, MissionDetailData, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
-import { slugName } from "../lib/blank";
+import type { AgentixStrategyFile, BacktestFill, BacktestResponse, CheckStrategyResult, Deployment, JournalEntry, MissionDetailData, PaperOrb, ThreadStatus, TimeHorizonDays, TradeExplanation, VisualGraph } from "../types";
+import { isIncompleteDraft, slugName } from "../lib/blank";
 import { baseSymbolOf, plainProblem, strategyTitle } from "../lib/plain";
 import { find } from "../lib/tree";
 import { useSpotFrame } from "../lib/frame";
+import { useAgentConversation } from "../lib/useAgentConversation";
 import { oneOf, useUrlState } from "../lib/urlState";
-import { ChatPanel, type ChatMessage } from "./ChatPanel";
+import { ChatPanel } from "./ChatPanel";
 import { FlowCanvas } from "./FlowCanvas";
 import { navigableStepIds, SETUP_ID, TreeCanvas } from "./TreeCanvas";
 import { BacktestView } from "./BacktestView";
@@ -24,7 +25,8 @@ export type SaveState = "unsaved" | "saving" | "saved";
 
 interface StrategyViewProps {
   strategy: AgentixStrategyFile;
-  graph: VisualGraph;
+  graph: VisualGraph | null;
+  draftConflict?: { message: string; onReload: () => void } | null;
   backtest: BacktestResponse | null;
   backtestAt: number | null;
   backtesting: boolean;
@@ -36,14 +38,14 @@ interface StrategyViewProps {
   deployment: Deployment | null;
   /** Small facts about the saved strategy, shown under the title. Null for a draft. */
   stats: { createdAt: number; updatedAt?: number; versions: number; runs: number; orders: number } | null;
-  chat: ChatMessage[];
-  chatBusy: boolean;
+  draftId: string;
+  canUndo: boolean;
   onChangeDays: (d: TimeHorizonDays) => void;
   onEnsureReplay: () => void;
   onReplay: () => void;
   onPatch: (inputKey: string, value: number) => void;
   /** a hand edit to the file (name, description, blocks and uses); checked by the host */
-  onEdit: (next: AgentixStrategyFile) => void;
+  onEdit: (next: AgentixStrategyFile) => Promise<boolean | void> | boolean | void;
   /** the host's check of the file as it stands */
   check: CheckStrategyResult | null;
   /** installed threads, for the tools a step can call and the rooms it can listen to */
@@ -62,7 +64,6 @@ interface StrategyViewProps {
   onNew: () => void;
   onDownload: () => void;
   onExplain: (fill: BacktestFill) => Promise<TradeExplanation | null>;
-  onAsk: (text: string, selection: Pick<AssistantSelection, "tab" | "panel" | "selectedStep">) => void;
   onUndo: () => void;
 }
 
@@ -77,6 +78,7 @@ type Tab = (typeof TABS)[number];
 export function StrategyView(props: StrategyViewProps) {
   const { strategy, graph, backtest, deployment, saveState } = props;
   const now = useNow();
+  const studioAgent = useAgentConversation("studio", props.draftId);
   const [aiOpen, setAiOpen] = useState(true);
   // the canvas view, the panel's tab and the step being edited live in the address, so each can be linked and Back works
   const [tab, setTab] = useUrlState<Tab>("panel", "details", oneOf(TABS));
@@ -132,29 +134,33 @@ export function StrategyView(props: StrategyViewProps) {
   const running = Boolean(deployment && ["live", "running"].includes(deployment.status));
   const paused = deployment?.status === "paused";
   const tested = Boolean(backtest);
-  // a strategy with no steps yet has nothing to replay
+  // a strategy with no steps yet or incomplete draft has nothing to replay
   const stepless = "children" in strategy.tree && strategy.tree.children.length === 0;
-  const rulesReady = !stepless && (props.check === null || props.check.passed);
+  const incomplete = isIncompleteDraft(strategy) || Boolean(props.check?.incomplete);
+  const rulesReady = !stepless && !incomplete && (props.check === null || props.check.passed);
+
+  // If the current strategy has no lossless summary graph on initial open, default cleanly to Tree.
+  const initGraphChecked = useRef(false);
+  useEffect(() => {
+    if (!initGraphChecked.current) {
+      initGraphChecked.current = true;
+      if (!graph && view === "summary") {
+        setView("tree");
+      }
+    }
+  }, [graph, view, setView]);
 
   const runBacktestStep = () => {
     setPage("backtest");
     if (!backtest && !props.backtesting) props.onEnsureReplay();
   };
 
-  // Opening the Backtest page on a ready, untested strategy starts its replay automatically.
-  const { onEnsureReplay, backtesting, backtestError } = props;
   useEffect(() => {
-    if (page === "backtest" && rulesReady && !backtest && !backtesting && !backtestError) {
-      onEnsureReplay();
-    }
-  }, [page, rulesReady, backtest, backtesting, backtestError, onEnsureReplay]);
-
-  useEffect(() => {
-    if (props.chatBusy) {
+    if (studioAgent.busy) {
       setAiOpen(true);
       setTab("ai");
     }
-  }, [props.chatBusy]);
+  }, [studioAgent.busy]);
 
   // Keyboard navigation across cards and within Setup items on the Full tree view.
   useEffect(() => {
@@ -244,7 +250,7 @@ export function StrategyView(props: StrategyViewProps) {
   }, [onSave, saveState]);
 
   return (
-    <div>
+    <div className="pb-6">
       {/* The same page title as every other page; actions on the right */}
       <div ref={titleRef} className="relative z-20">
         <PageTitle
@@ -312,9 +318,26 @@ export function StrategyView(props: StrategyViewProps) {
         />
       </div>
 
+      {/* Draft CAS conflict banner */}
+      {props.draftConflict && (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--agx-warning-soft)] px-3.5 py-2 text-[12.5px] text-[var(--agx-warning)]"
+        >
+          <span>{props.draftConflict.message}</span>
+          <button
+            type="button"
+            onClick={props.draftConflict.onReload}
+            className="agx-pill-dark h-7 rounded-[8px] px-3 text-[12px] font-medium"
+          >
+            Reload latest
+          </button>
+        </div>
+      )}
+
       {/* Canvas + agent */}
       <div className={`mt-5 grid gap-3 ${aiOpen ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-        <div ref={spotRef} className="relative h-[440px] lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
+        <div ref={spotRef} className="relative h-[520px] lg:h-[calc(100dvh-192px)] lg:min-h-[580px]">
           {/* The tree's layer covers the whole window and feathers out at its edges; it fits into this spot */}
           <div
             className="agx-fade-all absolute"
@@ -359,7 +382,7 @@ export function StrategyView(props: StrategyViewProps) {
               />
               </div>
             )}
-            {frame && summarySeen && (
+            {frame && summarySeen && graph && (
               <div className={`absolute inset-0 ${shown("summary") ? "" : "pointer-events-none invisible opacity-0"}`}>
                 <FlowCanvas
                   strategy={strategy}
@@ -375,8 +398,38 @@ export function StrategyView(props: StrategyViewProps) {
               </div>
             )}
           </div>
+          {page === "rules" && view === "summary" && !graph && (
+            <div className="absolute inset-0 flex items-center justify-center pt-[104px] sm:pt-[56px]">
+              <div className="agx-tile max-w-md rounded-[20px] p-6 text-center">
+                <h3 className="text-[15px] font-medium text-[var(--agx-ink)]">
+                  {incomplete ? "Draft is incomplete" : "Summary flow unavailable for this strategy"}
+                </h3>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--agx-ink-2)]">
+                  {incomplete
+                    ? "Add a description and steps in Full tree or JSON to build your strategy."
+                    : "This strategy uses advanced Composer structure (multiple entries, parallel branches, non-spot calls, or custom tools) that cannot be losslessly reduced to a 3-stage flow. Edit it authoritatively in Full tree or JSON."}
+                </p>
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setView("tree")}
+                    className="agx-pill-dark h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium"
+                  >
+                    Open Full tree
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("json")}
+                    className="agx-pill h-8 rounded-[9px] px-3.5 text-[12.5px] text-[var(--agx-ink)]"
+                  >
+                    Open JSON
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {page === "rules" && view === "json" && (
-            <div className="absolute inset-0 flex flex-col pt-[52px]">
+            <div className="absolute inset-0 flex flex-col pt-[104px] sm:pt-[56px]">
               <div className="agx-tile flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px]">
                 <JsonEditor
                   label="Strategy file as JSON"
@@ -388,7 +441,7 @@ export function StrategyView(props: StrategyViewProps) {
             </div>
           )}
           {page === "missions" && (
-            <div className="absolute inset-0 flex flex-col pt-[52px]">
+            <div className="absolute inset-0 flex flex-col pt-[56px]">
               <div className="agx-tile flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
                 <RunsPanel
                   strategyId={props.strategyId}
@@ -416,14 +469,16 @@ export function StrategyView(props: StrategyViewProps) {
               onExplain={props.onExplain}
             />
           )}
-          <div className="absolute left-0 top-0 z-10">
-            <Segmented value={page} options={[...PAGES]} labels={{ rules: "Rules", backtest: "Backtest", missions: "Missions" }} onChange={setPage} />
-          </div>
-          {page === "rules" && (
-            <div className="absolute right-0 top-0 z-10">
-              <Segmented value={view} options={[...VIEWS]} labels={{ tree: "Full tree", summary: "Summary", json: "JSON" }} onChange={setView} />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-2">
+            <div className="pointer-events-auto">
+              <Segmented value={page} options={[...PAGES]} labels={{ rules: "Rules", backtest: "Backtest", missions: "Missions" }} onChange={setPage} />
             </div>
-          )}
+            {page === "rules" && (
+              <div className="pointer-events-auto">
+                <Segmented value={view} options={[...VIEWS]} labels={{ tree: "Full tree", summary: "Summary", json: "JSON" }} onChange={setView} />
+              </div>
+            )}
+          </div>
           <div className="absolute right-3 top-14 z-10 flex items-center gap-2">
             {props.patching && (
               <span className="pointer-events-none rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-[var(--agx-ink-2)] shadow-sm">Replaying the new rules…</span>
@@ -431,13 +486,13 @@ export function StrategyView(props: StrategyViewProps) {
           </div>
           {page === "rules" && view !== "json" && (
             <div className="pointer-events-none absolute bottom-3 right-4 text-[11.5px] text-[var(--agx-ink-3)]">
-              {view === "tree" ? "Click a card or item · Arrow keys to move" : "Click any number to change it"}
+              {view === "tree" ? "Click a card or item · Arrow keys to move" : graph ? "Click any number to change it" : "Full tree and JSON are authoritative"}
             </div>
           )}
         </div>
 
         {aiOpen && (
-          <aside className="agx-tile relative z-[1] flex h-[440px] min-w-0 flex-col rounded-[20px] p-4 lg:h-[calc(100vh-200px)] lg:min-h-[460px]">
+          <aside className="agx-tile relative z-[1] mb-4 flex min-h-[480px] min-w-0 flex-col rounded-[20px] p-4 lg:mb-0 lg:h-[calc(100dvh-192px)] lg:min-h-[580px]">
             {inspectMission ? (
               <div className="-m-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px]">
                 <MissionInspector key={missionId} missionId={missionId} detail={activeMissionDetail} now={now} />
@@ -488,9 +543,28 @@ export function StrategyView(props: StrategyViewProps) {
                       />
                     ))}
                   {tab === "ai" && (
-                    <ChatPanel messages={props.chat} busy={props.chatBusy} onUndo={props.onUndo} create={stepless}
+                    <ChatPanel
+                      messages={studioAgent.messages}
+                      partialText={studioAgent.partialText}
+                      tools={studioAgent.tools}
+                      busy={studioAgent.busy}
+                      configured={studioAgent.configured}
+                      runFailure={studioAgent.runFailure}
+                      error={studioAgent.error}
+                      canUndo={props.canUndo}
+                      onUndo={props.onUndo}
+                      onAbort={studioAgent.abort}
+                      onContinue={studioAgent.continueRun}
+                      create={stepless}
                       suggestions={page === "backtest" ? ["Explain this backtest", "How much did fees cost?"] : page === "missions" ? ["Which version is running?", "Have any orders filled?"] : [selected ? "Explain this step" : "Explain the entry rule", "How is my position protected?"]}
-                      onSend={(text) => props.onAsk(text, { tab: page, panel: page === "rules" ? view : undefined, selectedStep: page === "rules" ? selected ?? undefined : undefined })} />
+                      onSend={(text, mode) =>
+                        studioAgent.submit(text, mode, {
+                          tab: page,
+                          panel: page === "rules" ? view : undefined,
+                          selectedStep: page === "rules" ? selected ?? undefined : undefined,
+                        })
+                      }
+                    />
                   )}
                 </div>
               </>

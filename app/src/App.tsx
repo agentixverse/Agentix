@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NeedsYou } from "./components/NeedsYou";
 import { AlertTriangle, BookOpen, Boxes, Columns3, Home, OctagonX, Orbit, Plus, ShieldAlert } from "lucide-react";
-import { api } from "./api";
+import { api, DraftConflictError } from "./api";
 import { StrategiesBoard, type BoardColumn } from "./components/Board";
 import { BuildHome, type BuildPhase, type HomeStrategy, type ReplayState } from "./components/BuildHome";
 import { InsightsToast, type Insight } from "./components/InsightsToast";
 import { Toaster } from "./components/Toaster";
 import { toast } from "sonner";
-import { chatHistory, type ChatMessage } from "./components/ChatPanel";
-import type { AssistantSelection, AssistantView } from "./types";
+import {
+  dispatchAgentEvent,
+  newAgentRequestId,
+  notifyAgentStreamReconnect,
+} from "./lib/useAgentConversation";
+import type { AgentHarnessEvent, AgentPreferences, AssistantView } from "./types";
 import { GuardrailsPage, ThreadsPage } from "./components/Pages";
 import { JournalPage } from "./components/JournalPage";
 import { OrbsPage } from "./components/OrbsPage";
 import { SectorSelector } from "./components/SectorSelector";
 import { StartDialog } from "./components/StartDialog";
 import { StrategyView, type SaveState } from "./components/StrategyView";
-import { blankStrategy, slugName } from "./lib/blank";
+import { blankStrategy, isIncompleteDraft, newDraftId, newOperationId } from "./lib/blank";
 import { returnFocus } from "./lib/focusReturn";
 import { trackDockSpace } from "./lib/frame";
 import { checkEveryWords, signalOf, strategyTitle } from "./lib/plain";
@@ -90,9 +94,16 @@ function parseRoute(path: string): Route {
   if (a === "guardrails") return { view: "guards" };
   return { view: "home" };
 }
-type Snapshot = { strategy: AgentixStrategyFile; graph: VisualGraph; pool?: string; check?: CheckStrategyResult | null };
-
 const ACTIVE = ["live", "running", "starting", "paused", "awaiting_approval", "winding_down"];
+
+function readDraftIdFromUrl(): string | null {
+  try {
+    const d = new URLSearchParams(window.location.search).get("draft")?.trim();
+    return d ? d : null;
+  } catch {
+    return null;
+  }
+}
 
 export function App() {
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
@@ -144,14 +155,24 @@ export function App() {
   const [patching, setPatching] = useState(false);
   const testSeq = useRef(0);
 
-  // Build + ask the agent
+  // Build + ask the agent + host-owned draft revisions
   const [buildPhase, setBuildPhase] = useState<BuildPhase>("idle");
   const [buildError, setBuildError] = useState<string | null>(null);
-  const [chat, setChat] = useState<ChatMessage[]>([]);
-  const [chatBusy, setChatBusy] = useState(false);
-  const undoStack = useRef<Snapshot[]>([]);
+  const [draftId, setDraftId] = useState<string>(() => readDraftIdFromUrl() ?? newDraftId());
+  const draftIdRef = useRef<string>(draftId);
+  const draftHeadRef = useRef<string | null>(null);
+  const inFlightCommitsRef = useRef<number>(0);
+  const draftInitPromiseRef = useRef<Promise<void> | null>(null);
+  const draftSessionSeq = useRef(0);
+  const [canUndo, setCanUndo] = useState(false);
+  const [draftConflict, setDraftConflict] = useState<{ message: string; onReload: () => void } | null>(null);
+  const [agentPrefs, setAgentPrefs] = useState<AgentPreferences>({
+    autoBacktestOnEdit: false,
+    notes: [],
+    version: 0,
+    updatedAt: null,
+  });
   const opening = useRef(false);
-  const msgId = useRef(0);
   const agentRequest = useRef(0);
 
   // Runtime state from the host
@@ -164,7 +185,6 @@ export function App() {
   const [missionDep, setMissionDep] = useState<Record<string, string>>({});
   const [journalMore, setJournalMore] = useState<number | undefined>(undefined);
   const [journalLoadingMore, setJournalLoadingMore] = useState(false);
-  const [askingName, setAskingName] = useState<string | null>(null);
 
   // Overlays
   const [showStart, setShowStart] = useState(false);
@@ -180,14 +200,14 @@ export function App() {
   // A strategy is a container: its id stays, its content changes by version, and each deploy is one run.
   const boardColumns = useMemo<BoardColumn[]>(() => {
     const cols = new Map<string, BoardColumn>();
-    for (const sv of saved) cols.set(`s:${sv.id}`, { key: `s:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph, saved: sv, runs: [] });
+    for (const sv of saved) cols.set(`s:${sv.id}`, { key: `s:${sv.id}`, strategy: sv.strategy, graph: sv.visualGraph ?? undefined, saved: sv, runs: [] });
     const newest = [...deployments].sort((x, y) => Number(y.id) - Number(x.id));
     for (const d of newest) {
       const key = d.strategyId !== undefined && cols.has(`s:${d.strategyId}`) ? `s:${d.strategyId}` : `d:${d.id}`;
       let col = cols.get(key);
       if (!col) {
         if (!d.strategy) continue;
-        col = { key, strategy: d.strategy, graph: d.visualGraph, runs: [] };
+        col = { key, strategy: d.strategy, graph: d.visualGraph ?? undefined, runs: [] };
         cols.set(key, col);
       }
       col.runs.push({ deployment: d, feed: [], orbName: orbs.find((o) => o.id === d.orbId)?.name });
@@ -211,19 +231,33 @@ export function App() {
   // strategies replay on their own; saved ones replay when asked, or reuse a Composer replay.
   const [replays, setReplays] = useState<Record<string, ReplayState>>({});
   const replayBusy = useRef(false);
+  const checkedSavedReplays = useRef(new Set<string>());
   const [replayAsk, setReplayAsk] = useState<string[]>([]);
   useEffect(() => {
     if (!boot || replayBusy.current) return;
-    const todo = homeStrategies.filter((h) => !replays[h.strategy.name] && (h.deployment || replayAsk.includes(h.strategy.name)));
+    const todo = homeStrategies.filter(
+      (h) => !replays[h.strategy.name] && (replayAsk.includes(h.strategy.name) || (h.deployment && !checkedSavedReplays.current.has(h.strategy.name))),
+    );
     if (todo.length === 0) return;
     replayBusy.current = true;
     (async () => {
       for (const h of todo) {
         const name = h.strategy.name;
+        const explicitAsk = replayAsk.includes(name);
+        checkedSavedReplays.current.add(name);
         setReplays((r) => ({ ...r, [name]: { state: "loading" } }));
         try {
           const ask = { strategy: h.strategy, days: 30 as const, capitalUsdc: 10_000, feeBps: 30, slippageBps: 10 };
-          const res = (await api.savedReplay(ask).catch(() => ({ report: null }))).report ?? (await api.backtest({ ...ask, sweep: false }));
+          const cached = (await api.savedReplay(ask).catch(() => ({ report: null }))).report;
+          const res = cached ?? (explicitAsk || agentPrefs.autoBacktestOnEdit ? await api.backtest({ ...ask, sweep: false }) : null);
+          if (!res) {
+            setReplays((r) => {
+              const next = { ...r };
+              delete next[name];
+              return next;
+            });
+            continue;
+          }
           const hold = res.summary.benchmarkReturnPct ?? res.benchmark?.totalReturnPct;
           setReplays((r) => ({ ...r, [name]: { state: "done", ret: res.summary.totalReturnPct, ...(hold !== undefined ? { hold } : {}), at: res.replayedAt ?? Date.now() } }));
         } catch (err) {
@@ -231,9 +265,9 @@ export function App() {
         }
       }
       replayBusy.current = false;
-      setReplayAsk((a) => [...a]);
+      setReplayAsk((a) => a.filter((n) => !todo.some((h) => h.strategy.name === n)));
     })();
-  }, [boot, homeStrategies, replays, replayAsk]);
+  }, [boot, homeStrategies, replays, replayAsk, agentPrefs.autoBacktestOnEdit]);
 
   const [dismissed, setDismissed] = useState<string[]>([]);
 
@@ -276,7 +310,7 @@ export function App() {
         setBacktest(kept.report);
         setBacktestAt(kept.report.replayedAt ?? null);
         setBacktesting(false);
-        withSweep(kept.report);
+        if (!cachedOnly) withSweep(kept.report);
         return;
       }
       if (cachedOnly) return;
@@ -346,8 +380,11 @@ export function App() {
     setSaved(data.strategies ?? []);
     if (prevSector && nextSector && prevSector !== nextSector) {
       agentRequest.current++;
-      setChatBusy(false);
-      setChat([]);
+      const nextDraftId = newDraftId();
+      draftIdRef.current = nextDraftId;
+      setDraftId(nextDraftId);
+      draftHeadRef.current = null;
+      setCanUndo(false);
       setBuildError(null);
       setShowStart(false);
       testSeq.current++;
@@ -356,6 +393,7 @@ export function App() {
       setJournalMore(undefined);
       setMissionDep({});
       setReplays({});
+      checkedSavedReplays.current.clear();
       setReplayAsk([]);
       setBacktest(null);
       setBacktestAt(null);
@@ -364,11 +402,74 @@ export function App() {
     }
   }, []);
 
+  const refreshPreferences = useCallback(async () => {
+    try {
+      const prefs = await api.getAgentPreferences();
+      setAgentPrefs(prefs);
+    } catch {
+      /* default autoBacktestOnEdit: false stays active */
+    }
+  }, []);
+
+  const reloadDraftFromHost = useCallback(async (id: string) => {
+    const st = await api.getDraftState(id);
+    if (draftIdRef.current !== id) return;
+    draftHeadRef.current = st.revisionId;
+    if (st.strategy) setStrategy(st.strategy);
+    setGraph(st.visualGraph);
+    setCheck(st.check);
+    setCanUndo(st.canUndo);
+    setDraftConflict(null);
+  }, []);
+
+  const syncInitialDraftHead = useCallback(async (id: string, s: AgentixStrategyFile, seq: number) => {
+    try {
+      const st = await api.getDraftState(id);
+      if (draftSessionSeq.current !== seq || draftIdRef.current !== id) return;
+      if (st.revisionId && st.strategy && JSON.stringify(st.strategy) === JSON.stringify(s)) {
+        draftHeadRef.current = st.revisionId;
+        setGraph(st.visualGraph);
+        setCheck(st.check);
+        setCanUndo(st.canUndo);
+        setDraftConflict(null);
+        return;
+      }
+      inFlightCommitsRef.current += 1;
+      let committed;
+      try {
+        committed = await api.commitDraft(id, {
+          expectedHead: st.revisionId,
+          operationId: newOperationId(),
+          sourceGroup: "open",
+          strategy: s,
+        });
+      } finally {
+        inFlightCommitsRef.current = Math.max(0, inFlightCommitsRef.current - 1);
+      }
+      if (draftSessionSeq.current !== seq || draftIdRef.current !== id) return;
+      draftHeadRef.current = committed.revisionId;
+      setGraph(committed.visualGraph);
+      setCheck(committed.check);
+      setCanUndo(committed.canUndo);
+      setDraftConflict(null);
+    } catch (err) {
+      if (draftSessionSeq.current !== seq || draftIdRef.current !== id) return;
+      if (err instanceof DraftConflictError) {
+        draftHeadRef.current = err.conflict.currentHead;
+        setDraftConflict({
+          message: err.message,
+          onReload: () => void reloadDraftFromHost(id),
+        });
+      }
+    }
+  }, [reloadDraftFromHost]);
+
   const refreshBoot = useCallback(async () => {
     const data = await api.bootstrap();
     applyBoot(data);
+    void refreshPreferences();
     return data;
-  }, [applyBoot]);
+  }, [applyBoot, refreshPreferences]);
 
   useEffect(() => {
     refreshBoot().catch((err) => setBootError(err instanceof Error ? err.message : "Could not connect to Agentix"));
@@ -377,18 +478,32 @@ export function App() {
 
   // Live updates
   useEffect(() => {
+    let openedOnce = false;
     const es = new EventSource("/api/stream");
-    es.onopen = () => setConnected(true);
+    es.onopen = () => {
+      setConnected(true);
+      if (openedOnce) {
+        notifyAgentStreamReconnect();
+      }
+      openedOnce = true;
+    };
     es.onerror = () => setConnected(false);
     es.onmessage = (ev) => {
       try {
-        const msg = JSON.parse(ev.data) as { type: string; sectorId?: string; data: any };
+        const msg = JSON.parse(ev.data) as { type: string; sectorId?: string; event?: AgentHarnessEvent; data: any };
         if (msg.type === "sector") {
           if (msg.data?.id && String(msg.data.id) === sectorIdRef.current) return;
           void refreshBoot().then(() => loadJournal());
           return;
         }
         if (msg.sectorId && sectorIdRef.current && msg.sectorId !== sectorIdRef.current) return;
+        if (msg.type === "agent.event") {
+          const harnessEv = (msg.event ?? msg.data) as AgentHarnessEvent | undefined;
+          if (harnessEv && typeof harnessEv.type === "string" && typeof harnessEv.conversationId === "string") {
+            dispatchAgentEvent(harnessEv);
+          }
+          return;
+        }
         if (msg.type === "orb" && msg.data?.id) {
           setOrbs((prev) => [msg.data as PaperOrb, ...prev.filter((o) => o.id !== msg.data.id)]);
         } else if (msg.type === "deployment" && msg.data?.id) {
@@ -405,6 +520,29 @@ export function App() {
           if (entry.type === "mission.started" && entry.missionId && depId !== undefined) {
             setMissionDep((m) => ({ ...m, [entry.missionId!]: String(depId) }));
           }
+        } else if (msg.type === "draft.updated" && msg.data?.draftId) {
+          const updatedDraftId = String(msg.data.draftId);
+          const updatedRevId = typeof msg.data.revisionId === "string" ? msg.data.revisionId : null;
+          if (
+            inFlightCommitsRef.current === 0 &&
+            updatedDraftId === draftIdRef.current &&
+            updatedRevId &&
+            updatedRevId !== draftHeadRef.current
+          ) {
+            void reloadDraftFromHost(updatedDraftId);
+          }
+        } else if (msg.type === "preferences.updated") {
+          const prefs = (msg.data as { preferences?: AgentPreferences } | undefined)?.preferences;
+          if (prefs && typeof prefs.autoBacktestOnEdit === "boolean") {
+            setAgentPrefs({
+              autoBacktestOnEdit: prefs.autoBacktestOnEdit,
+              notes: Array.isArray(prefs.notes) ? prefs.notes : [],
+              version: prefs.version ?? 0,
+              updatedAt: prefs.updatedAt ?? null,
+            });
+          } else {
+            void api.getAgentPreferences().then(setAgentPrefs).catch(() => {});
+          }
         }
       } catch {
         /* skip a bad frame */
@@ -414,18 +552,24 @@ export function App() {
       es.close();
       setConnected(false);
     };
-  }, [upsertDeployment]);
+  }, [upsertDeployment, reloadDraftFromHost]);
 
   /** Put a strategy on the Composer. */
   const open = useCallback(
     (
       s: AgentixStrategyFile,
-      g: VisualGraph,
-      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse; noReplay?: boolean } = {},
+      g: VisualGraph | null,
+      opts: { saved?: SavedStrategyRecord; pool?: string; check?: CheckStrategyResult | null; tested?: BacktestResponse; noReplay?: boolean; draftId?: string } = {},
     ) => {
       testSeq.current++;
       agentRequest.current++;
-      setChatBusy(false);
+      const seq = ++draftSessionSeq.current;
+      const nextDraftId = opts.draftId ?? (opts.saved ? `saved-${opts.saved.id}` : newDraftId());
+      draftIdRef.current = nextDraftId;
+      setDraftId(nextDraftId);
+      draftHeadRef.current = null;
+      setCanUndo(false);
+      setDraftConflict(null);
       setSessionKey((k) => k + 1);
       setStrategy(s);
       setGraph(g);
@@ -434,9 +578,8 @@ export function App() {
       setSavedId(opts.saved?.id ?? null);
       setVersionId(opts.saved?.versionId ?? null);
       setSaveState(opts.saved ? "saved" : "unsaved");
-      setChat([]);
-      undoStack.current = [];
-      navigate(opts.saved ? `/strategies/${opts.saved.id}` : "/strategies/draft");
+      navigate(opts.saved ? `/strategies/${opts.saved.id}` : `/strategies/draft?draft=${encodeURIComponent(nextDraftId)}`);
+      draftInitPromiseRef.current = syncInitialDraftHead(nextDraftId, s, seq);
       if (opts.tested) {
         setBacktest(opts.tested);
         setBacktestAt(opts.tested.replayedAt ?? Date.now());
@@ -448,62 +591,121 @@ export function App() {
         setBacktesting(false);
         setBacktestError(null);
         // Check for an instant kept replay on saved strategies without forcing a slow fresh run until Backtest is requested.
-        if (!opts.noReplay) void replay(s, days, opts.pool, false, true);
+        if (!opts.noReplay && !isIncompleteDraft(s)) void replay(s, days, opts.pool, false, true);
       }
     },
-    [days, replay, navigate],
+    [days, replay, navigate, syncInitialDraftHead],
   );
 
-  // A strategy URL opened directly (reload, shared link, back button): load that strategy.
+  // A strategy URL opened directly (reload, shared link, back button): load that strategy or persisted draft.
   useEffect(() => {
     if (!boot) return;
     if (route.strategyId !== undefined && route.strategyId !== savedId) {
       const sv = saved.find((x) => x.id === route.strategyId);
-      if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
+      if (sv) open(sv.strategy, sv.visualGraph ?? null, { saved: sv });
       else navigate(PATH.board, true);
-    } else if (route.draft && !strategy) {
-      navigate("/strategies/new", true);
-    } else if (route.view === "composer" && route.strategyId === undefined && !route.draft && !strategy && !opening.current) {
-      // "+" opens a real, blank, unsaved strategy (lib/blank.ts), checked by the host like any other
-      opening.current = true;
-      const blank = blankStrategy();
-      api
-        .checkStrategy(blank)
-        .then((r) => r.visualGraph && open(blank, r.visualGraph, { check: r.check, noReplay: true }))
-        .catch((err) => say(err instanceof Error ? err.message : "Could not start a new strategy", true))
-        .finally(() => {
-          opening.current = false;
-        });
+    } else if (route.view === "composer" && route.strategyId === undefined && !strategy && !opening.current) {
+      const urlDraftId = readDraftIdFromUrl();
+      if (urlDraftId) {
+        opening.current = true;
+        api
+          .getDraftState(urlDraftId)
+          .then((res) => {
+            if (res.strategy) {
+              open(res.strategy, res.visualGraph ?? null, {
+                check: res.check ?? null,
+                draftId: urlDraftId,
+              });
+            } else {
+              const blank = blankStrategy();
+              return api.checkStrategy(blank).then((r) =>
+                open(blank, r.visualGraph ?? null, { check: r.check, noReplay: true, draftId: urlDraftId }),
+              );
+            }
+          })
+          .catch(() => {
+            if (route.draft) navigate("/strategies/new", true);
+          })
+          .finally(() => {
+            opening.current = false;
+          });
+      } else if (route.draft) {
+        navigate("/strategies/new", true);
+      } else {
+        // "+" opens a real, blank, unsaved strategy (lib/blank.ts), checked by the host like any other
+        opening.current = true;
+        const blank = blankStrategy();
+        api
+          .checkStrategy(blank)
+          .then((r) => open(blank, r.visualGraph ?? null, { check: r.check, noReplay: true }))
+          .catch((err) => say(err instanceof Error ? err.message : "Could not start a new strategy", true))
+          .finally(() => {
+            opening.current = false;
+          });
+      }
     }
   }, [boot, route, savedId, saved, strategy, open, navigate, orb]);
 
-  // One way every hand edit lands: remembered for undo, marked unsaved, checked by the host, graph redrawn.
+  // One way every hand edit lands: committed through host CAS draft revisions, checked by the host, graph updated.
+  // Returns true on commit success, false on 409 conflict or error so JsonEditor keeps local edits dirty.
   const applyEdit = useCallback(
-    async (next: AgentixStrategyFile) => {
-      if (!strategy || !graph) return;
+    async (next: AgentixStrategyFile): Promise<boolean> => {
+      if (!strategy) return false;
+      const activeDraftId = draftIdRef.current;
       agentRequest.current++;
-      setChatBusy(false);
-      undoStack.current.push({ strategy, graph, pool: poolAddress, check });
       testSeq.current++;
-      setBacktest(null);
-      setBacktestAt(null);
-      setBacktesting(false);
-      setStrategy(next);
-      setSaveState("unsaved");
+      inFlightCommitsRef.current += 1;
       try {
-        const r = await api.checkStrategy(next);
-        setCheck(r.check);
-        if (r.visualGraph) setGraph(r.visualGraph);
+        if (draftInitPromiseRef.current) await draftInitPromiseRef.current;
+        if (draftIdRef.current !== activeDraftId) return false;
+        const committed = await api.commitDraft(activeDraftId, {
+          expectedHead: draftHeadRef.current,
+          operationId: newOperationId(),
+          sourceGroup: "manual:edit",
+          strategy: next,
+        });
+        if (draftIdRef.current !== activeDraftId) return false;
+        draftHeadRef.current = committed.revisionId;
+        setBacktest(null);
+        setBacktestAt(null);
+        setBacktesting(false);
+        setStrategy(committed.strategy);
+        setSaveState("unsaved");
+        setCheck(committed.check);
+        setGraph(committed.visualGraph);
+        setCanUndo(committed.canUndo);
+        setDraftConflict(null);
+        if (agentPrefs.autoBacktestOnEdit && !committed.incomplete && committed.check.passed) {
+          void replay(committed.strategy, days, poolAddress, false, false);
+        }
+        return true;
       } catch (err) {
-        say(err instanceof Error ? err.message : "Could not check that change", true);
+        if (err instanceof DraftConflictError) {
+          setDraftConflict({
+            message: err.message,
+            onReload: () => void reloadDraftFromHost(activeDraftId),
+          });
+          say("Draft was updated elsewhere. Reload latest to avoid overwriting changes.", true);
+        } else {
+          say(err instanceof Error ? err.message : "Could not save draft edit", true);
+        }
+        return false;
+      } finally {
+        inFlightCommitsRef.current = Math.max(0, inFlightCommitsRef.current - 1);
       }
     },
-    [strategy, graph, poolAddress, check],
+    [strategy, agentPrefs.autoBacktestOnEdit, days, poolAddress, replay, reloadDraftFromHost],
   );
 
   const newStrategy = () => {
     agentRequest.current++;
-    setChatBusy(false);
+    draftSessionSeq.current++;
+    const nextDraftId = newDraftId();
+    draftIdRef.current = nextDraftId;
+    setDraftId(nextDraftId);
+    draftHeadRef.current = null;
+    setCanUndo(false);
+    setDraftConflict(null);
     testSeq.current++;
     setStrategy(null);
     setGraph(null);
@@ -516,198 +718,156 @@ export function App() {
     setSavedId(null);
     setVersionId(null);
     setSaveState("unsaved");
-    setChat([]);
-    undoStack.current = [];
     navigate("/strategies/new");
   };
 
-  const createDraft = async (prompt: string) => {
-    const request = ++agentRequest.current;
-    const startPath = location.pathname;
-    const res = await api.author({ prompt, days });
-    if (request !== agentRequest.current || location.pathname !== startPath) return;
-    if (res.check && !res.check.passed) throw new Error(res.check.refusals?.[0]?.reason ?? "The generated rules did not pass validation.");
-    const pool = res.pool?.poolAddress ?? res.pool?.address;
-    open(res.strategy, res.visualGraph, { pool, check: res.check ?? null, noReplay: true });
-    setChat([
-      { id: ++msgId.current, role: "you", text: prompt },
-      { id: ++msgId.current, role: "agentix", text: res.summary, steps: res.steps, source: res.assistant ? "AI draft" : "Local planner" },
-    ]);
-    say(res.assistant ? "AI draft ready. Review the rules before deploying." : "Built with the local planner. Review the rules before deploying.");
-  };
-
-  const isDiscussionPrompt = (text: string): boolean => {
-    const t = text.trim();
-    const hasMarket =
-      /\b(?:SOL|BONK|WIF|JUP|RAY|ETH|BTC|USDC|USDT|PYTH|ORCA|JTO|POPCAT|PENGU)\b/i.test(t) ||
-      /\b[A-Za-z][A-Za-z0-9]{1,9}\s*\/\s*(?:USDC|USDT|USD|SOL)\b/i.test(t);
-    const hasRule =
-      /\b(?:rsi|ema|sma|macd|atr|bollinger|vwap|stop[\s-]?loss|take[\s-]?profit|above|below|under|over|cross(?:es|ing|over)?|breakout|drop(?:s|ped)?|fall(?:s|ing)?|dip(?:s|ped)?|pullbacks?|rebound|oversold|overbought|mean\s+reversion)\b/i.test(
-        t,
-      ) || /\b(?:buy|sell|long)\s+\$?\d+/i.test(t);
-    const explicitDiscuss =
-      /^\s*(?:discuss|let'?s\s+(?:discuss|talk|brainstorm|plan|design)|help\s+me\s+(?:build|design|create|plan|think|come\s+up)|i\s+want\s+to\s+(?:build|make|design|create|discuss)\s+(?:a\s+)?strategy|brainstorm|chat|hi|hello|hey)\b/i.test(
-        t,
-      );
-    return (!hasMarket && !hasRule) || (explicitDiscuss && !(hasMarket && hasRule));
-  };
-
   const handleBuild = async (prompt: string) => {
-    if (isDiscussionPrompt(prompt)) {
-      const blank = blankStrategy();
-      const request = ++agentRequest.current;
-      testSeq.current++;
-      setBuildPhase("writing");
-      setBuildError(null);
-      try {
-        const checked = await api.checkStrategy(blank);
-        if (request !== agentRequest.current) return;
-        const blankGraph: VisualGraph = checked.visualGraph ?? {
-          strategyName: blank.name,
-          directions: "",
-          nodes: [],
-          edges: [],
-          blockToNodeId: {},
-        };
-        setStrategy(blank);
-        setGraph(blankGraph);
-        setCheck(checked.check ?? null);
-        setPoolAddress(undefined);
-        setBacktest(null);
-        setBacktestAt(null);
-        setBacktesting(false);
-        setBacktestError(null);
-        setSavedId(null);
-        setVersionId(null);
-        setSaveState("unsaved");
-        setSessionKey((k) => k + 1);
-        undoStack.current = [];
-        setChat([{ id: ++msgId.current, role: "you", text: prompt }]);
-        setChatBusy(true);
-        navigate("/strategies/new?panel=ai");
-        setBuildPhase("idle");
-        const result = await api.ask({
-          prompt,
-          view: "composer",
-          sectorId: sectorId ?? "1",
-          tab: "rules",
-          panel: "ai",
-          draft: blank,
-          history: [],
-        });
-        if (request === agentRequest.current) {
-          setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: result.text, source: result.assistant ? "Agentix" : "Local summary" }]);
-        }
-      } catch (err) {
-        if (request === agentRequest.current) {
-          setChat((c) => [...c, { id: ++msgId.current, role: "agentix", text: err instanceof Error ? err.message : "Could not reach the assistant.", error: true }]);
-        }
-      } finally {
-        if (request === agentRequest.current) {
-          setChatBusy(false);
-          setBuildPhase("idle");
-        }
-      }
-      return;
-    }
+    const clean = prompt.trim();
+    if (!clean) return;
+    const blank = blankStrategy();
+    const request = ++agentRequest.current;
+    testSeq.current++;
     setBuildPhase("writing");
     setBuildError(null);
     try {
-      await createDraft(prompt);
-    } catch (err) {
-      setBuildError(err instanceof Error ? err.message : "Could not build that idea");
-    } finally {
-      setBuildPhase("idle");
-    }
-  };
-
-  const handleAsk = async (text: string, selection: Pick<AssistantSelection, "tab" | "panel" | "selectedStep">) => {
-    if (!strategy || !graph || !sectorId || chatBusy) return;
-    const request = ++agentRequest.current;
-    const current = () => request === agentRequest.current;
-    const add = (message: Omit<ChatMessage, "id">) => {
-      if (!current()) return;
-      const id = ++msgId.current;
-      setChat(c => [...c, { ...message, id }]);
-    };
-    const ask = async () => {
-      const result = await api.ask({
-        prompt: text, view: "composer", sectorId, ...selection,
-        strategyId: savedId ?? undefined, draft: strategy,
-        backtest: backtest ? { ...backtest.summary, days } : undefined, history: chatHistory(chat),
-      });
-      add({ role: "agentix", text: result.text, source: result.assistant ? "Agentix" : "Local summary" });
-    };
-    add({ role: "you", text });
-    setChatBusy(true);
-    try {
-      // Questions and open-ended strategy discussions use the conversational path, never fabricating a random BONK draft.
-      const blank = "children" in strategy.tree && !strategy.tree.children.length && !Object.keys(strategy.inputs ?? {}).length && !strategy.directions;
-      const question = /^(?:what|why|how|when|where|which|who|does|do|is|are|was|were|should|explain|describe|tell me|show me|summari[sz]e|have|has|did|could you explain)\b/i.test(text);
-      const instruction = /\b(?:set|change|switch|adjust|update|build|create|make|use|buy|sell|raise|lower|increase|reduce|decrease|move|add|remove|replace|extend|shorten|tighten|loosen|edit|trade)\b/i.test(text);
-      if (question || (blank && isDiscussionPrompt(text)) || (!instruction && (!/\d/.test(text) || text.endsWith("?")))) return await ask();
-      const res = await api.author({ prompt: text, previousStrategy: blank ? undefined : strategy, days });
-      if (!current()) return;
-      if (res.edit?.question) return await ask();
-      if (res.check && !res.check.passed) throw new Error(res.check.refusals?.[0]?.reason ?? "These rules did not pass validation.");
-      if (res.edit && !res.edit.changed) {
-        add({ role: "agentix", text: res.summary });
-        return;
-      }
-      undoStack.current.push({ strategy, graph, pool: poolAddress, check });
-      const pool = res.pool?.poolAddress ?? res.pool?.address ?? poolAddress;
-      setStrategy(res.strategy);
-      setGraph(res.visualGraph);
-      setCheck(res.check ?? null);
-      setPoolAddress(pool);
-      setSaveState("unsaved");
+      const checked = await api.checkStrategy(blank);
+      if (request !== agentRequest.current) return;
+      const seq = ++draftSessionSeq.current;
+      const nextDraftId = newDraftId();
+      draftIdRef.current = nextDraftId;
+      setDraftId(nextDraftId);
+      draftHeadRef.current = null;
+      setCanUndo(false);
+      setDraftConflict(null);
+      setStrategy(blank);
+      setGraph(checked.visualGraph ?? null);
+      setCheck(checked.check ?? null);
+      setPoolAddress(undefined);
       setBacktest(null);
       setBacktestAt(null);
-      add({ role: "agentix", text: res.summary, steps: res.edit ? undefined : res.steps, canUndo: true, source: res.assistant ? "AI draft" : "Local planner" });
-      void replay(res.strategy, days, pool);
+      setBacktesting(false);
+      setBacktestError(null);
+      setSavedId(null);
+      setVersionId(null);
+      setSaveState("unsaved");
+      setSessionKey((k) => k + 1);
+      const initPromise = syncInitialDraftHead(nextDraftId, blank, seq);
+      draftInitPromiseRef.current = initPromise;
+      navigate(`/strategies/new?panel=ai&draft=${encodeURIComponent(nextDraftId)}`);
+      setBuildPhase("idle");
+      await initPromise;
+      if (request !== agentRequest.current || draftIdRef.current !== nextDraftId) return;
+      await api.submitAgentConversation("studio", nextDraftId, {
+        requestId: newAgentRequestId(),
+        mode: "input",
+        text: clean,
+        runKind: "draft",
+      });
     } catch (err) {
-      add({ role: "agentix", text: err instanceof Error ? err.message : "Could not complete the request", error: true });
+      if (request === agentRequest.current) {
+        setBuildError(err instanceof Error ? err.message : "Could not start the strategy agent.");
+      }
     } finally {
-      if (current()) setChatBusy(false);
+      if (request === agentRequest.current) {
+        setBuildPhase("idle");
+      }
     }
   };
 
-  const handleUndo = () => {
-    const prev = undoStack.current.pop();
-    if (!prev) return;
-    agentRequest.current++;
-    setChatBusy(false);
-    setCheck(prev.check ?? null);
-    setPoolAddress(prev.pool);
-    setBacktest(null);
-    setStrategy(prev.strategy);
-    setGraph(prev.graph);
-    setSaveState("unsaved");
-    setChat((c) => [...c.map((m) => ({ ...m, canUndo: false })), { id: ++msgId.current, role: "agentix", text: "Undone. Back to the previous rules." }]);
-    void replay(prev.strategy, days, prev.pool);
+  const handleUndo = async () => {
+    const activeDraftId = draftIdRef.current;
+    if (draftInitPromiseRef.current) await draftInitPromiseRef.current;
+    if (draftIdRef.current !== activeDraftId) return;
+    const expectedHead = draftHeadRef.current;
+    if (!expectedHead) {
+      say("Nothing to undo.", true);
+      return;
+    }
+    try {
+      const undone = await api.undoDraft(activeDraftId, {
+        expectedHead,
+        operationId: newOperationId(),
+      });
+      if (draftIdRef.current !== activeDraftId) return;
+      agentRequest.current++;
+      draftHeadRef.current = undone.revisionId;
+      setCheck(undone.check);
+      setBacktest(null);
+      setBacktestAt(null);
+      setStrategy(undone.strategy);
+      setGraph(undone.visualGraph);
+      setCanUndo(undone.canUndo);
+      setDraftConflict(null);
+      setSaveState("unsaved");
+      say("Undone. Restored previous draft revision.");
+      if (agentPrefs.autoBacktestOnEdit && !undone.incomplete && undone.check.passed) {
+        void replay(undone.strategy, days, poolAddress, false, false);
+      }
+    } catch (err) {
+      if (err instanceof DraftConflictError) {
+        setDraftConflict({
+          message: err.message,
+          onReload: () => void reloadDraftFromHost(activeDraftId),
+        });
+        say("Draft was updated elsewhere before Undo. Reload latest first.", true);
+      } else {
+        say(err instanceof Error ? err.message : "Could not undo", true);
+      }
+    }
   };
 
   const handlePatch = useCallback(
     async (inputKey: string, value: number) => {
-      if (!strategy || !graph) return;
+      if (!strategy) return;
+      const activeDraftId = draftIdRef.current;
       setPatching(true);
       try {
+        if (draftInitPromiseRef.current) await draftInitPromiseRef.current;
+        if (draftIdRef.current !== activeDraftId) return;
         const res = await api.patch({ strategy, inputKey, value, meta: { latestPrice: backtest?.pool?.latestPrice, priceChangePct: backtest?.pool?.priceChangePct } });
+        inFlightCommitsRef.current += 1;
+        let committed;
+        try {
+          committed = await api.commitDraft(activeDraftId, {
+            expectedHead: draftHeadRef.current,
+            operationId: newOperationId(),
+            sourceGroup: "manual:patch",
+            strategy: res.strategy,
+          });
+        } finally {
+          inFlightCommitsRef.current = Math.max(0, inFlightCommitsRef.current - 1);
+        }
+        if (draftIdRef.current !== activeDraftId) return;
         agentRequest.current++;
-        setChatBusy(false);
-        undoStack.current.push({ strategy, graph, pool: poolAddress, check });
-        setStrategy(res.strategy);
-        setGraph(res.visualGraph);
-        setCheck(res.check ?? null);
+        draftHeadRef.current = committed.revisionId;
+        setStrategy(committed.strategy);
+        setGraph(committed.visualGraph);
+        setCheck(committed.check);
+        setCanUndo(committed.canUndo);
+        setDraftConflict(null);
         setSaveState("unsaved");
-        await replay(res.strategy, days, poolAddress);
+        setBacktest(null);
+        setBacktestAt(null);
+        if (agentPrefs.autoBacktestOnEdit && !committed.incomplete && committed.check.passed) {
+          await replay(committed.strategy, days, poolAddress, false, false);
+        } else if (!committed.incomplete && committed.check.passed) {
+          void replay(committed.strategy, days, poolAddress, false, true);
+        }
       } catch (err) {
-        say(err instanceof Error ? err.message : "Could not change that number", true);
+        if (err instanceof DraftConflictError) {
+          setDraftConflict({
+            message: err.message,
+            onReload: () => void reloadDraftFromHost(activeDraftId),
+          });
+          say("Draft was updated elsewhere. Reload latest before editing.", true);
+        } else {
+          say(err instanceof Error ? err.message : "Could not change that number", true);
+        }
       } finally {
         setPatching(false);
       }
     },
-    [strategy, graph, backtest, days, poolAddress, replay, check],
+    [strategy, backtest, days, poolAddress, replay, agentPrefs.autoBacktestOnEdit, reloadDraftFromHost],
   );
 
   const handleSave = async () => {
@@ -802,8 +962,16 @@ export function App() {
     if (!strategy) return null;
     try {
       return await api.explain({ strategy, fill, context: { poolName: backtest?.pool?.name, interval: signalOf(graph)?.interval } });
-    } catch {
-      return null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not explain this trade.";
+      say(msg, true);
+      return {
+        headline: "Explanation unavailable",
+        summary: msg,
+        bullets: [],
+        blockIds: [],
+        assistant: false,
+      };
     }
   };
 
@@ -818,8 +986,7 @@ export function App() {
   };
 
   const openHome = (h: HomeStrategy) => {
-    if (h.graph) open(h.strategy, h.graph, h.saved ? { saved: h.saved } : {});
-    else say("This strategy can't be opened in the Composer.", true);
+    open(h.strategy, h.graph ?? null, h.saved ? { saved: h.saved } : {});
   };
   const insights: Insight[] = (() => {
     const out: Insight[] = [];
@@ -872,12 +1039,18 @@ export function App() {
 
   return (
     <div className="relative min-h-screen w-full">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[10px] focus:bg-[var(--agx-ink)] focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white focus:shadow-lg"
+      >
+        Skip to content
+      </a>
       {/* Floating dock */}
       <nav
         ref={trackDockSpace}
         data-focus-skip
         aria-label="Agentix"
-        className="fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-[16px] bg-white/75 p-1.5 shadow-lg backdrop-blur-xl lg:bottom-auto lg:left-4 lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 lg:flex-col"
+        className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-[16px] bg-white/80 p-1.5 shadow-lg backdrop-blur-xl lg:bottom-auto lg:left-4 lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 lg:flex-col"
         style={{ border: "1px solid rgba(255,255,255,0.75)" }}
       >
         {dock.map(({ id, label, Icon, count, alert }) => {
@@ -924,7 +1097,7 @@ export function App() {
         </button>
       </nav>
 
-      <main className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
+      <main id="main-content" className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:pb-10 lg:pl-20 lg:pr-8 lg:pt-4">
         {/* Top bar: the Agentix mark and the sector */}
         <header data-focus-skip className="relative z-30 mb-4 flex h-10 items-center justify-between gap-3 text-[12.5px]">
           <SectorSelector
@@ -967,7 +1140,7 @@ export function App() {
         )}
 
         <div
-          key={view === "composer" ? `composer:${strategy && graph ? "ready" : "empty"}` : view}
+          key={view === "composer" ? `composer:${strategy ? "ready" : "empty"}` : view}
           className={`agx-page ${view === "home" ? "" : "px-1 sm:px-3 lg:px-6"}`}
           onAnimationEnd={(e) => {
             if (e.target === e.currentTarget) e.currentTarget.classList.add("agx-page-done");
@@ -992,11 +1165,12 @@ export function App() {
           />
         )}
 
-        {view === "composer" && strategy && graph && (
+        {view === "composer" && strategy && (
           <StrategyView
             key={`${sectorId}:${sessionKey}`}
             strategy={strategy}
             graph={graph}
+            draftConflict={draftConflict}
             backtest={backtest}
             backtestAt={backtestAt}
             backtesting={backtesting}
@@ -1019,11 +1193,11 @@ export function App() {
                   }
                 : null;
             })()}
-            chat={chat}
-            chatBusy={chatBusy}
+            draftId={draftId}
+            canUndo={canUndo}
             onChangeDays={(d) => {
               setDays(d);
-              void replay(strategy, d, poolAddress);
+              void replay(strategy, d, poolAddress, false, !agentPrefs.autoBacktestOnEdit);
             }}
             onEnsureReplay={() => void replay(strategy, days, poolAddress, false, false)}
             onReplay={() => void replay(strategy, days, poolAddress, true)}
@@ -1042,7 +1216,6 @@ export function App() {
             onNew={newStrategy}
             onDownload={download}
             onExplain={explain}
-            onAsk={handleAsk}
             onUndo={handleUndo}
           />
         )}
@@ -1054,22 +1227,7 @@ export function App() {
             columns={boardColumns}
             loading={!boot}
             replays={replays}
-            asking={askingName}
             onOpen={openHome}
-            onChatMission={async (missionId, text) => {
-              try {
-                const res = await api.chatMission(missionId, text);
-                if (sectorIdRef.current !== sectorId) return;
-                setJournal(prev => {
-                  const next = new Map(prev.map(e => [e.seq, e]));
-                  for (const e of [res.entry, res.reply]) next.set(e.seq, e);
-                  return [...next.values()].sort((a, b) => b.seq - a.seq);
-                });
-              } catch (err) {
-                say(err instanceof Error ? err.message : "Could not send message to mission", true);
-                throw err;
-              }
-            }}
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
             onStop={confirmStop}
@@ -1114,8 +1272,8 @@ export function App() {
             }}
             onOpen={(d) => {
               const sv = saved.find((x) => x.id === d.strategyId);
-              if (sv?.visualGraph) open(sv.strategy, sv.visualGraph, { saved: sv });
-              else if (d.strategy && d.visualGraph) open(d.strategy, d.visualGraph);
+              if (sv) open(sv.strategy, sv.visualGraph ?? null, { saved: sv });
+              else if (d.strategy) open(d.strategy, d.visualGraph ?? null);
             }}
             onPause={(d) => act(() => api.pauseDeployment(d.id))}
             onResume={(d) => act(() => api.resumeDeployment(d.id))}
@@ -1123,6 +1281,14 @@ export function App() {
             onSaveLimits={async (o, policy) => {
               const res = await api.setOrbPolicy(o.id, policy);
               setOrbs((prev) => prev.map((x) => (x.id === res.orb.id ? res.orb : x)));
+            }}
+            onRename={async (o, name) => {
+              try {
+                const res = await api.renameOrb(o.id, name);
+                setOrbs((prev) => prev.map((x) => (x.id === res.orb.id ? res.orb : x)));
+              } catch (err) {
+                say(err instanceof Error ? err.message : "Could not rename orb", true);
+              }
             }}
           />
         )}
@@ -1179,16 +1345,23 @@ export function App() {
       <Toaster />
       <InsightsToast insights={insights} onDismiss={(k) => setDismissed((d) => [...d, k])} />
 
-      {showStart && strategy && graph && (() => {
+      {showStart && strategy && (() => {
         const neededThread = Object.values(strategy.uses ?? {}).find(
           (u): u is { orb: string } => Boolean(u && typeof u === "object" && "orb" in u && typeof (u as { orb?: unknown }).orb === "string"),
         )?.orb;
         const compatibleOrbs = orbs.filter((o) => o.status === "connected" && (!neededThread || o.thread === neededThread));
         const activeVenue = boot?.threads.find((t) => t.name === (neededThread ?? orb?.thread)) ?? venueThread;
+        const dialogGraph: VisualGraph = graph ?? {
+          strategyName: strategy.name,
+          directions: strategy.directions ?? "",
+          nodes: [],
+          edges: [],
+          blockToNodeId: {},
+        };
         return (
           <StartDialog
             title={strategyTitle(strategy)}
-            graph={graph}
+            graph={dialogGraph}
             venue={activeVenue ? `${activeVenue.name}${activeVenue.simulated ? " · paper trades" : ""}` : neededThread ?? orb?.thread ?? "paper"}
             orbs={compatibleOrbs}
             defaultOrbId={boot?.defaultOrbId}

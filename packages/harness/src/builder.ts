@@ -52,6 +52,65 @@ export interface ResolvedPoolHint {
   latestPrice?: number;
 }
 
+export interface CheckStrategyResult {
+  passed: boolean;
+  refusals?: Array<{
+    block?: string | null;
+    pointer?: string;
+    code?: string;
+    reason: string;
+  }>;
+  warnings?: Array<{
+    block?: string | null;
+    pointer?: string;
+    code?: string;
+    severity?: string;
+    reason: string;
+  }>;
+  protection?: unknown[];
+}
+
+export interface TradeFill {
+  id?: string;
+  side: "buy" | "sell";
+  price: number;
+  qty?: number;
+  quoteUsd?: number;
+  at?: number | string;
+  blockId?: string;
+  reason?: string;
+  exitCause?: string;
+  feeUsd?: number;
+  slippageBps?: number;
+  pnlUsd?: number;
+  pnlPct?: number;
+  entryPrice?: number;
+  holdMs?: number;
+}
+
+export interface TradeExplainContext {
+  signals?: Record<string, number | string>;
+  bar?: {
+    open?: number;
+    high?: number;
+    low?: number;
+    close: number;
+    volume?: number;
+    at?: number | string;
+  };
+  pair?: string;
+  interval?: string;
+  poolName?: string;
+}
+
+export interface TradeExplanation {
+  headline: string;
+  summary: string;
+  bullets: string[];
+  blockIds: string[];
+  assistant: boolean;
+}
+
 export type AgentixCapability =
   | { orb: string; in_test?: "pass" | "block" | "skip" }
   | { thread: string; in_test?: "pass" | "block" | "skip" };

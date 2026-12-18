@@ -95,21 +95,27 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect(body.templates.length).toBe(3);
   }, 20_000);
 
-  test("POST /api/studio/author resolves BONK via coingecko workerd, compiles agentix:2, and passes composer_check", async () => {
-    const { status, body } = await api("/api/studio/author", {
+  test("POST /api/studio/check validates starter strategy and legacy /api/studio/author is retired (404)", async () => {
+    const legacy = await api("/api/studio/author", {
       method: "POST",
-      body: JSON.stringify({
-        prompt: "Buy BONK when RSI falls below 30 and sell above 70 with 8% stop loss",
-        days: 30,
-      }),
+      body: JSON.stringify({ prompt: "Buy BONK when RSI falls below 30" }),
+    });
+    expect(legacy.status).toBe(404);
+
+    const boot = await api("/api/bootstrap");
+    expect(boot.status).toBe(200);
+    const starter = boot.body.starter.strategy;
+    const { status, body } = await api("/api/studio/check", {
+      method: "POST",
+      body: JSON.stringify({ strategy: starter }),
     });
     expect(status).toBe(200);
-    expect(body.strategy.agentix).toBe(2);
+    expect(starter.agentix).toBe(2);
     expect(body.check.passed).toBe(true);
     expect(body.check.refusals).toEqual([]);
     expect(body.visualGraph.nodes.length).toBe(3);
     expect(body.visualGraph.edges.length).toBe(2);
-    authoredStrategy = body.strategy;
+    authoredStrategy = starter;
   }, 45_000);
 
   test("POST /api/studio/patch updates strategy input and preserves composer_check validity", async () => {
@@ -191,9 +197,9 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
           context: { poolName: body.pool?.name },
         }),
       });
-      expect(explain.status).toBe(200);
-      expect(typeof explain.body.headline).toBe("string");
-      expect(typeof explain.body.summary).toBe("string");
+      // With no language model configured, /api/studio/explain MUST return explicit 503 error (zero silent fallback)
+      expect(explain.status).toBe(503);
+      expect(typeof explain.body.error).toBe("string");
     }
   }, 60_000);
 
@@ -245,11 +251,10 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     const chat = await api(`/api/missions/${deployedMissionId}/chat`, { method: "POST", body: JSON.stringify({ text: "What is it waiting for?" }) });
     expect(chat.status).toBe(200);
     expect(chat.body.entry.by_kind).toBe("user");
-    expect(chat.body.reply.by_kind).toBe("scout");
-    expect(chat.body.reply.seq).toBe(chat.body.entry.seq + 1);
-    expect(chat.body.reply.detail.text).toContain("Offline summary");
+    expect(chat.body.assistant).toBe(false);
+    expect(chat.body.runFailure?.reason).toBe("no_model");
     const again = await api(`/api/missions/${deployedMissionId}`);
-    expect(again.body.entries.some((e: any) => e.seq === chat.body.reply.seq)).toBe(true);
+    expect(again.body.entries.some((e: any) => e.seq === chat.body.entry.seq)).toBe(true);
     expect(again.body.state).toBe("exploring");
 
     const pauseRes = await api(`/api/deployments/${depId}/pause`, { method: "POST" });
@@ -345,7 +350,8 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect(closed.body.closedAt).toBeGreaterThanOrEqual(closed.body.createdAt);
     const question = await api(`/api/missions/${missionId}/chat`, { method: "POST", body: JSON.stringify({ text: "What was my P&L?" }) });
     expect(question.status).toBe(200);
-    expect(question.body.reply.detail.text).toContain("realized");
+    expect(question.body.assistant).toBe(false);
+    expect(question.body.runFailure?.reason).toBe("no_model");
     const after = await api(`/api/missions/${missionId}`);
     expect(after.body.state).toBe("closed");
     expect(after.body.closedAt).toEqual(closed.body.closedAt);
@@ -514,13 +520,11 @@ describe("Agentix end-to-end host + workerd + Studio + Paper Orb + Reconciliatio
     expect((await api(`/api/missions/${deployedMissionId}`)).status).toBe(404);
     expect((await api(`/api/missions/${deployedMissionId}/chat`, {method: "POST", body: JSON.stringify({text: "How did it end?"})})).status).toBe(404);
     expect((await api("/api/missions/results")).body.missions).toEqual([]);
-    const ask = (sectorId: string, orbId?: string) => api("/api/assistant/ask", {method: "POST", body: JSON.stringify({prompt: "Where am I?", sectorId, view: "orbs", tab: "settings", orbId})});
-    expect((await ask("1")).status).toBe(409);
-    expect((await ask(sec2Id, defaultOrbId)).status).toBe(404);
-    const here = await ask(sec2Id);
-    expect(here.body.text).toContain("settings");
-    expect(here.body.text).toContain("Momentum Paper Orb");
-    expect(here.body.text).not.toContain("Solana Paper Orb");
+    // Legacy /api/assistant/ask is retired (404); durable sector conversation is scoped to Sector 2
+    expect((await api("/api/assistant/ask", { method: "POST", body: JSON.stringify({ prompt: "Where am I?" }) })).status).toBe(404);
+    const sec2Conv = await api("/api/agent/conversations/sector/workspace");
+    expect(sec2Conv.status).toBe(200);
+    expect(sec2Conv.body.conversation.scope.sectorId).toBe(Number(sec2Id));
     expect(selectSec2.body.orbs.length).toBe(1);
     expect(selectSec2.body.orbs[0].name).toBe("Momentum Paper Orb");
     expect(selectSec2.body.orbs[0].reconciliation?.status).toBe("matched");

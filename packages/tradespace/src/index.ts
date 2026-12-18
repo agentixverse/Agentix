@@ -144,3 +144,15 @@ export {
   type CostSettings,
   type TestSetup,
 } from "./strategy/studio/studio";
+export {
+  preflightStrategyReplay,
+  hashReplayBars,
+  buildReplayReportKey,
+  buildArbitrarySweepCandidates,
+  type PreflightIssue,
+  type ReplayPreflightResult,
+  type ReplayPreflightInput,
+  type ReplayReportKeyInput,
+  type SweepOverride,
+  type SweepCandidates,
+} from "./strategy/studio/studio-helpers";

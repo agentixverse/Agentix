@@ -100,7 +100,7 @@ export function BuildHome(props: BuildHomeProps) {
               title="Journal"
               badge="Last 24 h"
               caption="Everything written down"
-              value={props.loading ? "…" : `${day.length} entries`}
+              value={props.loading ? "…" : `${day.length} ${day.length === 1 ? "entry" : "entries"}`}
               spark={day.length > 0 ? hourly : undefined}
               onClick={() => props.onGo("journal")}
             />
@@ -134,7 +134,7 @@ function JournalHeatmap({ journal, now }: { journal: JournalEntry[]; now: number
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[13px] font-medium text-[var(--agx-ink)]">Activity</h3>
         <span className="text-[11px] tabular-nums text-[var(--agx-ink-3)]">
-          {shown ? `${shown.c} ${shown.c === 1 ? "entry" : "entries"} · ${new Date(shown.at).toLocaleString("en-US", { weekday: "short", hour: "numeric" })}` : `${total} entries · last 3 days`}
+          {shown ? `${shown.c} ${shown.c === 1 ? "entry" : "entries"} · ${new Date(shown.at).toLocaleString("en-US", { weekday: "short", hour: "numeric" })}` : `${total} ${total === 1 ? "entry" : "entries"} · last 3 days`}
         </span>
       </div>
       <p className="mt-0.5 text-[11px] text-[var(--agx-ink-3)]">Journal entries by hour</p>

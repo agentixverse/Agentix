@@ -7,9 +7,7 @@ import {
   type CheckStrategyResult,
   type SignalNodeData,
   type TriggerNodeData,
-  authorStrategy,
   buildAgentixStrategy,
-  explainTrade,
   loadModelConfig,
   parsePromptToSpec,
   patchStrategyFromNodeEdit,
@@ -219,54 +217,14 @@ describe("@agentix/harness", () => {
     }
   });
 
-  it("applies follow-up modification turns and stays valid under composer_check", async () => {
-    const initial = await authorStrategy({
-      prompt: "Buy BONK when RSI falls below 30 and sell above 70",
-      env: {},
-      checkStrategy: composerCheck,
-    });
-    expect(initial.assistant).toBe(false);
-    expect(initial.check?.passed).toBe(true);
-    expect(initial.spec.stopLossPct).toBe(8);
-    expect(initial.spec.orderUsd).toBe(250);
-
-    const edited = await authorStrategy({
-      prompt: "tighten stop loss to 5% and size $500",
-      previousStrategy: initial.strategy,
-      env: {},
-      checkStrategy: composerCheck,
-    });
-    expect(edited.assistant).toBe(false);
-    expect(edited.spec.archetype).toBe("rsi");
-    expect(edited.spec.baseSymbol).toBe("BONK");
-    expect(edited.spec.stopLossPct).toBe(5);
-    expect(edited.spec.orderUsd).toBe(500);
-    expect(edited.strategy.inputs?.stop_loss_pct?.default).toBe(5);
-    expect(edited.strategy.inputs?.order_usd?.default).toBe(500);
-    expect(edited.check?.passed).toBe(true);
-
-    const edited2 = await authorStrategy({
-      prompt:
-        "change RSI to 25 and 75, switch timeframe to 4h, add 25% take profit, switch to WIF",
-      previousSpec: edited.spec,
-      env: {},
-      checkStrategy: composerCheck,
-    });
-    expect(edited2.spec.rsiEntry).toBe(25);
-    expect(edited2.spec.rsiExit).toBe(75);
-    expect(edited2.spec.interval).toBe("4h");
-    expect(edited2.spec.takeProfitPct).toBe(25);
-    expect(edited2.spec.baseSymbol).toBe("WIF");
-    expect(edited2.strategy.rooms?.bars?.room).toBe("market.{assets}.bar.4h");
-    expect(edited2.check?.passed).toBe(true);
-  });
-
   it("maps strategy to 3-stage visual graph and round-trips patchStrategyFromNodeEdit", () => {
     const spec = parsePromptToSpec(
       "Buy BONK when RSI falls below 30 and sell above 70",
     );
     const strategy = buildAgentixStrategy(spec);
     const graph = strategyToVisualGraph(strategy, { latestPrice: 0.000024 });
+    expect(graph).not.toBeNull();
+    if (!graph) throw new Error("expected non-null visual graph");
 
     expect(graph.nodes).toHaveLength(3);
     expect(graph.edges).toHaveLength(2);
@@ -312,61 +270,13 @@ describe("@agentix/harness", () => {
       { latestPrice: 0.000024 },
     );
     expect(patched.strategy.inputs?.stop_loss_pct?.default).toBe(4.5);
+    expect(patched.visualGraph).not.toBeNull();
     expect(
-      (patched.visualGraph.nodes[2]!.data as ActionNodeData).stopLossPct,
+      (patched.visualGraph!.nodes[2]!.data as ActionNodeData).stopLossPct,
     ).toBe(4.5);
     expect(composerCheck(patched.strategy).passed).toBe(true);
 
     // Original strategy object was not mutated
     expect(strategy.inputs?.stop_loss_pct?.default).toBe(8);
-  });
-
-  it("explains executed trades deterministically with signal, rule, execution, and PnL details", async () => {
-    const strategy = buildAgentixStrategy(
-      parsePromptToSpec("Buy BONK when RSI falls below 30 and sell above 70"),
-    );
-
-    const entryExp = await explainTrade({
-      strategy,
-      fill: {
-        side: "buy",
-        price: 0.000024,
-        quoteUsd: 250,
-        blockId: "entry_buy",
-        slippageBps: 12.5,
-        feeUsd: 0.25,
-      },
-      context: {
-        signals: { "RSI(14)": 27.4 },
-      },
-      env: {},
-    });
-    expect(entryExp.assistant).toBe(false);
-    expect(entryExp.headline).toContain("BONK/USDC");
-    expect(entryExp.summary).toContain("RSI(14)=27.4");
-    expect(entryExp.summary).toContain("12.5 bps");
-    expect(entryExp.blockIds).toContain("entry_buy");
-    expect(entryExp.blockIds).toContain("entry_signal");
-
-    const exitExp = await explainTrade({
-      strategy,
-      fill: {
-        side: "sell",
-        price: 0.0000288,
-        entryPrice: 0.000024,
-        quoteUsd: 300,
-        blockId: "close_pos",
-        exitCause: "Take profit target (+20%) reached",
-        pnlUsd: 49.5,
-        pnlPct: 19.8,
-        holdMs: 6 * 3_600_000,
-      },
-      env: {},
-    });
-    expect(exitExp.assistant).toBe(false);
-    expect(exitExp.summary).toContain("Take profit target (+20%) reached");
-    expect(exitExp.summary).toContain("+$49.50");
-    expect(exitExp.summary).toContain("+19.80%");
-    expect(exitExp.blockIds).toContain("close_pos");
   });
 });

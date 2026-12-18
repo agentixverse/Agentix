@@ -318,7 +318,7 @@ describe("@agentix/tradespace", () => {
   test("1. ensureDefaultPaperSector, ensureDefaultOrb, and resetOrb against real migrations", () => {
     const db = openDatabase(":memory:");
     const applied = migrate(db);
-    expect(applied.length).toBe(5);
+    expect(applied.length).toBe(6);
     assertChecksMatch(db);
 
     seedPaperNetRelease(db);

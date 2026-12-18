@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agentix · Pre-seed Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300..700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Agentix pre-seed deck. Structure after YC's seed deck (title, problem, solution, traction,
+   insight, business model, market, competition, team, ask). Agentix's own look: Outfit and Inter (the app's own fonts),
+   near-black #211C2E, blue #556AF6, the halftone crest, film grain and the pink-to-green rule. */
+:root {
+  --paper: #F6F6F8;
+  --paper-2: #ECEBF1;
+  --ink: #16131F;
+  --ink-2: #3A3748;
+  --muted: #5B5868;
+  --line: #E1E0E8;
+  --night: #211C2E;
+  --on-night: #F3F2F7;
+  --on-night-2: #A9A5B9;
+  --blue: #556AF6;
+  --blue-ink: #3F55E8;
+  --blue-soft: #7C8CFF;
+  --pink: #E77FD9;
+  --green: #7BE0A5;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0F0D16; overflow: hidden; }
+p, h1, h2, h3, ul, ol { margin: 0; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center; }
+
+.slide { position: absolute; inset: 0; padding: 160px 128px 150px; background: var(--paper); color: var(--ink);
+  font-family: 'Inter', Arial, sans-serif; visibility: hidden; overflow: hidden; }
+.slide.on { visibility: visible; }
+.slide.dark { background: var(--night); color: var(--on-night); }
+
+/* Film grain over every slide, like the brand art */
+.slide::after { content: ""; position: absolute; inset: 0; background: url(grain.png); mix-blend-mode: overlay;
+  opacity: 0.09; pointer-events: none; }
+.slide.dark::after { opacity: 0.2; }
+
+/* Eyebrow (section) at the top, the brand rule at the foot */
+.top { position: absolute; left: 128px; right: 128px; top: 88px; display: flex; }
+.top span:first-child { display: none; }
+.top span { font-family: 'Outfit', Arial, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: 0.16em;
+  text-transform: uppercase; color: var(--blue-ink); }
+.dark .top span { color: var(--blue); }
+.bot { position: absolute; left: 128px; right: 128px; bottom: 58px; padding-top: 18px; display: flex;
+  justify-content: space-between; gap: 40px; }
+.bot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: linear-gradient(90deg, var(--pink) 0%, var(--blue) 50%, var(--green) 100%); opacity: 0.9; }
+.bot span { font-family: 'Inter', Arial, sans-serif; font-size: 22px; color: var(--muted); }
+.bot span:last-child { font-family: 'Outfit', Arial, sans-serif; font-weight: 500; white-space: nowrap; }
+.dark .bot span { color: var(--on-night-2); }
+
+/* Type */
+h1, h2, h3 { font-family: 'Outfit', Arial, sans-serif; font-weight: 500; letter-spacing: -0.02em; }
+h1 { font-size: 132px; line-height: 1.0; }
+h2 { font-size: 92px; line-height: 1.04; }
+h3 { font-size: 40px; line-height: 1.15; }
+em { font-style: normal; color: var(--blue-ink); }
+.dark em { color: var(--blue); }
+p { font-size: 28px; line-height: 1.42; color: var(--ink-2); }
+.dark p { color: var(--on-night-2); }
+.lede { font-size: 34px; line-height: 1.38; color: var(--muted); max-width: 900px; }
+.mono { font-family: 'Outfit', Arial, sans-serif; font-size: 20px; font-weight: 600; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--blue-ink); }
+.dark .mono { color: var(--blue); }
+h3 .mono { display: none; }
+
+/* Columns with a blue rule on top: the deck's main layout */
+.panels { display: flex; gap: 56px; }
+.panel { flex: 1; border-top: 3px solid var(--blue); padding-top: 30px; display: flex; flex-direction: column; gap: 16px; }
+.panel p { font-size: 27px; color: var(--muted); }
+
+/* The one-line takeaway anchored cleanly to the bottom of a slide */
+.bar { position: absolute; left: 128px; right: 128px; bottom: 138px; background: var(--night); color: var(--on-night); display: flex; align-items: center; gap: 64px;
+  padding: 36px 48px; border-radius: 20px; }
+.bar h3 { color: var(--on-night); width: 540px; flex: none; font-size: 40px; }
+.bar h3 em { color: var(--blue); }
+.bar p { color: var(--on-night-2); font-size: 26px; }
+
+/* Rows */
+.rows { display: flex; flex-direction: column; }
+.row { display: flex; gap: 40px; align-items: baseline; padding: 24px 0; border-top: 1.5px solid var(--line); }
+.row:last-child { border-bottom: 1.5px solid var(--line); }
+.row h3 { width: 280px; flex: none; font-size: 38px; }
+.row p { font-size: 26px; }
+/* the founder timeline sits in a tinted box */
+.team-tl .row { padding: 18px 0; }
+.team-tl .row p { font-size: 23px !important; }
+.dark .row { border-color: rgba(243, 242, 247, 0.14) !important; }
+
+/* Check lists */
+.ck { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ck li { font-size: 24px; line-height: 1.35; color: var(--ink-2); padding-left: 36px; position: relative; }
+.ck li::before { content: ""; position: absolute; left: 0; top: 7px; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--blue); }
+.ck.done li::before { background: var(--blue); }
+
+/* Big numbers */
+.num { font-family: 'Outfit', Arial, sans-serif; font-weight: 600; letter-spacing: -0.03em; font-size: 104px; line-height: 0.98; color: var(--ink); }
+.num em { color: var(--blue-ink); }
+
+/* Motion: rise on arrival */
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.slide.on .r { animation: rise 700ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 90ms); }
+
+#hud { position: fixed; right: 16px; bottom: 12px; font: 500 12px 'Inter', sans-serif; color: #6f6a82; user-select: none; }
+@media print {
+  html, body { overflow: visible; background: none; }
+  #stage { position: static; transform: none !important; }
+  .slide { visibility: visible; position: relative; width: 1920px; height: 1080px; page-break-after: always; }
+  .slide .r { animation: none !important; }
+  #hud { display: none; }
+  @page { size: 1920px 1080px; margin: 0; }
+}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 01 Title -->
+<section class="slide dark" style="padding:0;">
+  <img src="cover.png" alt="" style="position:absolute; inset:0; width:1920px; height:1080px; object-fit:cover;">
+  <div class="top"><span style="color:#EEECF4;">Agentix</span><span style="color:#EEECF4;">01 — Pre-seed</span></div>
+  <div style="position:absolute; left:128px; bottom:210px; width:1300px;">
+    <div class="r" style="--i:0; display:flex; align-items:center; gap:20px; margin-bottom:44px;">
+      <img src="mark-white.png" alt="Agentix logo" style="width:56px; height:62px;">
+      <span style="font-family:'Inter', Arial, sans-serif; font-size:40px; font-weight:600; letter-spacing:-0.02em;">Agentix</span>
+    </div>
+    <h1 class="r" style="--i:1; color:#F4F3F9; text-shadow:0 6px 60px rgba(17,14,26,0.5);">Autonomous Trading<br>You Can Read.</h1>
+    <p class="r" style="--i:2; margin-top:34px; font-size:34px; color:#E3E1EE; text-shadow:0 2px 30px rgba(17,14,26,0.6);">AI agents run your strategy, inside limits only you can change.</p>
+  </div>
+  <div class="bot" style="border-top-color:rgba(238,236,244,0.3);"><span style="color:#E3E1EE;">Kelvin Praise Omotola, Founder</span><span style="color:#E3E1EE;">01 / 12</span></div>
+</section>
+
+<!-- 02 Problem -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>02 — Problem</span></div>
+  <h2 class="r" style="--i:0;">Good Ideas,<br><em>Bad Execution.</em></h2>
+  <div class="panels" style="margin-top:64px;">
+    <div class="panel r" style="--i:1;"><h3>Hesitation.<span class="mono">Fear</span></h3><p>The setup is right, but fear delays the entry until the move is already gone.</p></div>
+    <div class="panel r" style="--i:2;"><h3>Emotion.<span class="mono">Discipline</span></h3><p>FOMO buys late and panic sells early. The plan is abandoned at the worst moment.</p></div>
+    <div class="panel r" style="--i:3;"><h3>Hours of Prep.<span class="mono">Time</span></h3><p>Prices, indicators and news live in different tools. Markets run all day; people can’t.</p></div>
+  </div>
+  <div class="bar r" style="--i:4;"><h3>Today’s Bots Are <em>Black Boxes.</em></h3><p>They fix the speed, but nobody can read them, steer them, or see why they traded. So most traders still click by hand.</p></div>
+  <div class="bot"><span>Most traders can spot a good setup. They lose in the gap between the idea and the order.</span><span>02 / 12</span></div>
+</section>
+
+<!-- 03 Solution -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>03 — Solution</span></div>
+  <div style="display:flex; gap:110px;">
+    <div style="width:760px;">
+      <h2 class="r" style="--i:0;">Your Strategy,<br><em>Run by Agents.</em></h2>
+      <p class="lede r" style="--i:1; margin-top:44px;">Agentix is a local-first tradespace for any market. You write the strategy, AI agents carry it out around the clock, and every order passes limits only you can change.</p>
+    </div>
+    <div class="rows" style="flex:1; margin-top:24px;">
+      <div class="row r" style="--i:2;"><h3>Strategy</h3><div><p>Plain blocks anyone can read, built by hand or described in English.</p><p class="mono" style="margin-top:10px;">You write it</p></div></div>
+      <div class="row r" style="--i:3;"><h3>Scout</h3><div><p>An agent that watches the market, weighs the evidence, and says Go or Skip with its reason.</p><p class="mono" style="margin-top:10px;">Agents run it</p></div></div>
+      <div class="row r" style="--i:4;"><h3>Door</h3><div><p>Every order is checked against your limits. A journal keeps every decision; one switch stops it all.</p><p class="mono" style="margin-top:10px;">You stay in control</p></div></div>
+    </div>
+  </div>
+  <div class="bot"><span>Markets and data plug in as sandboxed threads, installed like extensions.</span><span>03 / 12</span></div>
+</section>
+
+<!-- 04 Product -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>04 — Product</span></div>
+  <div style="display:flex; gap:110px; align-items:flex-start;">
+    <div style="width:820px;">
+      <h2 class="r" style="--i:0;">A Strategy<br>Is a <em>Tree.</em></h2>
+      <div class="r" style="--i:1; margin-top:56px; display:flex; flex-direction:column; gap:12px;">
+        <div style="background:var(--night); padding:22px 30px;"><p style="color:#EEECF4; font-weight:600;">SOL pullback</p></div>
+        <div style="margin-left:56px; background:var(--paper-2); padding:20px 30px;"><p>Wait for RSI under 30</p></div>
+        <div style="margin-left:56px; background:var(--paper-2); padding:20px 30px;"><p>Price above its 50-period EMA</p></div>
+        <div style="margin-left:56px; background:var(--blue); padding:20px 30px;"><p style="color:#FFFFFF; font-weight:600;">Ask the Scout to confirm</p></div>
+        <div style="margin-left:56px; background:var(--paper-2); padding:20px 30px;"><p>Enter with a stop and a target</p></div>
+      </div>
+    </div>
+    <div class="rows" style="flex:1; margin-top:30px;">
+      <div class="row r" style="--i:2;"><div><h3 style="width:auto;">Readable</h3><p style="margin-top:10px;">One file of plain blocks. Change any value with a click.</p></div></div>
+      <div class="row r" style="--i:3;"><div><h3 style="width:auto;">Explained</h3><p style="margin-top:10px;">Every Go or Skip from the Scout comes with its reason.</p></div></div>
+      <div class="row r" style="--i:4;"><div><h3 style="width:auto;">Proven</h3><p style="margin-top:10px;">Backtest on real market history, rehearse on paper, then deploy live — same file, same engine.</p></div></div>
+    </div>
+  </div>
+  <div class="bot"><span>Simplified from a live strategy running in the app today.</span><span>04 / 12</span></div>
+</section>
+
+<!-- 05 Control -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>05 — Product, control</span></div>
+  <h2 class="r" style="--i:0;">Agents Act.<br>Your <em>Rules</em> Decide.</h2>
+  <div class="panels" style="margin-top:64px;">
+    <div class="panel r" style="--i:1;"><h3>The Door.<span class="mono">Limits</span></h3><p>Every order is checked: size per trade, total position, trades per day, a cash floor. No agent can skip it.</p></div>
+    <div class="panel r" style="--i:2;"><h3>The Journal.<span class="mono">Record</span></h3><p>Every decision and every skip is written down and never rewritten.</p></div>
+    <div class="panel r" style="--i:3;"><h3>Kill Switch.<span class="mono">Stop</span></h3><p>Exits only, flatten, or freeze. For one mission or the whole tradespace.</p></div>
+  </div>
+  <div class="bar r" style="--i:4;"><h3>Control Is the <em>Product.</em></h3><p>Traders will hand execution to an agent only when they can read it, limit it and stop it. That is what Agentix sells.</p></div>
+  <div class="bot"><span>Paper and live trading run in separate sectors and never mix.</span><span>05 / 12</span></div>
+</section>
+
+<!-- 06 Traction -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>06 — Traction</span></div>
+  <h2 class="r" style="--i:0;">Built <em>End to End.</em></h2>
+  <div class="panels" style="margin-top:54px;">
+    <div class="panel r" style="--i:1;"><h3>Shipped.<span class="mono">Live</span></h3>
+      <ul class="ck done">
+        <li>Multi-chain execution: Uniswap v3 (Base/Arbitrum) &amp; Phoenix perps (Solana)</li>
+        <li>Non-custodial local wallets, 237 offline indicators &amp; signal threads</li>
+        <li>Strategy studio: English prompt, visual tree &amp; historical replay</li>
+        <li>Scout missions, policy Door, append-only journal &amp; kill switch</li>
+      </ul></div>
+    <div class="panel r" style="--i:2;"><h3>Next.<span class="mono">Months 1–6</span></h3>
+      <ul class="ck">
+        <li>5k users across forex, equities &amp; crypto</li>
+        <li>Broker threads for forex &amp; stocks on the same engine</li>
+        <li>Live news &amp; macro threads for the Scout</li>
+        <li>Paid Trader &amp; Pro tiers live</li>
+      </ul></div>
+    <div class="panel r" style="--i:3;"><h3>After.<span class="mono">Months 6–12</span></h3>
+      <ul class="ck">
+        <li>Open Thread Marketplace &amp; SDK for builders</li>
+        <li>15k+ users across forex, stocks &amp; crypto</li>
+        <li>Mobile companion for Scout approvals &amp; kill switch</li>
+        <li>Shared team tradespaces &amp; desk guardrails</li>
+      </ul></div>
+  </div>
+  <div class="bar r" style="--i:4;"><h3>Product First. <em>Scale Next.</em></h3><p>Engine, local wallets, and multi-chain threads run today. Funding scales distribution and broker threads.</p></div>
+  <div class="bot"><span>Live alpha provisioned at agentixverse.tech — spot, perpetuals, replay, and local risk controls.</span><span>06 / 12</span></div>
+</section>
+
+<!-- 07 Insight -->
+<section class="slide dark">
+  <div class="top"><span>Agentix</span><span>07 — Why now</span></div>
+  <h2 class="r" style="--i:0;">Agents Can Trade.<br><em>Nobody Trusts Them</em> Yet.</h2>
+  <div class="rows" style="margin-top:70px;">
+    <div class="row r" style="--i:1; border-color:rgba(238,236,244,0.18);"><h3 style="color:#EEECF4;">Capable</h3><p>AI agents can now read market data and explain a decision in real time.</p></div>
+    <div class="row r" style="--i:2; border-color:rgba(238,236,244,0.18);"><h3 style="color:#EEECF4;">Open</h3><p>Markets are open to software: broker APIs for stocks and forex, on-chain exchanges for crypto.</p></div>
+    <div class="row r" style="--i:3; border-color:rgba(238,236,244,0.18);"><h3 style="color:#EEECF4;">Missing</h3><p>The control layer: readable strategies, hard limits and a full record. Whoever builds trust owns the category.</p></div>
+  </div>
+  <div class="bot"><span>Our insight: the barrier to agent trading is no longer capability. It is trust.</span><span>07 / 12</span></div>
+</section>
+
+<!-- 08 Market & competition -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>08 — Market and competition</span></div>
+  <div style="display:flex; gap:80px;">
+    <div style="width:800px;">
+      <h2 class="r" style="--i:0;">Every Trader.<br><em>Every Market.</em></h2>
+      <p class="lede r" style="--i:1; margin-top:30px; font-size:30px;">Stocks, forex or crypto: the problem is the same. We start with crypto on Solana, where markets are open to software, then add stocks and forex as new threads on the same engine.</p>
+      <div class="r" style="--i:2; display:grid; grid-template-columns:1fr 1fr; gap:30px 48px; margin-top:44px; border-top:1.5px solid var(--line); padding-top:28px;">
+        <div><p class="num" style="font-size:76px;">$23.5B</p><p style="margin-top:8px; font-size:23px;">Algorithmic trading market, 2025</p></div>
+        <div><p class="num" style="font-size:76px;">$11.7B</p><p style="margin-top:8px; font-size:23px;">Online trading platforms, 2025; ~70% retail</p></div>
+        <div><p class="num" style="font-size:76px;">$9.6T</p><p style="margin-top:8px; font-size:23px;">Forex traded every day</p></div>
+        <div><p class="num" style="font-size:76px;"><em>741M</em></p><p style="margin-top:8px; font-size:23px;">People who own crypto</p></div>
+      </div>
+    </div>
+    <div class="r" style="--i:3; flex:1; background:var(--paper-2); border-radius:20px; padding:36px 40px; position:relative; height:740px;">
+      <p class="mono">Where we sit</p>
+      <div style="position:absolute; left:50%; top:110px; bottom:80px; width:2px; background:#C9C7D3;"></div>
+      <div style="position:absolute; top:410px; left:60px; right:60px; height:2px; background:#C9C7D3;"></div>
+      <p class="mono" style="position:absolute; left:0; right:0; top:76px; text-align:center;">Autonomous</p>
+      <p class="mono" style="position:absolute; left:0; right:0; bottom:40px; text-align:center;">Manual &amp; Chat</p>
+      <p class="mono" style="position:absolute; left:40px; top:428px;">Closed platform</p>
+      <p class="mono" style="position:absolute; right:40px; top:428px;">Open community</p>
+      <div style="position:absolute; left:54%; top:146px; width:324px; background:var(--night); border-radius:14px; padding:20px 22px;">
+        <p style="color:#F3F2F7; font-weight:600; font-size:25px;">Agentix</p><p style="color:#A9A5B9; font-size:19px; line-height:1.35; margin-top:6px;">Extensible local-first tradespace — add any market, broker or data thread without waiting on us</p></div>
+      <div style="position:absolute; left:52px; top:156px; width:316px;"><p style="font-weight:600; font-size:23px;">Hosted agentic desks</p><p class="mono" style="font-size:13px; color:var(--blue); margin-top:5px; letter-spacing:.08em;">Catalyst · Scalar Field · Senpi</p><p style="font-size:19px; line-height:1.35; color:var(--muted); margin-top:8px;">Autonomous AI desks — cloud-locked; you wait on them for every new venue or feed</p></div>
+      <div style="position:absolute; left:54%; top:478px; width:324px;"><p style="font-weight:600; font-size:23px;">Dev frameworks &amp; charts</p><p class="mono" style="font-size:13px; color:var(--blue); margin-top:5px; letter-spacing:.08em;">Listen · Freqtrade · TradingView</p><p style="font-size:19px; line-height:1.35; color:var(--muted); margin-top:8px;">Extensible scripts &amp; charts — code-heavy or manual, no visual agent workspace</p></div>
+      <div style="position:absolute; left:52px; top:478px; width:316px;"><p style="font-weight:600; font-size:23px;">Onchain copilots</p><p class="mono" style="font-size:13px; color:var(--blue); margin-top:5px; letter-spacing:.08em;">Bankr · HeyElsa · Wayfinder</p><p style="font-size:19px; line-height:1.35; color:var(--muted); margin-top:8px;">Chat-to-trade assistants; hosted one-off prompts on fixed venues</p></div>
+    </div>
+  </div>
+  <div class="bot"><span>Sources: Grand View Research (2025); Mordor Intelligence (2025); BIS Triennial Survey (Apr 2025); Crypto.com (2025).</span><span>08 / 12</span></div>
+</section>
+
+<!-- 09 Business model -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>09 — Business model</span></div>
+  <h2 class="r" style="--i:0;">Run <em>Local.</em><br>Pay for Always-On.</h2>
+  <div class="panels" style="margin-top:60px;">
+    <div class="panel r" style="--i:1;"><h3>Local App.<span class="mono">Download</span></h3><p>Download and run Agentix on your own machine — like VS Code, full tradespace included.</p><p class="num" style="font-size:88px; margin-top:auto; padding-top:16px;">Local</p></div>
+    <div class="panel r" style="--i:2;"><h3>Cloud.<span class="mono">Always-On</span></h3><p>Your tradespace running 24/7 in an isolated cloud sandbox, even when your laptop sleeps.</p><p class="num" style="font-size:88px; margin-top:auto; padding-top:16px;">$15<span style="font-family:'Inter', Arial, sans-serif; font-size:30px; color:var(--muted);"> /month</span></p></div>
+    <div class="panel r" style="--i:3;"><h3>Pro.<span class="mono">Multi-Sandbox</span></h3><p>Multiple always-on sandboxes, unlimited orbs, and priority execution across venues.</p><p class="num" style="font-size:88px; margin-top:auto; padding-top:16px;">$50<span style="font-family:'Inter', Arial, sans-serif; font-size:30px; color:var(--muted);"> /month</span></p></div>
+  </div>
+  <div class="bar r" style="--i:4;"><h3>High-Density <em>Economics.</em></h3><p>Compiling Agentix into unikernel sandboxes packs hundreds of always-on tradespaces onto one server — software margins on $15–$50/mo plans.</p></div>
+  <div class="bot"><span>Cloud hosting subscription; Agentix never holds customer funds.</span><span>09 / 12</span></div>
+</section>
+
+<!-- 10 Team -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>10 — Team</span></div>
+  <div style="display:flex; gap:80px;">
+    <div class="r team-tl" style="--i:1; width:1000px; background:var(--paper-2); border-radius:20px; padding:12px 44px;">
+      <div class="row" style="border-top:none;"><p class="mono" style="width:150px; flex:none;">School</p><p style="font-size:24px;">Auto mechanics. Serviced vehicles, repaired everything, dabbled in electronics.</p></div>
+      <div class="row"><p class="mono" style="width:150px; flex:none;">2016–19</p><p style="font-size:24px;">Law at the University of Benin. Left before finishing; it wasn’t my direction.</p></div>
+      <div class="row"><p class="mono" style="width:150px; flex:none;">2020–21</p><p style="font-size:24px;">Taught myself software engineering. Won about six hackathons, about US$20,000 in prizes. Joined the Gitcoin Builderband.</p></div>
+      <div class="row"><p class="mono" style="width:150px; flex:none;">2022–23</p><p style="font-size:24px;">Built Dreampiper, a builders DAO of 300+ people across Nigeria and India.</p></div>
+      <div class="row"><p class="mono" style="width:150px; flex:none;">2025</p><p style="font-size:24px;">Stoke Fire, a US gaming startup. Built the Farcaster integration that drove growth; at its peak the game distributed over $200,000.</p></div>
+      <div class="row" style="border-bottom:none;"><p class="mono" style="width:150px; flex:none;">Now</p><p style="font-size:24px;">Agentix. Built the tradespace end to end.</p></div>
+    </div>
+    <div style="flex:1;">
+      <h2 class="r" style="--i:0; font-size:96px;">Kelvin Praise<br>Omotola</h2>
+      <p class="mono r" style="--i:0; margin-top:18px;">Founder · Engineering</p>
+      <div class="r" style="--i:2; margin-top:56px; display:flex; flex-direction:column; gap:28px;">
+        <div style="border-top:1.5px solid var(--line); padding-top:22px;"><p style="font-size:26px; line-height:1.42;">Solo technical founder shipping with AI coding agents — from zero to multi-chain execution, local wallets, and hosted alpha.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="bot"><span>References: Noah Bragg, Founder, Stoke Fire · Godson Ani, Dreampiper</span><span>10 / 12</span></div>
+</section>
+
+<!-- 11 Ask -->
+<section class="slide">
+  <div class="top"><span>Agentix</span><span>11 — The ask</span></div>
+  <div style="display:flex; gap:80px;">
+    <div style="width:700px;">
+      <h2 class="r" style="--i:0;">Raising<br><em>$50,000.</em></h2>
+      <p class="lede r" style="--i:1; margin-top:40px; font-size:32px;">Lean by design: AI coding agents handle engineering velocity, so capital goes directly into unikernel sandbox density, multi-market launch, and scale.</p>
+    </div>
+    <div class="r" style="--i:2; flex:1; background:var(--paper-2); border-radius:20px; padding:36px 44px;">
+      <p class="mono">Use of funds</p>
+      <div style="display:flex; height:30px; margin-top:24px;">
+        <div style="width:50%; background:var(--night);"></div><div style="width:25%; background:var(--blue);"></div><div style="width:15%; background:var(--blue-soft);"></div><div style="width:10%; background:#C9C7D3;"></div>
+      </div>
+      <div style="margin-top:18px;">
+        <div class="row" style="border-top:none; justify-content:space-between;"><div style="display:flex; gap:16px; align-items:baseline;"><span style="width:16px; height:16px; background:var(--night); display:inline-block;"></span><p style="font-size:24px;"><b>Sandbox Infra</b> — unikernel runtime &amp; dense servers</p></div><p style="font-size:24px; font-family:'Outfit', Arial, sans-serif;">$25,000</p></div>
+        <div class="row" style="justify-content:space-between;"><div style="display:flex; gap:16px; align-items:baseline;"><span style="width:16px; height:16px; background:var(--blue); display:inline-block;"></span><p style="font-size:24px;"><b>AI Dev &amp; Audit</b> — coding agents, brokers, security</p></div><p style="font-size:24px; font-family:'Outfit', Arial, sans-serif;">$12,500</p></div>
+        <div class="row" style="justify-content:space-between;"><div style="display:flex; gap:16px; align-items:baseline;"><span style="width:16px; height:16px; background:var(--blue-soft); display:inline-block;"></span><p style="font-size:24px;"><b>Growth</b> — launch, trader community, builders</p></div><p style="font-size:24px; font-family:'Outfit', Arial, sans-serif;">$7,500</p></div>
+        <div class="row" style="justify-content:space-between;"><div style="display:flex; gap:16px; align-items:baseline;"><span style="width:16px; height:16px; background:#C9C7D3; display:inline-block;"></span><p style="font-size:24px;"><b>Buffer</b> — legal, compliance, contingency</p></div><p style="font-size:24px; font-family:'Outfit', Arial, sans-serif;">$5,000</p></div>
+      </div>
+      <div style="display:flex; gap:28px; margin-top:28px;">
+        <div style="flex:1; border-top:1.5px solid var(--line); padding-top:16px;"><p class="mono">Month 1</p><h3 style="font-size:40px; margin-top:6px;">Launch</h3><p style="font-size:22px;">Public release, 500 users</p></div>
+        <div style="flex:1; border-top:1.5px solid var(--line); padding-top:16px;"><p class="mono">Month 6</p><h3 style="font-size:40px; margin-top:6px;">Expand</h3><p style="font-size:22px;">Unikernels, forex &amp; 5k users</p></div>
+        <div style="flex:1; border-top:1.5px solid var(--line); padding-top:16px;"><p class="mono">Month 12</p><h3 style="font-size:40px; margin-top:6px;">Scale</h3><p style="font-size:22px;">15k+ users, marketplace</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="bot"><span>I’d value your advice as much as your investment.</span><span>11 / 12</span></div>
+</section>
+
+<!-- 12 Close -->
+<section class="slide dark" style="padding:0;">
+  <img src="cover.png" alt="" style="position:absolute; inset:0; width:1920px; height:1080px; object-fit:cover;">
+  <div class="top"><span style="color:#EEECF4;">Agentix</span><span style="color:#EEECF4;">12 — Thank you</span></div>
+  <div style="position:absolute; left:128px; bottom:220px;">
+    <h1 class="r" style="--i:0; color:#F4F3F9; text-shadow:0 6px 60px rgba(17,14,26,0.5);">So What Strategy<br>Will You Perfect?</h1>
+    <div class="r" style="--i:1; display:flex; gap:80px; margin-top:52px;">
+      <div><p class="mono" style="color:#E3E1EE;">Founder</p><p style="font-size:30px; color:#F4F3F9; margin-top:6px;">Kelvin Praise Omotola</p></div>
+      <div><p class="mono" style="color:#E3E1EE;">Site</p><p style="font-size:30px; color:#F4F3F9; margin-top:6px;">agentixverse.tech</p></div>
+      <div><p class="mono" style="color:#E3E1EE;">Code</p><p style="font-size:30px; color:#F4F3F9; margin-top:6px;">github.com/kelvinpraises</p></div>
+    </div>
+  </div>
+  <div class="bot" style="border-top-color:rgba(238,236,244,0.3);"><span style="color:#E3E1EE;">Autonomous trading you can read.</span><span style="color:#E3E1EE;">12 / 12</span></div>
+</section>
+
+</div>
+<div id="hud"></div>
+<script>
+const S = [...document.querySelectorAll('#stage > .slide')];
+let i = Math.max(0, Math.min(S.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  document.getElementById('stage').style.transform = 'translate(-50%,-50%) scale(' + k + ')';
+}
+function show(n) {
+  i = Math.max(0, Math.min(S.length - 1, n));
+  S.forEach((s, j) => s.classList.toggle('on', j === i));
+  history.replaceState(null, '', '#' + (i + 1));
+  document.getElementById('hud').textContent = (i + 1) + ' / ' + S.length + ' · arrows to move · F full screen · P print';
+}
+addEventListener('keydown', (e) => {
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) show(i + 1);
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) show(i - 1);
+  else if (e.key === 'Home') show(0);
+  else if (e.key === 'End') show(S.length - 1);
+  else if (e.key === 'f') document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+  else if (e.key === 'p') print();
+});
+addEventListener('click', (e) => show(e.clientX > innerWidth / 3 ? i + 1 : i - 1));
+addEventListener('resize', fit);
+fit();
+show(i);
+</script>
+</body>
+</html>

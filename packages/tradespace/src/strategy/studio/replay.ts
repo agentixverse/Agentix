@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { Amounts, canonicalHash, decimalText, Money, Refused, scaled, type MoneyWire } from "@agentix/kernel";
+import { Amounts, canonicalHash, clockMs, decimalText, Money, Refused, scaled, type MoneyWire } from "@agentix/kernel";
 import {
   assetsSubject,
   baseAmountOf,
@@ -612,22 +612,78 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
     if (err) throw new Error(`composer refused an event: ${err}`);
   };
   const hasMissionEvent = batch.events !== undefined ? batch.events.some((e) => e.kind === "connection" && e.connection === "mission") : (batch.missions?.length ?? 0) > 0;
-  const fileExplore = z.object({ explore: z.unknown().optional() }).safeParse(JSON.parse(batch.file ?? "{}")).data?.explore;
+  const parsedFile = z
+    .object({
+      explore: z.unknown().optional(),
+      tree: z.object({ id: z.string().optional() }).optional(),
+    })
+    .safeParse(JSON.parse(batch.file ?? "{}")).data;
+  const fileExplore = parsedFile?.explore;
+  const rootBlockId = parsedFile?.tree?.id ?? null;
+  const exploreEveryMs =
+    typeof fileExplore === "object" && fileExplore !== null && "every" in fileExplore
+      ? clockMs(String((fileExplore as { every: unknown }).every))
+      : null;
   const retiredMissions = new Set<number>();
   let autoMissionId = 1;
+  const initialMissionStartAt =
+    batch.from ??
+    batch.bars[0]?.[0] ??
+    (batch.events?.[0] ? (batch.events[0].visible_at ?? batch.events[0].time) : 0);
+  let lastMissionStartedAt = initialMissionStartAt;
+  let missionOpen = !hasMissionEvent;
+  let nextExploreDueAt: number | null = null;
 
-  const retireIfClosed = (bookMissionId: number): boolean => {
-    const m = book.missions.get(bookMissionId);
-    if (m && m.state !== "closed") return false;
-    const rec = recordedOf(bookMissionId);
-    if (retiredMissions.has(rec)) return true;
+  const openAutoMission = (at: number) => {
+    autoMissionId += 1;
+    if (at > lastEventAt) lastEventAt = at;
+    lastMissionStartedAt = at;
+    missionOpen = true;
+    nextExploreDueAt = null;
+    noteMission(autoMissionId);
+    take({ kind: "connection", id: `m${autoMissionId}`, connection: "mission", body: { mission: autoMissionId } });
+  };
+
+  const maybeOpenScheduledMission = (t: number): boolean => {
+    if (hasMissionEvent || missionOpen || nextExploreDueAt === null || !Number.isFinite(t)) return false;
+    if (t < nextExploreDueAt) return false;
+    openAutoMission(t);
+    return true;
+  };
+
+  const retireRecordedMission = (rec: number, closedAt = lastEventAt, noTrade = false): void => {
+    if (retiredMissions.has(rec)) return;
     retiredMissions.add(rec);
     take({ kind: "connection", id: `mission:closed:${rec}`, connection: "mission", body: { mission: rec, closed: true } });
-    if (!hasMissionEvent && fileExplore !== "once") {
-      autoMissionId += 1;
-      noteMission(autoMissionId);
-      take({ kind: "connection", id: `m${autoMissionId}`, connection: "mission", body: { mission: autoMissionId } });
+    if (!hasMissionEvent) {
+      if (fileExplore === "once") {
+        missionOpen = false;
+        nextExploreDueAt = null;
+      } else if (exploreEveryMs !== null) {
+        const effectiveAt = Number.isFinite(closedAt) ? closedAt : lastEventAt;
+        const dueAt = lastMissionStartedAt + exploreEveryMs;
+        if (effectiveAt >= dueAt) {
+          openAutoMission(effectiveAt);
+        } else {
+          missionOpen = false;
+          nextExploreDueAt = dueAt;
+        }
+      } else {
+        const effectiveAt = Number.isFinite(closedAt) ? closedAt : lastEventAt;
+        if (noTrade && effectiveAt <= lastMissionStartedAt) {
+          missionOpen = false;
+          nextExploreDueAt = effectiveAt + ms;
+        } else {
+          openAutoMission(effectiveAt);
+        }
+      }
     }
+  };
+
+  const retireIfClosed = (bookMissionId: number, closedAt = lastEventAt): boolean => {
+    const m = book.missions.get(bookMissionId);
+    if (m && m.state !== "closed") return false;
+    retireRecordedMission(recordedOf(bookMissionId), closedAt, false);
     return true;
   };
 
@@ -1433,14 +1489,14 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
           if (sellable(owner0.position) === 0n) leaveDust(owner0.id);
           const h = winning.handle ? replayHandles.get(winning.handle) : undefined;
           if (h) emitOrderUpdate(h, "filled", Number(decimal(priced)), Number(filledOf(units)), closesAt);
-          retireIfClosed(owner0.id);
+          retireIfClosed(owner0.id, closesAt);
         }
       }
       stops.splice(stops.indexOf(pair), 1);
       stops.splice(stops.indexOf(entry), 1);
       if (owner0.position === 0n) {
         for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === owner0.id) stops.splice(i, 1);
-        retireIfClosed(owner0.id);
+        retireIfClosed(owner0.id, closesAt);
       }
       return true;
     }
@@ -1473,7 +1529,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
         if (sellable(owner.position) === 0n) leaveDust(owner.id);
         const h = entry.handle ? replayHandles.get(entry.handle) : undefined;
         if (h) emitOrderUpdate(h, "filled", Number(decimal(priced)), Number(filledOf(units)), bar[0] + ms);
-        if (!retireIfClosed(owner.id) && !h) {
+        if (!retireIfClosed(owner.id, bar[0] + ms) && !h) {
           takeConnection(stopAsk.to, { ask: stopAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, stopAsk.id);
         }
       }
@@ -1482,7 +1538,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
     stops.splice(stops.indexOf(entry), 1);
     if (owner.position === 0n) {
       for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === owner.id) stops.splice(i, 1);
-      retireIfClosed(owner.id);
+      retireIfClosed(owner.id, bar[0] + ms);
     } else if (entry.oco) {
       const sibling = stops.findIndex((s) => s.oco && s.kind !== entry.kind && s.ask.id === entry.ask.id && s.ask.mission === entry.ask.mission);
       if (sibling >= 0) stops.splice(sibling, 1);
@@ -1576,8 +1632,26 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
       if (!found || found[1].state !== "live") continue;
       const [bookId, m] = found;
       kills.push({ at: lastEventAt, id: `mission_aborted:mission-${line.mission}`, level: "flatten", change: "raised" });
-      for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === line.mission) stops.splice(i, 1);
+      for (let i = stops.length - 1; i >= 0; i--) if (recordedOf(stops[i]!.ask.mission) === line.mission) stops.splice(i, 1);
       closeMission({ mission: bookId, id: `abort:${line.mission}`, block: "abort", to: "abort", body: { order: { side: testFills.closeSide, type: "market" } } }, m, undefined);
+    }
+  };
+
+  const retireCompletedNoTradeMissions = (ans: { trace?: { lines?: { mission: number; block: string; id?: string; to: string }[] } }) => {
+    if (hasMissionEvent) return;
+    for (const line of ans.trace?.lines ?? []) {
+      const isRoot = rootBlockId !== null && (line.block === rootBlockId || line.id === rootBlockId);
+      const rootFinished = isRoot && (line.to === "passed" || line.to === "done" || line.to === "failed");
+      const failed = line.to === "failed";
+      if (!rootFinished && !failed) continue;
+      if (retiredMissions.has(line.mission)) continue;
+      const hasOpenBookMission = [...book.missions.entries()].some(
+        ([id, m]) => recordedOf(id) === line.mission && m.state !== "closed",
+      );
+      if (hasOpenBookMission) continue;
+      if (order && recordedOf(order.mission) === line.mission) continue;
+      if (stops.some((s) => recordedOf(s.ask.mission) === line.mission)) continue;
+      retireRecordedMission(line.mission, lastEventAt, true);
     }
   };
 
@@ -1696,6 +1770,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
       if (ans.answer === "commit") {
         await handleCommit(ans);
         flattenAborted(ans as Parameters<typeof flattenAborted>[0]);
+        retireCompletedNoTradeMissions(ans as Parameters<typeof flattenAborted>[0]);
         ans = AnswerEnvelope.parse(link.next());
         continue;
       }
@@ -1795,7 +1870,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
         deliverPending(o);
         for (const s of stops) if (o.opens && s.nextBar < idx) s.nextBar = idx;
         if (!o.opens && sellable(book.missions.get(o.mission)?.position ?? 0n) === 0n) leaveDust(o.mission);
-        if (!o.opens) retireIfClosed(o.mission);
+        if (!o.opens) retireIfClosed(o.mission, bar[0]);
         if (order === o) order = null;
       }
     }
@@ -1873,6 +1948,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
     const t = event.visible_at ?? event.time;
     walk(t);
     await drain();
+    if (maybeOpenScheduledMission(t)) await drain();
     if (event.kind === "connection") {
       const mission = event.body as { mission?: unknown; closed?: boolean } | undefined;
       if (event.connection === "mission" && typeof mission?.mission === "number" && !mission.closed) {
@@ -1897,6 +1973,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: ReplayLink, pureInv
     await drain();
     walk(t);
     await drain();
+    if (maybeOpenScheduledMission(t)) await drain();
   }
   walk(Number.POSITIVE_INFINITY);
   await drain();

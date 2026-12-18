@@ -32,27 +32,70 @@ function paint(text: string): React.ReactNode[] {
 
 const LINE = 18;
 
-export function JsonEditor<T>({ value, label, onApply, check }: { value: T; label: string; onApply: (v: T) => void; check?: (v: unknown) => string | null }) {
+export function JsonEditor<T>({
+  value,
+  label,
+  onApply,
+  check,
+}: {
+  value: T;
+  label: string;
+  onApply: (v: T) => Promise<boolean | void> | boolean | void;
+  check?: (v: unknown) => string | null;
+}) {
   const text = useMemo(() => JSON.stringify(value, null, 2), [value]);
   const [v, setV] = useState(text);
+  const [syncedText, setSyncedText] = useState(text);
+  const [externalUpdated, setExternalUpdated] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Sync incoming external value ONLY when the user does not have unsaved edits.
+  // If dirty, preserve the user's buffer and show a non-destructive banner instead of clobbering.
   useEffect(() => {
-    setV(text);
-    setBad(null);
-  }, [text]);
+    if (text === syncedText) return;
+    if (v === syncedText) {
+      setV(text);
+      setSyncedText(text);
+      setExternalUpdated(false);
+      setBad(null);
+    } else {
+      setExternalUpdated(true);
+    }
+  }, [text, syncedText, v]);
+
   const lines = v.split("\n");
   const widest = Math.max(...lines.map((l) => l.length));
   const changed = v !== text;
   const painted = useMemo(() => paint(v), [v]);
 
-  const apply = () => {
+  const loadLatest = () => {
+    setV(text);
+    setSyncedText(text);
+    setExternalUpdated(false);
+    setBad(null);
+  };
+
+  const keepEditing = () => {
+    setSyncedText(text);
+    setExternalUpdated(false);
+  };
+
+  const apply = async () => {
     try {
       const parsed = JSON.parse(v) as unknown;
       const why = check?.(parsed);
       if (why) throw new Error(why);
+      const formatted = JSON.stringify(parsed, null, 2);
       setBad(null);
-      onApply(parsed as T);
+      const result = await onApply(parsed as T);
+      if (result === false) {
+        setBad("Conflict: draft changed on host. Review or click Reset to load latest.");
+        return;
+      }
+      setV(formatted);
+      setSyncedText(formatted);
+      setExternalUpdated(false);
     } catch (e) {
       setBad(e instanceof Error ? e.message : "not valid JSON");
     }
@@ -60,6 +103,30 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {externalUpdated && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--agx-hairline)] bg-[var(--agx-warning-soft)] px-4 py-2 text-[12px] text-[var(--agx-warning)]"
+        >
+          <span>Draft updated externally while you were editing.</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={keepEditing}
+              className="agx-pill h-7 rounded-[8px] px-2.5 text-[11.5px] text-[var(--agx-ink)]"
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              onClick={loadLatest}
+              className="agx-pill-dark h-7 rounded-[8px] px-2.5 text-[11.5px] font-medium"
+            >
+              Load latest
+            </button>
+          </div>
+        </div>
+      )}
       <div className="group relative flex min-h-0 flex-1 flex-col">
       <div className="agx-tile-scroll agx-tile-scroll-top min-h-0 flex-1 overflow-auto">
         <div className="relative flex min-w-max font-mono-code text-[11.5px]" style={{ lineHeight: `${LINE}px` }}>
@@ -114,7 +181,7 @@ export function JsonEditor<T>({ value, label, onApply, check }: { value: T; labe
           <span className={bad ? "max-w-[320px] truncate text-[var(--agx-negative)]" : "text-[var(--agx-ink-2)]"} title={bad ?? undefined}>
             {bad ? `Not applied: ${bad}` : "Changes not applied · ⌘↵"}
           </span>
-          <button type="button" onClick={() => (setV(text), setBad(null))} className="agx-pill h-8 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]">
+          <button type="button" onClick={loadLatest} className="agx-pill h-8 rounded-[9px] px-3 text-[12.5px] text-[var(--agx-ink)]">
             Reset
           </button>
           <button type="button" onClick={apply} className="agx-pill-dark h-8 rounded-[9px] px-3.5 text-[12.5px] font-medium">
